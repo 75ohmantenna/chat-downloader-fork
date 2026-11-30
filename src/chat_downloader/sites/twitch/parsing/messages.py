@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from chat_downloader.debugging import debug_log, logger
 from chat_downloader.errors import ParsingError
-from chat_downloader.redaction import capture_debug_sample
+from chat_downloader.redaction import IrcDebugFrame, capture_debug_sample
 from chat_downloader.sites.remap import (
     Remapper as r,  # noqa: N813 — compact table-construction alias; used as r("key", ...) throughout remapping tables
 )
@@ -248,10 +248,15 @@ def _parse_irc_item(
         badge_set: Snapshot enriching normalized badge names/versions with
             channel or global metadata.
     """
+    if match["reconnect"]:
+        return {"action_type": "reconnect", "message_type": "reconnect"}
+
     irc_remapping = build_irc_remapping()
     # MESSAGE_REGEX excludes the IRC line terminator; retain it in captured
     # samples so they can be promoted directly into drift fixtures.
-    raw_payload = f"{match.group(0)}\r\n" if logger.isEnabledFor(DEBUG) else None
+    raw_payload = (
+        IrcDebugFrame(f"{match.group(0)}\r\n") if logger.isEnabledFor(DEBUG) else None
+    )
     info = _parse_irc_tags(
         match.group(1).split(";"),
         irc_remapping,
@@ -267,9 +272,18 @@ def _parse_irc_item(
 
     _resolve_irc_shared_chat_metadata(info, channel_id)
 
-    author_display_name = info.get("author_display_name")
-    if author_display_name:
-        info["author_name"] = author_display_name.lower()
+    if not info.get("author_name"):
+        prefix = match[0][len(match[1]) + 1 :].lstrip().split(" ", 1)[0]
+        login, user_prefix, _ = prefix.removeprefix(":").partition("!")
+        if user_prefix and login:
+            info["author_name"] = login
+        elif (
+            (display_name := info.get("author_display_name"))
+            and display_name.isascii()
+            and display_name.replace("_", "").isalnum()
+        ):
+            # Server notices can omit both the login tag and a user prefix.
+            info["author_name"] = display_name.lower()
 
     in_reply_to = _move_to_dict(info, "in_reply_to")
 

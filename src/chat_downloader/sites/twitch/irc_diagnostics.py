@@ -11,7 +11,11 @@ from contextlib import contextmanager
 from time import monotonic
 from typing import TYPE_CHECKING, cast
 
-from chat_downloader.redaction import capture_debug_sample, sanitize_for_log
+from chat_downloader.redaction import (
+    IrcDebugFrame,
+    capture_debug_sample,
+    sanitize_for_log,
+)
 
 from .constants import (
     ACTION_TYPE_REMAPPING,
@@ -281,7 +285,7 @@ class _EventDiverseIrcFrameCapture:
             self._shape_attempts[shape] += 1
             capture_debug_sample(
                 f"twitch-irc-text-shape-{shape}",
-                {"raw": raw_frame},
+                {"raw": IrcDebugFrame(raw_frame)},
                 sample_limit=_TEXT_SHAPE_CAPTURE_LIMIT,
                 sample_group="twitch-irc-text-shapes",
                 group_limit=2 * _TEXT_SHAPE_CAPTURE_LIMIT,
@@ -314,7 +318,7 @@ class _EventDiverseIrcFrameCapture:
 
         path = capture_debug_sample(
             f"twitch-irc-event-{event_key}",
-            {"raw": raw_frame},
+            {"raw": IrcDebugFrame(raw_frame)},
             sample_limit=1,
             sample_group=_EVENT_FRAME_CAPTURE_GROUP,
             group_limit=_EVENT_FRAME_CAPTURE_LIMIT,

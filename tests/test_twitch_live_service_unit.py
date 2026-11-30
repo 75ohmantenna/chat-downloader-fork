@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock, patch
@@ -256,6 +258,44 @@ def test_live_reconnect_refreshes_badges_and_closes_connections(
     )
 
 
+@pytest.mark.parametrize("split_at_crlf", [False, True])
+def test_untagged_reconnect_drains_received_chat_then_reopens_socket(split_at_crlf):
+    fixture = Path(__file__).parent / "fixtures/twitch/live_events/irc-reconnect.json"
+    reconnect = json.loads(fixture.read_text(encoding="utf-8"))["raw"]
+    before = _privmsg("before", "text mentioning tmi.twitch.tv RECONNECT #example")
+    after = _privmsg("after", "same receive") + "\r\nPING :tmi.twitch.tv\r\n"
+    if split_at_crlf:
+        chunks = [before + "\r\n" + reconnect[:-1], reconnect[-1:] + after]
+    else:
+        chunks = [before + "\r\n" + reconnect + after]
+    first = _FakeIRC(chunks)
+    second = _FakeIRC([_privmsg("second", "new connection") + "\r\n"])
+    diagnostics = live_service._TwitchLiveDiagnostics()
+    messages = _live(
+        request=_request(max_attempts=2),
+        irc_factory=_irc_factory(first, second),
+        diagnostics=diagnostics,
+    )
+
+    with closing(messages):
+        assert next(messages)["message_id"] == "before"
+        assert next(messages)["message_id"] == "after"
+        assert next(messages)["message_id"] == "second"
+        assert first.closed
+    assert second.closed
+    assert first.sent == []
+    _assert_summary(
+        diagnostics,
+        connection_success_count=2,
+        reconnect_count=1,
+        server_reconnect_requested_count=1,
+        received_irc_frame_count=5,
+        keepalive_ping_received_count=1,
+        parsed_irc_message_count=4,
+        live_emitted_count=3,
+    )
+
+
 def test_successful_irc_frame_capture_is_bounded_across_reconnects(
     monkeypatch: pytest.MonkeyPatch, captured_frames
 ) -> None:
@@ -263,7 +303,7 @@ def test_successful_irc_frame_capture_is_bounded_across_reconnects(
     second_frames = [_privmsg(str(index), f"message {index}") for index in range(2, 5)]
     ircs = [
         _FakeIRC(["\r\n".join(first_frames) + "\r\nPING :tmi.twitch.tv\r", None]),
-        _FakeIRC(["\n" + "\r\n".join(second_frames) + "\r\n", None]),
+        _FakeIRC(["\r\n".join(second_frames) + "\r\n", None]),
     ]
     downloader = _downloader()
     diagnostics = live_service._TwitchLiveDiagnostics()

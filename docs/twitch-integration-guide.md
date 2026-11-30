@@ -193,6 +193,15 @@ The low-level `TwitchChatIRC` class lives in `irc_transport.py`. The live
 service constructs it and passes parsed IRC frames through
 `parsing/messages.py`.
 
+An IRC `RECONNECT` command opens a new connection after delivering any
+complete chat frames already read in the same socket batch. The command
+initiates recovery even if Twitch keeps the old socket open.
+
+Live author names use Twitch's `login` tag or the login from the IRC sender
+prefix when available. For notices without either source, the downloader uses
+the display name if it has the form of a Twitch login. Localized display names
+remain available under `author.display_name`.
+
 Debug logging reports both the requested socket receive timeout and the
 effective timeout. Twitch clamps values below one second to one second to
 avoid idle CPU churn.
@@ -437,6 +446,8 @@ For a bounded clean-run inspection of ordinary IRC traffic, enable
 three successfully parsed raw IRC frames are sanitized and captured across the
 entire live run, including reconnects. This explicit second opt-in is required
 because valid frames contain ordinary public chat data.
+Sample redaction processes IRC tag values individually so redacting one value
+preserves neighboring tags and the frame terminator.
 
 For broader event coverage, enable
 `CHAT_DOWNLOADER_CAPTURE_TWITCH_IRC_EVENT_FRAMES=1` with the shared capture

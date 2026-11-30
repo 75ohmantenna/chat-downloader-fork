@@ -224,6 +224,25 @@ def is_sensitive_header(name: object, value: object) -> bool:
     )
 
 
+class IrcDebugFrame(str):
+    """Mark sample text whose IRC tag and frame boundaries must survive redaction."""
+
+
+def _sanitize_irc_frame(frame: str) -> str:
+    if not frame.startswith("@"):
+        return _sanitize_secret_string(frame)
+    tags, separator, body = frame.partition(" ")
+    sanitized_tags = []
+    for tag in tags[1:].split(";"):
+        key, equals, value = tag.partition("=")
+        if equals and _is_sensitive_key(key):
+            value = REDACTED
+        else:
+            value = _sanitize_secret_string(value)
+        sanitized_tags.append(f"{_sanitize_secret_string(key)}{equals}{value}")
+    return f"@{';'.join(sanitized_tags)}{separator}{_sanitize_secret_string(body)}"
+
+
 def sanitize_for_log(value: Any) -> Any:
     """Return a log-safe copy of ``value`` with sensitive fields redacted."""
     if isinstance(value, dict):
@@ -255,6 +274,9 @@ def sanitize_for_log(value: Any) -> Any:
 
     if isinstance(value, tuple):
         return tuple(sanitize_for_log(item) for item in value)
+
+    if isinstance(value, IrcDebugFrame):
+        return "\r\n".join(_sanitize_irc_frame(frame) for frame in value.split("\r\n"))
 
     if isinstance(value, str):
         return _sanitize_secret_string(value)

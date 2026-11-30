@@ -5,16 +5,69 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
+import pytest
+
+from chat_downloader.debugging import logger
 from chat_downloader.formatting import ItemFormatter
 from chat_downloader.output.capture_parity import audit_capture
 from chat_downloader.output.continuous_write import ContinuousWriter
+from chat_downloader.redaction import IrcDebugFrame, capture_debug_sample
 from chat_downloader.sites.twitch.constants import MESSAGE_REGEX
 from chat_downloader.sites.twitch.parsing.messages import _parse_irc_item
 from chat_downloader.sites.twitch.types import BadgeSet
 
 FIXTURES = Path(__file__).parent / "fixtures" / "twitch" / "live_events"
+
+
+@pytest.mark.parametrize(
+    ("prefix", "login_tag", "expected"),
+    [
+        ("test_login!test_login@test_login.", "", "test_login"),
+        ("test_login!test_login@test_login.", "login=tag_login;", "tag_login"),
+        ("test_login!test_login@test_login.", "login=;", "test_login"),
+        ("", "login=tag_login;", "tag_login"),
+        ("", "", None),
+    ],
+)
+def test_twitch_irc_keeps_login_and_localized_display_name_separate(
+    prefix, login_tag, expected
+):
+    payload = json.loads(
+        (FIXTURES / "irc-privmsg-localized-reply.json").read_text(encoding="utf-8")
+    )
+    raw = ("@" + login_tag + payload["raw"][1:]).replace(
+        "test_login!test_login@test_login.", prefix
+    )
+    match = MESSAGE_REGEX.match(raw)
+    assert match is not None
+    author = _parse_irc_item(match)["author"]
+    assert author.get("name") == expected
+    assert author["display_name"] == "テスト"
+
+
+def test_twitch_irc_debug_sample_preserves_reply_fields(monkeypatch, tmp_path, caplog):
+    caplog.set_level(logging.DEBUG, logger=logger.name)
+    monkeypatch.setenv("CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES", "1")
+    monkeypatch.setenv("CHAT_DOWNLOADER_DEBUG_SAMPLE_DIR", str(tmp_path / "samples"))
+    with_debug = json.loads(
+        (FIXTURES / "irc-privmsg-localized-reply.json").read_text(encoding="utf-8")
+    )["raw"]
+    with_secret = with_debug.replace(";", ";token=private-value;", 1)
+    with_secret = with_secret.replace(" :hello", " :hello password=private-value")
+    path = capture_debug_sample(
+        "twitch-irc-frame", {"raw": IrcDebugFrame(with_secret + with_debug)}
+    )
+    assert path is not None
+    captured = json.loads(Path(path).read_text(encoding="utf-8"))["raw"]
+    assert captured == with_secret.replace("private-value", "<redacted>") + with_debug
+    match = MESSAGE_REGEX.match(captured)
+    assert match is not None
+    item = _parse_irc_item(match)
+    assert item["message_id"] == "reply-id"
+    assert item["in_reply_to"]["message"] == "Hi @someone"
 
 
 def test_captured_subscription_and_japanese_text_keep_fields_and_output(tmp_path):

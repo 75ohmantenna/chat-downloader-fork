@@ -1,0 +1,3 @@
+{
+  "raw": "@display-name=テスト;flags=0-2:A.1;id=reply-id;mod=0;reply-parent-display-name=Parent;reply-parent-msg-body=Hi\\s@someone;reply-parent-msg-id=parent-id;room-id=1;user-id=2 :test_login!test_login@test_login.tmi.twitch.tv PRIVMSG #example :hello\r\n"
+}

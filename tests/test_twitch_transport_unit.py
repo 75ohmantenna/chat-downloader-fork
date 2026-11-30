@@ -707,7 +707,7 @@ def test_maybe_send_keepalive_updates_last_ping_only_when_due() -> None:
 def test_process_irc_buffer_keeps_partial_tail_without_final_newline() -> None:
     full_line = _privmsg("1", "one")
     partial = _privmsg("2", "par")
-    readbuffer_tail, matches = irc_transport._process_irc_buffer(
+    readbuffer_tail, matches, unmatched = irc_transport._consume_irc_buffer(
         f"{full_line}\r\n{partial}",
         irc_transport.MESSAGE_REGEX,
     )
@@ -715,6 +715,7 @@ def test_process_irc_buffer_keeps_partial_tail_without_final_newline() -> None:
     assert readbuffer_tail == partial
     assert len(matches) == 1
     assert matches[0].group(3) == "one"
+    assert unmatched is None
 
 
 def test_consume_irc_buffer_returns_unmatched_full_buffer_only_for_complete_lines() -> (
@@ -742,6 +743,28 @@ def test_parse_irc_matches_returns_items_and_updated_count():
     assert [item["message"] for item in items] == ["one", "two"]
     assert count == 251
     assert diagnostics.summary["parsed_irc_message_count"] == 2
+
+
+def test_irc_buffer_separates_unknown_frames_from_matches_and_partial_tail():
+    unknown = irc_control("421 justinfan CAP :Unknown command")
+    chat = _privmsg("1", "text") + "\r\n"
+    partial = ":tmi.twitch.tv RECONNECT\r"
+    tail, matches, unmatched = irc_transport._consume_irc_buffer(
+        unknown + chat + unknown + partial, irc_transport.MESSAGE_REGEX
+    )
+    assert tail == partial
+    assert [match[3] for match in matches] == ["text"]
+    assert unmatched == unknown + unknown
+
+
+def test_irc_buffer_does_not_treat_lone_linefeed_as_frame_boundary():
+    malformed = "unknown\n:tmi.twitch.tv RECONNECT\r\n"
+    tail, matches, unmatched = irc_transport._consume_irc_buffer(
+        malformed, irc_transport.MESSAGE_REGEX
+    )
+    assert not tail
+    assert not matches
+    assert unmatched == malformed
 
 
 class _FakeIRC:
