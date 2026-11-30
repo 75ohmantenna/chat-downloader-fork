@@ -31,6 +31,7 @@ _GROUP_RULES: tuple[tuple[str, str], ...] = (
     ("malformed-preloaded-message", "messages"),
     ("malformed-preloaded-pin", "events"),
     ("websocket-frame", "events"),
+    ("rest-snapshot", "events"),
     ("unknown-websocket-shape", "transport"),
 )
 

@@ -751,10 +751,16 @@ def test_manifest_preserves_safe_bootstrap_metrics_and_provenance(
 
 
 @pytest.mark.parametrize(
-    "counter", ["replay_repeated_page_count", "channel_overlap_suppressed_count"]
+    "counter",
+    [
+        "replay_repeated_page_count",
+        "channel_overlap_suppressed_count",
+        "last_websocket_frame_timestamp",
+        "last_rest_snapshot_timestamp",
+    ],
 )
-@pytest.mark.parametrize("value", [2, -1, True, "PRIVATE"])
-def test_manifest_retains_only_valid_recovery_counters(
+@pytest.mark.parametrize("value", [2, -1, True, None, "PRIVATE"])
+def test_manifest_retains_only_valid_diagnostic_integers(
     manifest, chat_state, params, counter, value
 ):
     chat_state[counter] = value

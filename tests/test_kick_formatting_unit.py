@@ -8,6 +8,7 @@ import pytest
 
 from chat_downloader.formatting.format import ItemFormatter
 from chat_downloader.output.writers import TextContinuousWriter
+from chat_downloader.sites.kick.constants import USER_BANNED_EVENT
 from chat_downloader.sites.kick.parsing.events import dispatch_event
 from chat_downloader.sites.kick.parsing.messages import parse_chat_message
 from chat_downloader.sites.kick.parsing.moderation import parse_message_deleted_event
@@ -222,6 +223,42 @@ def test_moderation_receive_timestamp_is_only_a_fallback(formatter):
     assert formatter.format(item, format_name="kick") == (
         "2020-01-02 00:00:00 | [User banned: BadUser]"
     )
+
+
+def test_temporary_ban_formats_duration_and_expiry_without_changing_metadata(
+    formatter,
+):
+    frame = {
+        "event": USER_BANNED_EVENT,
+        "data": load_fixture("user_banned_event_temporary.json"),
+    }
+    item = dispatch_event(frame, received_timestamp=1_787_000_000_000_000)
+    assert item is not None
+    metadata = item["metadata"].copy()
+    assert formatter.format(item, format_name="kick").endswith(
+        "[User banned: ExampleUser] (temporary, 5 minutes, "
+        "expires 2026-08-30 23:16:37 UTC)"
+    )
+    assert item["metadata"] == metadata
+
+
+@pytest.mark.parametrize(
+    ("metadata", "suffix"),
+    [
+        ({"permanent": True, "duration": 5, "expires_at": 0}, " (permanent)"),
+        ({"permanent": False, "duration": 1}, " (temporary, 1 minute)"),
+        ({"permanent": False, "duration": 0}, " (temporary, 0 minutes)"),
+        ({"permanent": False, "duration": True, "expires_at": True}, " (temporary)"),
+        ({"permanent": False, "duration": -1, "expires_at": 10**30}, " (temporary)"),
+        ({"permanent": 0, "duration": 5}, ""),
+        ({"permanent": "false", "duration": 5}, ""),
+        ("legacy metadata", ""),
+        ({}, ""),
+    ],
+)
+def test_ban_details_require_explicit_classification(formatter, metadata, suffix):
+    item = {"message_type": "user_banned", "metadata": metadata}
+    assert formatter.format(item, format_name="kick") == f"[User banned]{suffix}"
 
 
 @pytest.mark.parametrize("followers_count", ["447259", 447259, "0", 0, None, ""])

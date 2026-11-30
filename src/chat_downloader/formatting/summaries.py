@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
 
-"""Pure text summaries for counts, rankings, progress, and prediction state."""
+"""Pure text summaries for chat event details."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 from chat_downloader.utils.json_types import get_bool, get_int, get_list, get_str
+from chat_downloader.utils.time_utils import microseconds_to_timestamp
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -42,6 +43,32 @@ def format_viewer_count(value: object) -> str:
     ):
         return "Viewer count: offline"
     return "Viewer count"
+
+
+def format_ban_details(value: object) -> str | None:
+    """Describe explicitly classified bans with optional temporary timing."""
+    if not isinstance(value, dict):
+        return None
+    permanent = value.get("permanent")
+    if permanent is True:
+        return "permanent"
+    if permanent is not False:
+        return None
+
+    details = ["temporary"]
+    duration = get_int(value, "duration", -1)
+    if duration >= 0:
+        unit = "minute" if duration == 1 else "minutes"
+        details.append(f"{duration} {unit}")
+    expires_at = get_int(value, "expires_at", -1)
+    if expires_at >= 0:
+        try:
+            expires = microseconds_to_timestamp(expires_at)
+        except OverflowError:
+            pass
+        else:
+            details.append(f"expires {expires} UTC")
+    return ", ".join(details)
 
 
 def _leaderboard_entries(entries: list[object], unit: str) -> str:

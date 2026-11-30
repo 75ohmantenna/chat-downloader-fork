@@ -229,6 +229,14 @@ def test_close_ignores_errors():
     _connected(FakeWebSocket(close_error=OSError("nope"))).close()
 
 
+def test_pusher_receive_keeps_wire_source_out_of_envelope_provenance():
+    event = {"event": "example", "data": {"source": "provider"}}
+    raw = json.dumps({**event, "source": "public_rest"})
+    transport = _connected(FakeWebSocket([raw]))
+
+    assert transport.recv() == event
+
+
 def test_read_frames_handles_ping_skips_and_yields():
     ping = {"event": PUSHER_PING}
     message = {"event": "App\\Events\\ChatMessageEvent", "data": "{}"}

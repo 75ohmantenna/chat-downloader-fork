@@ -108,7 +108,7 @@ uv run pytest tests/FILE.py::test_name -q
 ### Capture parity audit
 
 After collecting the same run as `.jsonl` and `.txt`, audit the artifacts
-offline with the exact format name used by the production run:
+offline with the formatter version and exact format name used by the capture:
 
 ```bash
 uv run python scripts/audit_capture_parity.py \

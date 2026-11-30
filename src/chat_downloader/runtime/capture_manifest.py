@@ -107,6 +107,8 @@ def _manifest_diagnostics(state: Mapping[str, object]) -> dict[str, object]:
             "public_state_poll_failure_count",
             "public_subscription_count",
             "synthetic_frame_count",
+            "last_websocket_frame_timestamp",
+            "last_rest_snapshot_timestamp",
             "preloaded_emitted_count",
             "startup_backfill_emitted_count",
             "history_recovery_failure_count",

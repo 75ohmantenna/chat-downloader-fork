@@ -371,12 +371,16 @@
         },
         {
             "matching": "user_banned",
-            "template": "{timestamp|received_timestamp|time_text}{metadata.user.username|metadata.user.id|message_type}",
+            "template": "{timestamp|received_timestamp|time_text}{metadata.user.username|metadata.user.id|message_type}{metadata}",
             "inherit": "default",
             "keys": {
                 "metadata.user.username": "[User banned: {}]",
                 "metadata.user.id": "[User banned: {}]",
-                "message_type": "[User banned]"
+                "message_type": "[User banned]",
+                "metadata": {
+                    "template": " ({})",
+                    "format": "ban_details"
+                }
             }
         },
         {

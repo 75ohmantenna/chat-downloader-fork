@@ -166,8 +166,9 @@ percentages. Remaining seconds appear when available, including zero. Deletions
 remain `[Poll deleted]`. JSONL retains the structured changing poll state. When
 a Kick live event omits its provider timestamp, JSONL records a separate
 `received_timestamp` in UTC microseconds and TXT uses it as a `[received]`
-display fallback. `kicks_gifted` notices use the same marker alongside the sender,
-amount in Kicks, gift name, and attached message when present.
+display fallback. This includes current pins loaded from REST. `kicks_gifted`
+notices use the same marker alongside the sender, amount in Kicks, gift name,
+and attached message when present.
 Kick leaderboard notices summarize the first three supplied ranking slots per
 period, preserving provider order. Kicks rankings use explicitly enabled weekly,
 monthly, and lifetime lists; subscription-gift rankings use Weekly, Monthly,
@@ -182,7 +183,9 @@ Goal notices show available nonnegative integer current/target values and status
 for example `[goal progress updated] | Followers: 188,912 / 200,000 | Status: active`.
 Each event stays on one physical line. JSONL retains the complete payload,
 including all leaderboard entries and goal fields.
-AI deletion notices retain their AI-moderated marker and
+Ban notices distinguish temporary and permanent bans when Kick supplies the
+classification. Temporary notices include the duration in minutes and UTC
+expiry when available. AI deletion notices retain their AI-moderated marker and
 violated-rule labels in TXT instead of becoming indistinguishable from ordinary
 deletions.
 
@@ -414,8 +417,9 @@ Debug and automation:
   quotas. Capture precedes live deduplication and output filtering; drift
   samples can be additional.
 - With both that setting and `CHAT_DOWNLOADER_CAPTURE_KICK_FRAMES=1`, Kick also
-  captures the first three successfully parsed raw frames per normalized event
-  type for clean-run schema review.
+  captures the first three successfully parsed samples per normalized event
+  type and source for clean-run schema review. WebSocket frames and public REST
+  snapshots use separate sample labels.
 - YouTube continuation polls report separate processed-action and
   emitted-message counts. Non-emitting actions are aggregated by bounded
   reason: known ignored controls or renderers, unparsed actions, invalid
@@ -434,9 +438,10 @@ Debug and automation:
   from a bounded shutdown; treat the accompanying count as a lower bound. Kick
   live diagnostics include
   decoded, control, parsed, unsupported, unknown-message-type, malformed, and
-  invalid-frame counts; reconnect and Pusher-key recovery counts; and the last
-  decoded-frame timestamp. Twitch live diagnostics include recognized optional
-  metadata degradations; connection attempts, successes, setup failures, and
+  invalid-frame counts, reconnect and Pusher-key recovery counts, and separate
+  timestamps for the last decoded WebSocket frame and the last changed REST
+  snapshot. Twitch live diagnostics include recognized optional metadata
+  degradations; connection attempts, successes, setup failures, and
   reconnects; received IRC frames, recognized benign control frames, and
   parsed messages; receive timeouts and idle-watchdog expirations; distinct
   sent and received `PING`/`PONG` counts; and duplicate, filtered, and
@@ -642,8 +647,9 @@ clip start in UTC Unix-epoch microseconds, or `null` when unavailable.
 monotonic clock; output verification and manifest writing are excluded.
 `provider_diagnostics` retains supported bounded YouTube action and
 continuation counters, including skipped-action reasons and parsing loss, plus
-Kick live transport, public-feed, snapshot, and backfill counters, and the full
-fixed set of Twitch live metadata, connection, frame, keepalive, filtering,
+Kick live transport, public-feed, snapshot, and backfill counters and the latest
+WebSocket and REST snapshot timestamps. It also retains the fixed set of
+Twitch live metadata, connection, frame, keepalive, filtering,
 deduplication, and emission counters. Twitch diagnostics also retain setup and
 reconnect outage durations in milliseconds, an optional-metadata field/cause
 counter, and recognized negotiated IRC TLS version and cipher labels. These

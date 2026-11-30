@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from chat_downloader.errors import FormatError, FormatFileNotFound, FormatNotFound
 from chat_downloader.formatting.summaries import (
+    format_ban_details,
     format_count,
     format_goal,
     format_leaderboard,
@@ -95,6 +96,7 @@ def _format_poll_metadata(value: object) -> str:
 
 
 _SUMMARY_FORMATTERS: dict[str, Callable[[object], str | None]] = {
+    "ban_details": format_ban_details,
     "poll": _format_poll_metadata,
     "count": format_count,
     "viewer_count": format_viewer_count,

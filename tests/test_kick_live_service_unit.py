@@ -702,14 +702,21 @@ def test_successful_frame_capture_writes_independent_type_samples(
     monkeypatch.setenv("CHAT_DOWNLOADER_DEBUG_SAMPLE_DIR", str(sample_dir))
     caplog.set_level("DEBUG", logger=live_service.logger.name)
     message_frames = [_reply_frame(f"msg-{index}") for index in range(4)]
+    viewer_frames = frame_series("kick:viewer_count", 4, lambda i: [{"viewers": i}])
+    snapshots = [{**frame, "source": "public_rest"} for frame in viewer_frames]
     subscription_frames = frame_series(
         SUBSCRIPTION_EVENT,
         4,
         lambda index: {"id": f"sub-{index}", "content": "subscription"},
     )
 
-    _, messages = _collect([[*message_frames, *subscription_frames]])
-    assert len(messages) == 8
+    with _live_clock(return_value=11_000):
+        chat, messages = _collect(
+            [[*message_frames, *subscription_frames, *viewer_frames, *snapshots]]
+        )
+    assert len(messages) == 16
+    assert chat.diagnostics["last_websocket_frame_timestamp"] == 22
+    assert chat.diagnostics["last_rest_snapshot_timestamp"] == 26
 
     for label in (
         "text-message",
@@ -717,13 +724,18 @@ def test_successful_frame_capture_writes_independent_type_samples(
         "text-shape-in-reply-to",
         "text-shape-emotes",
         "text-shape-badges",
+        "viewer-count",
     ):
         assert len(list(sample_dir.glob(f"kick-websocket-frame-{label}-*.json"))) == 3
-    assert len(list(sample_dir.glob("*.json"))) == 15
+    assert len(list(sample_dir.glob("kick-rest-snapshot-viewer-count-*.json"))) == 3
+    assert len(list(sample_dir.glob("*.json"))) == 21
 
 
 @pytest.mark.parametrize("duplicate_pin", [False, True])
-def test_get_chat_by_channel_emits_current_pin_once(duplicate_pin) -> None:
+@pytest.mark.parametrize("has_provider_timestamp", [False, True])
+def test_get_chat_by_channel_emits_current_pin_once(
+    duplicate_pin, has_provider_timestamp
+) -> None:
     live_pin = {
         "duration": "1200",
         "message": {
@@ -736,11 +748,15 @@ def test_get_chat_by_channel_emits_current_pin_once(duplicate_pin) -> None:
     frames = (
         [pusher_frame(PINNED_MESSAGE_CREATED_EVENT, live_pin)] if duplicate_pin else []
     )
-    chat, messages = _collect(
-        [frames],
-        FakeResponse(200, load_fixture("preloaded_messages_with_pin.json")),
-        message_groups=["messages", "pins"],
-    )
+    preload = load_fixture("preloaded_messages_with_pin.json")
+    if has_provider_timestamp:
+        preload["data"]["pinned_message"]["created_at"] = "2026-01-01T00:00:01Z"
+    with _live_clock(return_value=1_767_225_600_000_000_000):
+        chat, messages = _collect(
+            [frames],
+            FakeResponse(200, preload),
+            message_groups=["messages", "pins"],
+        )
 
     assert [message["message_type"] for message in messages] == [
         "text_message",
@@ -755,7 +771,18 @@ def test_get_chat_by_channel_emits_current_pin_once(duplicate_pin) -> None:
         int,
     )
     assert isinstance(messages[1]["metadata"]["pinned_message_expires_at"], int)
-    assert "timestamp" not in messages[1]
+    pin = messages[1]
+    if has_provider_timestamp:
+        assert pin["timestamp"] == 1_767_225_601_000_000
+        assert "received_timestamp" not in pin
+    else:
+        assert "timestamp" not in pin
+        assert pin["received_timestamp"] == 1_767_225_600_000_000
+        assert (
+            ItemFormatter()
+            .format(pin, format_name="kick")
+            .startswith("2026-01-01 00:00:00 [received] | [Pinned message]")
+        )
 
 
 def test_get_chat_by_channel_filters_by_message_type() -> None:
@@ -821,6 +848,7 @@ def test_get_chat_by_channel_reconnects_on_disconnect(transports, diagnostics) -
         "reconnect_backfill_truncated_count": 0,
         "reconnect_backfill_truncated_microseconds": 0,
         "last_websocket_frame_timestamp": None,
+        "last_rest_snapshot_timestamp": None,
     }
 
 
@@ -919,11 +947,16 @@ def test_live_diagnostics_make_receive_timestamps_strictly_monotonic() -> None:
     diagnostics = live_service._KickLiveDiagnostics()
 
     with _live_clock(side_effect=[11_000, 11_000, 10_000]):
-        timestamps = [diagnostics.record_frame() for _ in range(3)]
+        timestamps = [
+            diagnostics.record_frame(synthetic=synthetic)
+            for synthetic in (True, False, True)
+        ]
 
     assert timestamps == [11, 12, 13]
-    assert diagnostics.summary["websocket_frame_count"] == 3
-    assert diagnostics.summary["last_websocket_frame_timestamp"] == 13
+    assert diagnostics.summary["websocket_frame_count"] == 1
+    assert diagnostics.summary["synthetic_frame_count"] == 2
+    assert diagnostics.summary["last_websocket_frame_timestamp"] == 12
+    assert diagnostics.summary["last_rest_snapshot_timestamp"] == 13
 
 
 def test_get_chat_by_channel_adds_distinct_receive_timestamp_fallback() -> None:
@@ -1063,12 +1096,15 @@ def test_get_chat_by_channel_backfills_messages_missed_during_reconnect() -> Non
             request_kwargs={"message_groups": ["messages", "pins"]},
         ) as chat,
     ):
-        assert [message["message_id"] for message in chat.chat] == [
+        messages = list(chat.chat)
+        assert [message["message_id"] for message in messages] == [
             "a",
             "missed",
             "b",
             "kick-pin:startup-pinned-message",
         ]
+        assert "timestamp" not in messages[-1]
+        assert messages[-1]["received_timestamp"] == 1_767_225_613_500_000
 
     assert session.calls[2][1]["params"] == {"cursor": "1767225614000000"}
     assert session.calls[-1][1]["params"] is None

@@ -393,6 +393,9 @@ class KickPusherTransport:
             )
             logger.debug("Discarding non-object Kick WebSocket frame.")
             return None
+        # Envelope provenance is assigned locally. A wire field cannot mark
+        # this frame as a synthetic REST snapshot.
+        frame.pop("source", None)
         self.received_wire_bytes = _wire_size(raw)
         return cast("JSONDict", frame)
 

@@ -125,6 +125,8 @@ class _KickLiveDiagnostics:
             if name == "malformed_event_count":
                 self.summary["malformed_event_type_counts"] = {}
         self.summary["last_websocket_frame_timestamp"] = None
+        self.summary["last_rest_snapshot_timestamp"] = None
+        self._last_received_timestamp = -1
 
     def increment(self, name: str) -> None:
         """Increment one integer counter by name."""
@@ -156,18 +158,18 @@ class _KickLiveDiagnostics:
         return microseconds
 
     def record_frame(self, *, synthetic: bool = False) -> int:
-        """Record and return a decoded frame's UTC receive timestamp."""
-        received_timestamp = time_ns() // 1_000
-        previous_timestamp = self.summary["last_websocket_frame_timestamp"]
-        if (
-            isinstance(previous_timestamp, int)
-            and received_timestamp <= previous_timestamp
-        ):
-            received_timestamp = previous_timestamp + 1
+        """Keep distinct source timestamps on a shared monotonic sequence."""
+        received_timestamp = max(time_ns() // 1_000, self._last_received_timestamp + 1)
+        self._last_received_timestamp = received_timestamp
         self.increment(
             "synthetic_frame_count" if synthetic else "websocket_frame_count"
         )
-        self.summary["last_websocket_frame_timestamp"] = received_timestamp
+        timestamp_key = (
+            "last_rest_snapshot_timestamp"
+            if synthetic
+            else "last_websocket_frame_timestamp"
+        )
+        self.summary[timestamp_key] = received_timestamp
         return received_timestamp
 
 
@@ -378,7 +380,7 @@ def _parse_current_pin(pinned_message: JSONDict | None) -> JSONDict | None:
     if pinned_message is None:
         return None
     try:
-        return parse_pinned_message_created_event(pinned_message)
+        pin = parse_pinned_message_created_event(pinned_message)
     except (ParsingError, ValueError, TypeError, KeyError, IndexError) as error:
         capture_debug_sample(
             "kick-malformed-preloaded-pin",
@@ -387,6 +389,9 @@ def _parse_current_pin(pinned_message: JSONDict | None) -> JSONDict | None:
         )
         logger.debug("Skipping malformed Kick current pin: %s", error)
         return None
+    if "timestamp" not in pin:
+        pin["received_timestamp"] = time_ns() // 1_000
+    return pin
 
 
 def _iter_preloaded_chat(
@@ -401,12 +406,12 @@ def _iter_preloaded_chat(
     preloaded = _fetch_preloaded_state(downloader, channel_id, username)
     if preloaded is None:
         return
+    pinned_message = _parse_current_pin(preloaded.pinned_message)
     for message in reversed(list(iter_preloaded_messages(preloaded.messages))):
         if emit(message):
             if record_diagnostic is not None:
                 record_diagnostic("preloaded_emitted_count")
             yield message
-    pinned_message = _parse_current_pin(preloaded.pinned_message)
     if pinned_message is not None and emit(pinned_message):
         if record_diagnostic is not None:
             record_diagnostic("preloaded_emitted_count")
@@ -533,6 +538,9 @@ def _iter_reconnect_backfill(
     preloaded = _fetch_preloaded_state(downloader, channel_id, username)
     if cancelled is not None and cancelled.is_set():
         return
+    pinned_message = (
+        _parse_current_pin(preloaded.pinned_message) if preloaded is not None else None
+    )
     if preloaded is not None:
         recovered_ids = {
             message_id
@@ -557,9 +565,6 @@ def _iter_reconnect_backfill(
     recovered_messages.sort(key=_timestamp_sort_key)
     yield from recovered_messages
 
-    pinned_message = (
-        _parse_current_pin(preloaded.pinned_message) if preloaded is not None else None
-    )
     if pinned_message is not None:
         yield pinned_message
 
@@ -675,15 +680,16 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                 for frame in frame_iterator(transport):
                     if control is not None and control.stopped.is_set():
                         return
+                    rest_snapshot = frame.get("source") == "public_rest"
                     # A decoded application frame proves this connection made
                     # progress, even when it is not a chat-message event.
                     if (
                         not str(frame.get("event", "")).startswith("pusher")
-                        and frame.get("source") != "public_rest"
+                        and not rest_snapshot
                     ):
                         consecutive_connection_failures = 0
                     received_timestamp = diagnostics.record_frame(
-                        synthetic=frame.get("source") == "public_rest"
+                        synthetic=rest_snapshot
                     )
                     live_message = dispatch_event(
                         frame,
@@ -793,11 +799,14 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                                 received_timestamp,
                             )
                         if successful_frame_capture.enabled:
+                            prefix = (
+                                "kick-rest-snapshot-"
+                                if rest_snapshot
+                                else "kick-websocket-frame-"
+                            )
                             for label in _successful_frame_labels(live_message):
-                                successful_frame_capture.capture(
-                                    "kick-websocket-frame-" + label, frame
-                                )
-                        if frame.get("source") != "public_rest":
+                                successful_frame_capture.capture(prefix + label, frame)
+                        if not rest_snapshot:
                             pusher_error_recoveries = 0
                         if emit(live_message):
                             diagnostics.increment("live_emitted_count")

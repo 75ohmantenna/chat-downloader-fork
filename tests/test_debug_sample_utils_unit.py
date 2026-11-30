@@ -53,6 +53,7 @@ def test_sample_name_inference(stem, site, group):
         ("kick-malformed-preloaded-pin-abc123def456.json", "events"),
         ("kick-websocket-frame-abc123def456.json", "events"),
         ("kick-websocket-frame-user-banned-abc123def456.json", "events"),
+        ("kick-rest-snapshot-viewer-count-abc123def456.json", "events"),
         ("kick-unknown-websocket-shape-abc123def456.json", "transport"),
     ],
 )

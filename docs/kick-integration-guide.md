@@ -299,8 +299,9 @@ pin events omit a top-level event ID, so the parser derives a namespaced event
 ID from the nested message ID to avoid colliding with the original chat message.
 It keeps the nested sender as the message author and the `pinnedBy`/`pinned_by`
 actor as pin metadata. A live pin event's top-level `timestamp` is the time of
-the pin action. A current pin loaded from REST has no action time and therefore
-omits that field rather than inventing one. In both shapes,
+the pin action. When a current pin loaded or refreshed from REST has no action
+time, JSONL records a separate `received_timestamp` and TXT displays it with
+`[received]`. In both shapes,
 `metadata.original_message_created_at` records the nested chat message's own
 creation time; `metadata.pinned_message_created_at` remains as a compatibility
 alias with the same value.
@@ -467,7 +468,12 @@ the offline inspector uses the debug summary for reconciliation.
 | `reconnect_backfill_emitted_count` | Emitted reconnect history and current pin records |
 | `reconnect_backfill_truncated_count` | Outages extending beyond the bounded recovery window |
 | `reconnect_backfill_truncated_microseconds` | Accumulated uncovered time before the recovery floor |
-| `last_websocket_frame_timestamp` | UTC receive microseconds of the last decoded or synthetic frame |
+| `last_websocket_frame_timestamp` | UTC receive microseconds of the last decoded WebSocket frame |
+| `last_rest_snapshot_timestamp` | UTC receive microseconds of the last synthetic frame from a changed public REST snapshot |
+
+Run manifests include each source timestamp once that source has delivered a
+frame. The poll counter also tracks successful channel metadata polls that
+leave the snapshot timestamp unchanged.
 
 ### Dedup and filtering
 
@@ -684,6 +690,10 @@ events. Empty-message events such as deletions and chat clears render bracketed
 notices rather than blank lines. Live WebSocket events without a valid provider
 `timestamp` retain a distinct UTC-microsecond `received_timestamp`; the Kick
 formatter uses it only as a fallback and marks it `[received]` in TXT.
+Ban notices add `(permanent)` or `(temporary)` when Kick supplies that
+classification. Temporary notices also show the available duration in minutes
+and expiration time in UTC. Older records without a classification keep the
+plain ban notice. JSONL retains the structured ban metadata.
 For captured `kicks_gifted` records, TXT shows `[Kicks gifted]`, the sender,
 amount in Kicks, gift name, and attached message when present. This notice uses
 the same `[received]` fallback marker; JSONL keeps the separate receive time
@@ -846,9 +856,10 @@ chat_downloader "https://kick.com/xqc" --logging debug
 ```
 
 For clean-run schema review, a second explicit opt-in captures the first three
-raw WebSocket frames for each normalized event type that successfully parses.
-Type-specific per-run attempt bounds survive reconnects and exclude Pusher
-control, unknown, and malformed frames.
+successfully parsed samples per normalized event type and source. WebSocket
+frames use `kick-websocket-frame-` labels, and synthetic frames from public
+REST snapshots use `kick-rest-snapshot-` labels. Per-run attempt bounds
+survive reconnects and exclude Pusher control, unknown, and malformed frames.
 
 Replies, emote-bearing text, and badge-bearing text each have an additional
 independent three-attempt quota under `text-shape-in-reply-to`,
@@ -879,8 +890,8 @@ payloads per process and directory. Unsupported event names use isolated
 three-sample labels plus a ten-sample aggregate cap, so a noisy event cannot
 hide a different event name.
 Successful frame capture attempts at most three payloads per normalized event
-type and retrieval run. Type-specific labels make the sampled surface visible
-without opening every file. The shared sanitizer redacts
+type and source in each retrieval run. The labels identify the event type and
+source without opening the file. The shared sanitizer redacts
 credential-bearing fields and sensitive URL or labeled values before secure
 `0600` files are written. Samples can still contain public chat content, so
 review them before sharing or promoting one into `tests/fixtures/kick/`.
