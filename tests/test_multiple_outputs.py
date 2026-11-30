@@ -36,7 +36,7 @@ def _assert_outputs(
     assert records == messages, "JSONL differs from the yielded messages"
 
     # Post-live DVR uses replay continuations and the live timestamp preset.
-    format_name = "youtube_live_default" if chat.status == "post_live" else "youtube"
+    format_name = "youtube_live_default_v2" if chat.status == "post_live" else "youtube"
     stats = audit_capture(
         jsonl_output, txt_output, formatter=ItemFormatter(), format_name=format_name
     )

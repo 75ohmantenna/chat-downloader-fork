@@ -148,7 +148,7 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
         help=(
             "resolved production format name, for example twitch, kick, or "
-            "youtube_live_default"
+            "youtube_live_default_v2"
         ),
     )
     parser.add_argument(

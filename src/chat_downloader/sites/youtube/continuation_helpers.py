@@ -30,7 +30,8 @@ if TYPE_CHECKING:
 
 _YOUTUBE_POLL_DELAY_FALLBACK_MS = 5000
 _YOUTUBE_POLL_DELAY_MIN_MS = 500
-_YOUTUBE_POLL_DELAY_MAX_MS = 8000
+_YOUTUBE_LIVE_POLL_DELAY_MAX_MS = 15000
+_YOUTUBE_REPLAY_POLL_DELAY_MAX_MS = 8000
 _PollDelayHint = str | bytes | bytearray | SupportsInt | SupportsIndex | None
 
 
@@ -139,17 +140,13 @@ def update_state_from_result(
 def _resolve_poll_delay_ms(
     timeout_ms: _PollDelayHint,
     *,
+    is_replay: bool,
     replay_poll_interval: float | None = None,
 ) -> int:
-    """Return the provider delay or an explicit bounded replay override."""
-    if replay_poll_interval is not None:
-        override_ms = round(replay_poll_interval * 1000)
-        return max(
-            _YOUTUBE_POLL_DELAY_MIN_MS,
-            min(override_ms, _YOUTUBE_POLL_DELAY_MAX_MS),
-        )
-
-    if isinstance(timeout_ms, bool) or timeout_ms is None:
+    """Resolve a bounded poll delay for the active continuation endpoint."""
+    if is_replay and replay_poll_interval is not None:
+        poll_delay_ms = round(replay_poll_interval * 1000)
+    elif isinstance(timeout_ms, bool) or timeout_ms is None:
         poll_delay_ms = _YOUTUBE_POLL_DELAY_FALLBACK_MS
     else:
         try:
@@ -159,10 +156,12 @@ def _resolve_poll_delay_ms(
         if poll_delay_ms < 0:
             poll_delay_ms = _YOUTUBE_POLL_DELAY_FALLBACK_MS
 
-    return max(
-        _YOUTUBE_POLL_DELAY_MIN_MS,
-        min(poll_delay_ms, _YOUTUBE_POLL_DELAY_MAX_MS),
+    max_delay_ms = (
+        _YOUTUBE_REPLAY_POLL_DELAY_MAX_MS
+        if is_replay
+        else _YOUTUBE_LIVE_POLL_DELAY_MAX_MS
     )
+    return max(_YOUTUBE_POLL_DELAY_MIN_MS, min(poll_delay_ms, max_delay_ms))
 
 
 def _select_initial_continuation(

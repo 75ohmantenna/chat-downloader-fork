@@ -83,6 +83,9 @@ def test_format_control_characters(formatter, message, template, expected):
         ("youtube_live_default", "00:00:00 | "),
         ("youtube_live_24_hour", "00:00:00 | "),
         ("youtube_live_12_hour", "12:00 AM | "),
+        ("youtube_live_default_v2", "00:00:00 | "),
+        ("youtube_live_24_hour_v2", "00:00:00 | "),
+        ("youtube_live_12_hour_v2", "12:00 AM | "),
     ]
 )
 def youtube_format(request):
@@ -160,6 +163,38 @@ def test_youtube_moderation_without_timing(formatter, youtube_format):
         "target_message_id": "message-id",
     }
     assert formatter.format(item, youtube_format[0]) == "[Message removed: message-id]"
+
+
+@pytest.mark.parametrize(
+    ("fields", "suffix"),
+    [
+        ({}, ""),
+        ({"combo_count": 0}, " [combo x0]"),
+        ({"combo_count": 3}, " [combo x3]"),
+        ({"combo_count": -1}, ""),
+        ({"combo_count": True}, ""),
+        ({"combo_count": "invalid"}, ""),
+        ({"message_type": "text_message", "combo_count": 3}, ""),
+    ],
+)
+def test_youtube_live_gift_combos_preserve_older_capture_formats(
+    formatter, fields, suffix
+):
+    item = {
+        "message_type": "gift_message_view_model",
+        "received_timestamp": 1577836800000000,
+        "author": {"name": "user"},
+        "message": "Sent a gift",
+        **fields,
+    }
+    for name in (
+        "youtube_live_default",
+        "youtube_live_24_hour",
+        "youtube_live_12_hour",
+    ):
+        older = formatter.format(item, name)
+        assert older == "2020-01-01 00:00:00 [received] | user: Sent a gift"
+        assert formatter.format(item, f"{name}_v2") == older + suffix
 
 
 @pytest.mark.parametrize(

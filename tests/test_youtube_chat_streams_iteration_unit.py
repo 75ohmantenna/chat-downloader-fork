@@ -131,7 +131,7 @@ _MAX = 8000
     ],
 )
 def test_resolve_poll_delay_ms(timeout_ms: object, expected: int) -> None:
-    assert _resolve_poll_delay_ms(timeout_ms) == expected  # type: ignore[arg-type]
+    assert _resolve_poll_delay_ms(timeout_ms, is_replay=True) == expected  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(
@@ -151,6 +151,7 @@ def test_resolve_poll_delay_uses_explicit_replay_override(
     assert (
         _resolve_poll_delay_ms(
             5000,
+            is_replay=True,
             replay_poll_interval=replay_poll_interval,
         )
         == expected

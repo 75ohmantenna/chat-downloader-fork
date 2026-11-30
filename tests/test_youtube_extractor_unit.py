@@ -188,9 +188,12 @@ def test_completed_replay_status_rejects_unstable_states(status: str | None) -> 
 def test_resolve_live_format_maps_base_names_to_live_variants() -> None:
     downloader = yt_extractor.YouTubeChatDownloader()
 
-    assert downloader.resolve_live_format("default") == "youtube_live_default"
-    assert downloader.resolve_live_format("youtube") == "youtube_live_default"
-    assert downloader.resolve_live_format("24_hour") == "youtube_live_24_hour"
-    assert downloader.resolve_live_format("12_hour") == "youtube_live_12_hour"
+    assert downloader.resolve_live_format("default") == "youtube_live_default_v2"
+    assert downloader.resolve_live_format("youtube") == "youtube_live_default_v2"
+    assert downloader.resolve_live_format("24_hour") == "youtube_live_24_hour_v2"
+    assert downloader.resolve_live_format("12_hour") == "youtube_live_12_hour_v2"
+    assert (
+        downloader.resolve_live_format("youtube_live_default") == "youtube_live_default"
+    )
     # Unknown/custom names are passed through unchanged.
     assert downloader.resolve_live_format("custom") == "custom"

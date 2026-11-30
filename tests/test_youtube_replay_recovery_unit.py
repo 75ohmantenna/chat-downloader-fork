@@ -188,7 +188,9 @@ def test_visitor_state_is_updated_without_logging_its_value(monkeypatch):
     )
     try:
         _loop(provider)._handle_continuation_response(
-            {"responseContext": {"visitorData": "private-visitor-value"}}, {}
+            {"responseContext": {"visitorData": "private-visitor-value"}},
+            {},
+            continuation_has_tracking=False,
         )
         assert provider.session.headers["x-goog-visitor-id"] == "private-visitor-value"
     finally:

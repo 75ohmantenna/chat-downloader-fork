@@ -183,6 +183,7 @@ def test_handle_continuation_response_headers_and_request_context(
             "context": {"clickTracking": {"clickTrackingParams": "ctp"}},
             "continuation": "next-token",
         },
+        continuation_has_tracking=False,
     )
     assert downloader.session.headers == expected
 
@@ -209,14 +210,20 @@ def test_successful_response_capture_opt_in_and_limit(monkeypatch, enabled):
     [
         (True, True, None, None, None),
         (False, True, 0.75, 5000, 0.75),
+        (False, True, None, 13094, 8.0),
         (False, False, None, 100, 0.5),
         (False, False, None, None, 5.0),
+        (False, False, None, 13094, 13.094),
+        (False, False, None, 60000, 15.0),
     ],
     ids=[
         "terminal-no-sleep",
         "explicit-replay-interval",
+        "replay-cap",
         "live-min-floor",
         "live-absent-timeout",
+        "live-honors-provider-delay",
+        "live-cap",
     ],
 )
 @pytest.mark.usefixtures("_disable_youtube_poll_sleep")
@@ -266,7 +273,7 @@ def test_advance_continuation_loop(
     ],
 )
 def test_resolve_poll_delay_ms_clamps_and_falls_back(raw_delay_ms, expected_delay_ms):
-    assert _resolve_poll_delay_ms(raw_delay_ms) == expected_delay_ms
+    assert _resolve_poll_delay_ms(raw_delay_ms, is_replay=True) == expected_delay_ms
 
 
 def test_copy_chat_metadata_preserves_runtime_state_and_metadata_extensions():
@@ -470,11 +477,19 @@ def test_chat_iteration_updates_headers_and_handles_no_actions(monkeypatch, poll
         ("futureContinuationData", "trackingParams"),
     ],
 )
+@pytest.mark.parametrize("bootstrap_tracking", [False, True])
 def test_continuation_tracking_reaches_next_request_but_not_logs(
-    polling, caplog, kind, field
+    monkeypatch, polling, caplog, kind, field, bootstrap_tracking
 ):
     caplog.set_level("DEBUG")
     tracking = "PRIVATE_CLICK_TRACKING_VALUE"
+    bootstrap_value = "PRIVATE_BOOTSTRAP_TRACKING_VALUE"
+    if bootstrap_tracking:
+        _returns(
+            monkeypatch,
+            "_get_innertube_context",
+            {"clickTracking": {"clickTrackingParams": bootstrap_value}},
+        )
     polling.fetch.side_effect = [
         _response(
             [],
@@ -482,16 +497,30 @@ def test_continuation_tracking_reaches_next_request_but_not_logs(
                 {kind: {"continuation": "next", "timeoutMs": 250, field: tracking}}
             ],
         ),
+        _response(
+            [],
+            continuations=[{"timedContinuationData": {"continuation": "last"}}],
+        ),
         _response([]),
     ]
 
     assert list(_messages(polling.downloader, _video_info())) == []
-    second_request = polling.fetch.call_args.kwargs["json"]
-    assert second_request["context"]["clickTracking"]["clickTrackingParams"] == tracking
-    assert "click_tracking_present=False" in caplog.text
-    assert "click_tracking_present=True" in caplog.text
+    requests = [request.kwargs["json"] for request in polling.fetch.call_args_list]
+    fallback = {"clickTrackingParams": bootstrap_value} if bootstrap_tracking else None
+    assert [request["context"].get("clickTracking") for request in requests] == [
+        fallback,
+        {"clickTrackingParams": tracking},
+        fallback,
+    ]
+    fallback_source = "bootstrap" if bootstrap_tracking else "none"
+    assert [
+        record.message.rsplit("=", 1)[-1]
+        for record in caplog.records
+        if record.message.startswith("Continuation request: ")
+    ] == [fallback_source, "continuation", fallback_source]
     assert kind in caplog.text
     assert tracking not in caplog.text
+    assert bootstrap_value not in caplog.text
 
 
 @pytest.mark.parametrize("missing_body", [False, True])

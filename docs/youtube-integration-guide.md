@@ -286,10 +286,14 @@ The runtime repeatedly calls the InnerTube continuation endpoint with:
 
 Each response is parsed for actions, new continuation tokens, and timeout
 hints. YouTube chat polling respects server-provided delay values when present
-and otherwise falls back to five seconds, clamped to 0.5-8 seconds. Completed
-replays may explicitly override that delay with `youtube_replay_poll_interval`;
-the bounded override is opt-in because faster polling can be rate-limited. This
-polling delay is separate from HTTP connect/read timeout settings.
+and otherwise falls back to five seconds. Delays are clamped to 0.5–15 seconds
+for live continuations and 0.5–8 seconds for replay continuations. Replays can
+explicitly override the delay within their range with
+`youtube_replay_poll_interval`. The override is opt-in because faster polling
+can be rate-limited. Polling delays are separate from HTTP connect/read timeouts.
+
+Continuation request debug logs identify the source of click tracking as
+`continuation`, `bootstrap`, or `none` without printing the tracking value.
 
 When retrieval runs inside a timed worker, polling waits and in-progress HTTP
 response reads wake on shutdown and unwind the provider before another poll.
@@ -643,8 +647,9 @@ not supply message timestamps. The curated `youtube-mobile-wrapped-gift.json`
 fixture retains this wrapper with anonymized identity and tracking values and
 unrelated experiment context removed.
 The widget form preserves the gifter identity, gift image and accessibility
-label, and `combo_count`; repeated widget updates keep their shared message ID
-so consumers can track a growing gift combo.
+label, and `combo_count`. Repeated widget updates keep their shared message ID
+so consumers can track a growing gift combo. Built-in live console and TXT
+formats show the count when present, for example `[combo x3]`.
 
 The mobile `liveChatSponsorshipsNewMemberAnnouncementModel` maps to
 `membership_item`. It preserves the author, badge icons and labels, avatar,

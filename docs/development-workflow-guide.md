@@ -116,7 +116,7 @@ uv run python scripts/audit_capture_parity.py \
 ```
 
 `--format` takes the resolved name that produced the text, such as
-`twitch`, `kick`, or `youtube_live_default`. Recent run manifests list these
+`twitch`, `kick`, or `youtube_live_default_v2`. Recent run manifests list these
 names in `format_names`.
 Pass `--format-file path/to/formats.json` when the capture
 used custom formatting. If the capture used a nondefault formatted-message
@@ -124,9 +124,11 @@ dedup cache, pass the same nonnegative value with
 `--max-seen-message-ids`; zero has the production default meaning.
 
 YouTube live default and `24_hour` output show UTC `HH:MM:SS` clock time,
-including seconds. To audit older files with the previous date-inclusive or
-minute-only live formats, supply a custom format file matching the original
-capture. Newly captured files use the current built-in definitions.
+including seconds. The current live presets end in `_v2` and display the gift
+combo count when present. For earlier captures, pass the original preset name
+from the manifest, such as `youtube_live_default`. Use the same format when
+appending to an existing pair. For older date-inclusive or minute-only live
+formats, supply a custom format file matching the original capture.
 
 By default, the JSONL input represents one logical retrieval run. For JSONL
 and TXT files formed by appending separate runs, repeat

@@ -262,6 +262,7 @@ def _advance_continuation_loop(
 
     poll_delay_ms = _resolve_poll_delay_ms(
         cont_result.timeout_ms,
+        is_replay=ctx.is_replay,
         replay_poll_interval=ctx.replay_poll_interval,
     )
     log("debug", f"Sleeping for {poll_delay_ms}ms.")
@@ -422,7 +423,11 @@ class _ContinuationLoop:
         self.downloader.replace_session_headers(headers, {"authorization", "x-origin"})
 
     def _handle_continuation_response(
-        self, yt_info: JSONDict, continuation_params: JSONDict
+        self,
+        yt_info: JSONDict,
+        continuation_params: JSONDict,
+        *,
+        continuation_has_tracking: bool,
     ) -> None:
         """Refresh visitor data, log request context, and surface API errors."""
         visitor_data = extract_visitor_data(yt_info)
@@ -435,10 +440,19 @@ class _ContinuationLoop:
                 continuation_params, "context", "clickTracking", "clickTrackingParams"
             )
         )
+        click_tracking_source = "none"
+        if has_click_tracking:
+            click_tracking_source = (
+                "continuation" if continuation_has_tracking else "bootstrap"
+            )
         log(
             "debug",
             [
-                f"Continuation request: click_tracking_present={has_click_tracking}",
+                (
+                    "Continuation request: "
+                    f"click_tracking_present={has_click_tracking}, "
+                    f"click_tracking_source={click_tracking_source}"
+                ),
                 f"Session headers: {', '.join(self.downloader.session.headers.keys())}",
             ],
         )
@@ -638,7 +652,13 @@ class _ContinuationLoop:
                 )
                 if self._retry_rejected_initial_request(yt_info):
                     continue
-                self._handle_continuation_response(yt_info, continuation_params)
+                self._handle_continuation_response(
+                    yt_info,
+                    continuation_params,
+                    continuation_has_tracking=bool(
+                        ctx.loop_state.click_tracking_params
+                    ),
+                )
                 cont_result = parse_continuation_response(yt_info)
             except IncompleteContinuationError:
                 if not self._recover_incomplete_continuation():

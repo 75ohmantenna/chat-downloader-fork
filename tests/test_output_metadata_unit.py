@@ -58,9 +58,9 @@ def youtube_metadata(monkeypatch):
         (
             "https://www.youtube.com/watch?v=abcdefghijk",
             "post_live",
-            "youtube_live_default",
+            "youtube_live_default_v2",
         ),
-        ("https://www.youtube.com/@audit_channel", "live", "youtube_live_default"),
+        ("https://www.youtube.com/@audit_channel", "live", "youtube_live_default_v2"),
     ],
 )
 def test_manifest_resolved_format_reproduces_cli_text(

@@ -25,13 +25,13 @@ from .video_metadata import YouTubeVideoMetadataCoreMixin
 from .video_status_models import COMPLETED_REPLAY_STATUSES
 
 # Live-stream format overrides: when a live YouTube broadcast is requested with
-# one of these base format names, prefer the timestamp-aware variant. Owned here
-# (not in the generic runtime) so the runtime stays provider-neutral.
+# a base format name, prefer the current live preset. Older resolved names
+# remain available to reproduce the text of earlier captures.
 _YOUTUBE_LIVE_FORMAT_OVERRIDES: dict[str, str] = {
-    "default": "youtube_live_default",
-    "youtube": "youtube_live_default",
-    "24_hour": "youtube_live_24_hour",
-    "12_hour": "youtube_live_12_hour",
+    "default": "youtube_live_default_v2",
+    "youtube": "youtube_live_default_v2",
+    "24_hour": "youtube_live_24_hour_v2",
+    "12_hour": "youtube_live_12_hour_v2",
 }
 
 

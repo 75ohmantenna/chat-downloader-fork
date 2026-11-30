@@ -335,6 +335,55 @@ def test_youtube_receive_time_fallback_is_labeled_and_source_time_wins(format_na
     assert "[received]" not in formatter.format(message, format_name=format_name)
 
 
+def test_live_gift_combo_updates_are_distinct_in_txt_and_stdout(
+    monkeypatch, tmp_path, capsys
+):
+    payload = json.loads(
+        (
+            _FIXTURES / "live_events/youtube-MLmJY7SeISw-jewels-gift-event.json"
+        ).read_text()
+    )
+    action = payload["continuationContents"]["liveChatContinuation"]["actions"][0]
+    updated = deepcopy(action)
+    widget = updated["updateOrAddInteractivityWidgetAction"]["widgetRenderer"][
+        "interactivityWidgetRenderer"
+    ]
+    widget["content"]["giftAttributionItemViewModel"]["comboCount"] = 4
+    monkeypatch.setattr(
+        YouTubeChatDownloader,
+        "_get_initial_video_info",
+        lambda *_: (video_info(), {"INNERTUBE_API_KEY": "fixture"}),
+    )
+    monkeypatch.setattr(
+        YouTubeChatDownloader,
+        "_session_post",
+        lambda *_args, **_kwargs: http_response(payload=response([action, updated])),
+    )
+    monkeypatch.setattr(
+        "chat_downloader.sites.youtube.message_pipeline.time_ns",
+        lambda: 1_700_000_000_000_000_000,
+    )
+    raw, rendered = tmp_path / "chat.jsonl", tmp_path / "chat.txt"
+    result = run(
+        url="https://www.youtube.com/watch?v=abcdefghijk",
+        message_groups=["superchat"],
+        verify_output=True,
+        output=[str(raw), str(rendered)],
+    )
+
+    assert result.success
+    assert result.parity_status == "passed"
+    records = [json.loads(line) for line in raw.read_text().splitlines()]
+    assert [record["combo_count"] for record in records] == [3, 4]
+    assert {record["message_id"] for record in records} == {"gift-event-001"}
+    text = rendered.read_text()
+    assert capsys.readouterr().out == text
+    assert text.splitlines() == [
+        "2023-11-14 22:13:20 [received] | @gift_sender: Sent a gift [combo x3]",
+        "2023-11-14 22:13:20 [received] | @gift_sender: Sent a gift [combo x4]",
+    ]
+
+
 @pytest.mark.parametrize(
     "summary",
     [None, {}, {"chatSummary": {"elementsAttributedString": {"content": ""}}}],

@@ -160,6 +160,39 @@
             }
         }
     ],
+    "youtube_live_default_v2": [
+        {
+            "matching": "gift_message_view_model",
+            "inherit": "youtube_live_default",
+            "template": "{timestamp|time_text|received_timestamp}{author.badges}{money.text}{author.display_name|author.name}{message}{combo_count}",
+            "keys": {
+                "combo_count": {"template": " [combo x{}]", "format": "count", "omit_if_false": true}
+            }
+        },
+        {"matching": "all", "inherit": "youtube_live_default"}
+    ],
+    "youtube_live_24_hour_v2": [
+        {
+            "matching": "gift_message_view_model",
+            "inherit": "youtube_live_24_hour",
+            "template": "{timestamp|time_text|received_timestamp}{author.badges}{money.text}{author.display_name|author.name}{message}{combo_count}",
+            "keys": {
+                "combo_count": {"template": " [combo x{}]", "format": "count", "omit_if_false": true}
+            }
+        },
+        {"matching": "all", "inherit": "youtube_live_24_hour"}
+    ],
+    "youtube_live_12_hour_v2": [
+        {
+            "matching": "gift_message_view_model",
+            "inherit": "youtube_live_12_hour",
+            "template": "{timestamp|time_text|received_timestamp}{author.badges}{money.text}{author.display_name|author.name}{message}{combo_count}",
+            "keys": {
+                "combo_count": {"template": " [combo x{}]", "format": "count", "omit_if_false": true}
+            }
+        },
+        {"matching": "all", "inherit": "youtube_live_12_hour"}
+    ],
     "padded_time": {
         "inherit": "default",
         "keys": {
