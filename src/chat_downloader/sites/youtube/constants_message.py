@@ -15,6 +15,8 @@ from chat_downloader.sites.remap import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+REPLAY_NOTICE_TIMESTAMP_SOURCE = "provider_request_time"
+
 # Message groups and flat type list
 _MESSAGE_GROUPS = {
     "messages": ["text_message"],  # normal message

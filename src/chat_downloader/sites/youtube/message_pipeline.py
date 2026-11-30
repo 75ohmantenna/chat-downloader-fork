@@ -132,17 +132,20 @@ def _validate_pipeline_message(
 def _check_time_filter(
     validated_data: dict[str, Any],
     time_filter: TimeRangeFilter | None,
+    replay_offset: float | None,
 ) -> Literal["yield", "skip", "stop"]:
     """Evaluate the optional time filter for a validated message."""
     if time_filter is None:
         return "yield"
 
     time_result = time_filter.check(validated_data)
-    if time_result == "skip":
-        return "skip"
-    if time_result == "stop":
-        return "stop"
-    return "yield"
+    end_time = time_filter.end_time
+    if time_result == "stop" and end_time is not None and end_time < 0:
+        offset = validated_data.get("time_in_seconds")
+        # Zero-offset wrappers mark preroll even if their display time differs.
+        if replay_offset == 0 or offset is None or offset + time_filter.offset <= 0:
+            return "skip"
+    return time_result
 
 
 # ---------------------------------------------------------------------------
@@ -198,7 +201,9 @@ def process_pipeline_action(
         paid_events.enrich(validated_data)
 
     accepted = msg_filter.should_add(validated_data)
-    time_result = _check_time_filter(validated_data, time_filter)
+    time_result = _check_time_filter(
+        validated_data, time_filter, parsed_action.replay_offset
+    )
     if time_result == "stop":
         return PipelineResult(
             disposition="stop",

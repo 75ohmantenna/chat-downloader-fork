@@ -426,7 +426,9 @@ eventually trigger the bounded no-progress guard.
 The end boundary applies to valid timed messages even when their message type
 is excluded. An empty paid-only window therefore stops at `end_time` rather
 than scanning until a paid event appears. Paid-cache enrichment still precedes
-both filters.
+both filters. For negative end times, the downloader keeps reading the opening
+preroll until a positive replay offset or the provider's end marker. YouTube can
+send a zero-offset replay notice before messages with negative offsets.
 
 Replay wrappers are expanded into every inner action in source order before
 filtering. Each occurrence inherits the wrapper's valid timing and has its own
@@ -579,9 +581,11 @@ parser loss. Invalid receive timestamps require review.
 Mobile replay models can also place preroll messages at offset zero without
 providing the signed Web display time. Zero-time windows can consequently differ
 across profiles. Mobile bootstrap metadata can omit broadcast start/end times.
-Welcome notices may carry retrieval-time timestamps, so use `time_in_seconds`
-for replay positioning rather than subtracting broadcast start from every
-timestamp. Media duration, broadcast span, and last chat offset can differ;
+The opening replay notice with the YouTube icon retains the timestamp YouTube
+supplies and labels it with `timestamp_source: "provider_request_time"`.
+Capture inspection reports `request_time_notice_timestamps` as an observation.
+Use `time_in_seconds` for replay positioning. Media duration, broadcast span,
+and last chat offset can differ;
 full replay retrieval follows continuation exhaustion and does not clamp chat
 to media duration.
 

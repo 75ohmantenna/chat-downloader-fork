@@ -88,6 +88,7 @@ class ProcessedAction:
     original_item: dict[str, Any]
     message_type: str | None
     action_type: str
+    replay_offset: float | None = None
 
 
 def _get_replay_time_seconds(replay_action: JSONDict) -> float | None:
@@ -204,6 +205,7 @@ def process_action(
 
     # Handle replay chat item actions (need to re-base time)
     replay_chat_item_action = get_dict(action, "replayChatItemAction")
+    replay_time = None
     if replay_chat_item_action:
         replay_time = _get_replay_time_seconds(replay_chat_item_action)
         if replay_time is not None:
@@ -225,7 +227,10 @@ def process_action(
 
     handler = _ACTION_HANDLERS.get(original_action_type)
     if handler is not None:
-        return ProcessedAction(*handler(action, original_action_type, data, offset))
+        return ProcessedAction(
+            *handler(action, original_action_type, data, offset),
+            replay_offset=replay_time,
+        )
     if (
         original_action_type in _KNOWN_IGNORE_ACTION_TYPES
         or _is_commerce_balance_control(action)

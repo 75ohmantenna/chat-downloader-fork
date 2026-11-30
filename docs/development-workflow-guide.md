@@ -134,7 +134,9 @@ By default, the JSONL input represents one logical retrieval run. For JSONL
 and TXT files formed by appending separate runs, repeat
 `--dedup-reset-before-jsonl-line LINE` in strictly increasing order at each
 later run's first one-based JSONL line. A reset beyond the input is an audit
-failure.
+failure. Checkpointed resumes with a saved formatted-message cache continue
+deduplicating across the append. For an older checkpoint, use the reset
+positions recorded in its `resets` field.
 
 The auditor parses every JSONL line as an object, applies the same bounded
 paid/ticker semantic deduplication as formatted production outputs, renders

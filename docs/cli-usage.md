@@ -557,7 +557,11 @@ retrieves a rolled-back record again. The record limit counts newly written
 messages.
 Formatted TXT may write fewer lines
 than JSONL when paid chat and ticker events share an ID; this does not prevent
-checkpoint saving. Keep the URL, filters, selected
+checkpoint saving. The checkpoint keeps the bounded cache of hashed formatted
+message IDs in eviction order, so TXT deduplication continues across resume
+while JSONL retains both events. An older checkpoint without this cache keeps
+its existing audit boundaries and starts a fresh cache on the first append.
+Keep the URL, filters, selected
 start/end, format, and filenames unchanged; message limits and timeouts may
 change. Request settings, the package version, built-in format definitions,
 and file hashes are checked before append. Checkpoints created before these

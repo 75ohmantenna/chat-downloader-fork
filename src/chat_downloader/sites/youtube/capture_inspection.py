@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from chat_downloader.utils.capture_reader import read_capture_lines
 from chat_downloader.utils.json_types import get_dict, get_str
 
-from .constants_message import _MESSAGE_TYPES
+from .constants_message import _MESSAGE_TYPES, REPLAY_NOTICE_TIMESTAMP_SOURCE
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -66,6 +66,7 @@ class _Inspection:
         self.types = dict.fromkeys(sorted(_KNOWN_TYPES), 0)
         self.issues: dict[str, dict[str, int]] = {}
         self.missing_timestamps = 0
+        self.request_time_notice_timestamps = 0
         self.receive_fallbacks = 0
         self.missing_all_timestamps = 0
         self.zero_without_timestamp = 0
@@ -109,6 +110,11 @@ class _Inspection:
             self.missing_timestamps += 1
         elif type(timestamp) is not int or timestamp < 0:
             self.issue("invalid_timestamp")
+        elif (
+            kind == "viewer_engagement_message"
+            and record.get("timestamp_source") == REPLAY_NOTICE_TIMESTAMP_SOURCE
+        ):
+            self.request_time_notice_timestamps += 1
         received = record.get("received_timestamp")
         if received is not None and (type(received) is not int or received < 0):
             self.issue("invalid_received_timestamp")
@@ -217,6 +223,7 @@ def inspect_capture(
             "message_types": {k: v for k, v in inspection.types.items() if v},
             "issues": inspection.issues,
             "missing_source_timestamps": inspection.missing_timestamps,
+            "request_time_notice_timestamps": inspection.request_time_notice_timestamps,
             "received_timestamp_fallbacks": inspection.receive_fallbacks,
             "missing_all_timestamps": inspection.missing_all_timestamps,
             "timing_status": "missing"

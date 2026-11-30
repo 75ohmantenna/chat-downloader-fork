@@ -45,6 +45,24 @@ _CHECKPOINT_SIZE_LIMIT = 16 * 1024 * 1024
 _EMPTY_SIGNATURE = hashlib.sha256().hexdigest()
 
 
+def _formatted_keys(value: object, total: int) -> list[str] | None:
+    """Validate a saved FIFO cache, or recognize a legacy checkpoint."""
+    if value is None:
+        return None
+    if (
+        not isinstance(value, list)
+        or len(value) > total
+        or any(
+            not isinstance(key, str) or re.fullmatch(r"[0-9a-f]{64}", key) is None
+            for key in value
+        )
+        or len(set(value)) != len(value)
+    ):
+        msg = "Invalid checkpoint formatted output cache."
+        raise ValueError(msg)
+    return value
+
+
 def _event_identity(item: JSONDict) -> str:
     """Identify a provider event without mutable presentation/enrichment fields."""
     identity = [item.get(key) for key in ("message_id", "message_type", "action_type")]
@@ -265,6 +283,7 @@ class CaptureCheckpoint:
         self.events: Counter[str] = Counter()
         self.total = 0
         self.resets: list[int] = []
+        self.formatted_keys: list[str] | None = []
         self.chat_id: str | None = None
         self.completed = False
         self.loaded = False
@@ -344,6 +363,7 @@ class CaptureCheckpoint:
             msg = "Invalid checkpoint boundary."
             raise ValueError(msg)
         self.offset, self.events, self.total = offset, Counter(events), total
+        self.formatted_keys = _formatted_keys(state.get("formatted_keys"), total)
         self.chat_id = state.get("chat_id")
         self.resets = state.get("resets", [])
         if (
@@ -374,6 +394,8 @@ class CaptureCheckpoint:
         chat.diagnostics["prior_record_loss"] = self.record_loss
         dispatcher = chat._output_dispatcher
         if dispatcher is not None:
+            if self.formatted_keys:
+                dispatcher._formatted_deduplicator.restore(self.formatted_keys)
             for path, writer in zip(self.outputs, dispatcher.writers, strict=True):
                 if isinstance(writer, ContinuousWriter):
                     writer._checkpointed = True
@@ -491,10 +513,10 @@ class CaptureCheckpoint:
         return item
 
     def reset_positions(self, count: int) -> tuple[int, ...]:
-        """Include this appended run's rendering reset only when it emits."""
+        """Retain legacy rendering resets for audits of existing output."""
         return (
             (*self.resets, self.total + 1)
-            if count and self.total
+            if count and self.total and self.formatted_keys is None
             else tuple(self.resets)
         )
 
@@ -535,6 +557,11 @@ class CaptureCheckpoint:
             sync_directory(directory)
         resets = list(self.reset_positions(count))
         total = self.total + count
+        formatted_keys = (
+            dispatcher._formatted_deduplicator.seen_keys
+            if count or self.formatted_keys is not None
+            else None
+        )
         record_loss = has_record_loss(chat.diagnostics)
         _atomic_json(
             self.path,
@@ -546,6 +573,7 @@ class CaptureCheckpoint:
                 "events": dict(sorted(self.events.items())),
                 "total": total,
                 "resets": resets,
+                "formatted_keys": formatted_keys,
                 "completed": self.completed and not record_loss,
                 "record_loss": record_loss,
                 "artifacts": [
@@ -556,3 +584,4 @@ class CaptureCheckpoint:
             self._checkpoint_identity,
         )
         self.total, self.resets, self.artifacts = total, resets, artifacts
+        self.formatted_keys = formatted_keys

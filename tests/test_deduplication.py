@@ -32,6 +32,28 @@ def test_formatted_deduplicator_ignores_unusable_ids(message_id) -> None:
     assert deduplicator.should_emit(message)
 
 
+def test_resumed_formatted_cache_keeps_fifo_order_and_limit():
+    def paid(message_id):
+        return {"message_type": "paid_message", "message_id": message_id}
+
+    first = _FormattedMessageDeduplicator(2)
+    assert first.should_emit(paid("older"))
+    assert first.should_emit(paid("newer"))
+    saved = first.seen_keys
+    assert all(len(key) == 64 for key in saved)
+
+    with pytest.raises(ValueError, match="configured limit"):
+        _FormattedMessageDeduplicator(1).restore(saved)
+    resumed = _FormattedMessageDeduplicator(2)
+    resumed.restore(saved)
+    with resumed.record_transaction():
+        assert not resumed.should_emit(paid("older"))
+    with resumed.record_transaction():
+        assert resumed.should_emit(paid("newest"))
+    assert not resumed.should_emit(paid("newer"))
+    assert resumed.should_emit(paid("older"))
+
+
 @pytest.mark.parametrize(
     ("events", "limit", "retained"),
     [

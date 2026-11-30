@@ -31,6 +31,8 @@ class _DummyMessageFilter:
 
 
 class _DummyTimeFilter:
+    end_time = None
+
     def __init__(self, result: str | None = None) -> None:
         self.result = result
         self.seen_messages: list[dict[str, Any]] = []
@@ -97,7 +99,7 @@ def test_validate_pipeline_message_returns_none_for_missing_parse_result() -> No
 
 
 def test_check_time_filter_defaults_to_yield_without_filter() -> None:
-    assert _check_time_filter({"message": "hello"}, None) == "yield"
+    assert _check_time_filter({"message": "hello"}, None, None) == "yield"
 
 
 def test_check_time_filter_propagates_skip_and_stop() -> None:
@@ -105,8 +107,14 @@ def test_check_time_filter_propagates_skip_and_stop() -> None:
     stop_filter = _DummyTimeFilter("stop")
     message = {"message": "hello"}
 
-    assert _check_time_filter(message, cast("TimeRangeFilter", skip_filter)) == "skip"
-    assert _check_time_filter(message, cast("TimeRangeFilter", stop_filter)) == "stop"
+    assert (
+        _check_time_filter(message, cast("TimeRangeFilter", skip_filter), None)
+        == "skip"
+    )
+    assert (
+        _check_time_filter(message, cast("TimeRangeFilter", stop_filter), None)
+        == "stop"
+    )
     assert skip_filter.seen_messages == [message]
     assert stop_filter.seen_messages == [message]
 

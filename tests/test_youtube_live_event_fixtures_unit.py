@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
 
 from chat_downloader.sites.filters import MessageFilter, TimeRangeFilter
+from chat_downloader.sites.youtube.capture_inspection import inspect_capture
 from chat_downloader.sites.youtube.constants_message import _MESSAGE_GROUPS
 from chat_downloader.sites.youtube.continuations import (
     parse_continuation_response,
@@ -50,6 +52,75 @@ def _assert_paid_ticker_timing(parsed, seconds, text):
     ]
     assert [item["time_in_seconds"] for item in parsed] == [seconds, seconds]
     assert [item["time_text"] for item in parsed] == [text, text]
+
+
+@pytest.mark.parametrize("text_only", [False, True])
+def test_negative_replay_end_survives_opening_notice(text_only):
+    payload = _load_payload("youtube-replay-opening-notice.json")
+    message_filter = MessageFilter(
+        _MESSAGE_GROUPS, types_to_add=["text_message"] if text_only else None
+    )
+    time_filter = TimeRangeFilter(end_time=-1, skip_mode="always")
+    actions = parse_continuation_response(payload).actions
+    notice = process_pipeline_action(actions[0], 0, message_filter, time_filter)
+    misleading_offset = deepcopy(actions[-1])
+    wrapper = misleading_offset["replayChatItemAction"]
+    wrapper["videoOffsetTimeMsec"] = "0"
+    wrapper["actions"][0]["addChatItemAction"]["item"]["liveChatTextMessageRenderer"][
+        "timestampText"
+    ]["simpleText"] = "0:01"
+    misplaced = process_pipeline_action(
+        misleading_offset, 0, message_filter, time_filter
+    )
+    untimed = process_pipeline_action(
+        {"removeChatItemAction": {"targetItemId": "old-item"}},
+        0,
+        message_filter,
+        time_filter,
+    )
+    time_filter.end_page()
+    results = [
+        process_pipeline_action(action, 0, message_filter, time_filter)
+        for action in actions[1:]
+    ]
+    assert notice.disposition == misplaced.disposition == untimed.disposition == "skip"
+    assert [r.disposition for r in results] == ["yield", "skip", "stop"]
+    assert results[0].message["time_in_seconds"] == -18
+
+
+def test_replay_notice_timing_is_reported_without_replacing_timestamp(tmp_path):
+    payload = _load_payload("youtube-replay-opening-notice.json")
+    actions = parse_continuation_response(payload).actions
+    rows = _parse_actions(parse_continuation_response(payload), offset=2)
+    assert rows[0]["time_in_seconds"] == -2
+    assert rows[0]["timestamp"] > rows[1]["timestamp"]
+    assert rows[0]["timestamp_source"] == "provider_request_time"
+    assert all("timestamp_source" not in item for item in rows[1:])
+
+    opening = actions[0]["replayChatItemAction"]
+    original = opening["actions"][0]
+    missing_timestamp = deepcopy(actions[0])
+    del missing_timestamp["replayChatItemAction"]["actions"][0]["addChatItemAction"][
+        "item"
+    ]["liveChatViewerEngagementMessageRenderer"]["timestampUsec"]
+    other_notice = deepcopy(actions[0])
+    other_notice["replayChatItemAction"]["actions"][0]["addChatItemAction"]["item"][
+        "liveChatViewerEngagementMessageRenderer"
+    ]["icon"]["iconType"] = "OTHER_NOTICE"
+    for action in (
+        original,
+        missing_timestamp,
+        other_notice,
+        {"replayChatItemAction": {**opening, "videoOffsetTimeMsec": "10"}},
+    ):
+        item = process_pipeline_action(action, 0, MessageFilter({}), None).message
+        assert "timestamp_source" not in item
+
+    output = tmp_path / "capture.jsonl"
+    output.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    report = inspect_capture(output)
+    assert report["status"] == "ok"
+    assert report["request_time_notice_timestamps"] == 1
 
 
 @pytest.mark.parametrize(

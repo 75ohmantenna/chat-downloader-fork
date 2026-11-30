@@ -212,18 +212,15 @@ class _ChatOutputDispatcher:
 
     @contextmanager
     def record_transaction(self) -> Generator[None, None, None]:
-        """Restore descriptor-pinned prefixes/counts after a torn emission.
-
-        Iteration stops after a failed record, so the formatted deduplication
-        cache is discarded with the capture rather than reused.
-        """
+        """Restore descriptor-pinned prefixes and counts after a torn emission."""
         snapshots: dict[int, tuple[int, int]] = {}
         self._record_snapshots = snapshots
         counts = dict(self._records_written_by_writer)
         duplicates = self._formatted_duplicates_suppressed
         try:
             self._snapshot_records(snapshots)
-            yield
+            with self._formatted_deduplicator.record_transaction():
+                yield
         except StopIteration:
             raise
         except BaseException:

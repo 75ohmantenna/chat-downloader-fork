@@ -15,6 +15,9 @@ from chat_downloader.sites.youtube.constants_actions_messages_core import (
     _RENDERER_BANNER_CHAT_SUMMARY,
     _RENDERER_RESTRICTED_PARTICIPATION,
 )
+from chat_downloader.sites.youtube.constants_message import (
+    REPLAY_NOTICE_TIMESTAMP_SOURCE,
+)
 from chat_downloader.sites.youtube.constants_patterns import YOUTUBE_DEBUG_SAMPLE_LIMIT
 from chat_downloader.utils.dict_utils import multi_get, try_get_first_key
 from chat_downloader.utils.json_types import (
@@ -41,12 +44,23 @@ def _handle_item_action(
     original_item = get_dict(get_dict(action, original_action_type), _PATH_ITEM)
     original_item = normalize_element(original_item)
     original_message_type = try_get_first_key(original_item)
+    is_replay_notice = (
+        original_action_type == "addChatItemAction"
+        and original_message_type == "liveChatViewerEngagementMessageRenderer"
+        and data.get("time_in_seconds") == 0
+    )
     data = _parse_item(
         original_item,
         data,
         offset,
         preserve_wrapper_time="time_in_seconds" in data,
     )
+    if (
+        is_replay_notice
+        and data.get("icon") == "YOUTUBE_ROUND"
+        and data.get("timestamp") is not None
+    ):
+        data["timestamp_source"] = REPLAY_NOTICE_TIMESTAMP_SOURCE
     return (data, original_item, original_message_type, original_action_type)
 
 

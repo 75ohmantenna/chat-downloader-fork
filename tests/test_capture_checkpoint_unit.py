@@ -119,7 +119,7 @@ def test_resume_preserves_same_timestamp_messages_and_verifies_both_runs(
     state = load_json(tmp_path / "checkpoint.json")
     assert state["total"] == 4
     assert state["completed"]
-    assert state["resets"] == [3]
+    assert state["resets"] == []
     final = execute_run(Downloader, **params)
     assert final.success
     assert final.message_count == 0
@@ -268,7 +268,58 @@ def test_resume_preserves_paid_ticker_events_and_repeated_occurrences(tmp_path, 
         json.loads(line) for line in (tmp_path / "chat.jsonl").read_text().splitlines()
     ]
     assert rows == PaidReplay.records
+    assert len((tmp_path / "chat.txt").read_text().splitlines()) == 1
     assert execute_run(PaidReplay, **params).message_count == 0
+
+
+def test_resume_txt_only_when_each_remaining_record_is_suppressed(tmp_path, params):
+    paid = {**message(1, 10), "message_type": "paid_message"}
+    ticker = {**paid, "message_type": "ticker_paid_message_item"}
+
+    class PaidReplay(Downloader):
+        records: ClassVar[list] = [paid, ticker]
+
+    output = tmp_path / "chat.txt"
+    params.update(output=str(output), verify_output=False)
+    assert execute_run(PaidReplay, **params, max_messages=1).success
+    original = output.read_bytes()
+    resumed = execute_run(PaidReplay, **params, require_complete=True)
+    assert resumed.success
+    assert resumed.message_count == 1
+    assert output.read_bytes() == original
+    state = load_json(tmp_path / "checkpoint.json")
+    assert state["completed"]
+    assert state["total"] == 2
+    assert len(state["formatted_keys"]) == 1
+
+
+def test_legacy_checkpoint_retains_its_parity_reset_then_continues_deduplicating(
+    tmp_path, params
+):
+    paid = {**message(1, 10), "message_type": "paid_message"}
+    ticker = {**paid, "message_type": "ticker_paid_message_item"}
+
+    class PaidReplay(Downloader):
+        records: ClassVar[list] = [paid]
+
+    assert execute_run(PaidReplay, **params, max_messages=1).success
+    checkpoint = tmp_path / "checkpoint.json"
+    state = load_json(checkpoint)
+    del state["formatted_keys"]
+    checkpoint.write_text(json.dumps(state))
+    assert execute_run(PaidReplay, **params).message_count == 0
+    assert load_json(checkpoint)["formatted_keys"] is None
+
+    PaidReplay.records.extend([ticker, ticker])
+    first_append = execute_run(PaidReplay, **params, max_messages=1)
+    assert first_append.success
+    assert first_append.parity_status == "passed"
+    assert load_json(checkpoint)["resets"] == [2]
+    second_append = execute_run(PaidReplay, **params, require_complete=True)
+    assert second_append.success
+    assert second_append.parity_status == "passed"
+    assert load_json(checkpoint)["resets"] == [2]
+    assert len((tmp_path / "chat.txt").read_text().splitlines()) == 2
 
 
 def test_resume_ignores_synthetic_chat_end_after_last_record(tmp_path) -> None:
@@ -314,6 +365,10 @@ def test_resume_ignores_synthetic_chat_end_after_last_record(tmp_path) -> None:
                 {"record_loss": "false"},
                 {"resets": [0]},
                 {"resets": [2, 1]},
+                {"formatted_keys": {}},
+                {"formatted_keys": [True]},
+                {"formatted_keys": ["bad"]},
+                {"formatted_keys": ["a" * 64, "a" * 64]},
             ]
         ],
     ],
@@ -458,6 +513,11 @@ def test_interrupted_record_rolls_back_before_resume(
 ) -> None:
     from chat_downloader.output.continuous_write import ContinuousWriter
 
+    class PaidReplay(Downloader):
+        records: ClassVar[list] = [
+            {**item, "message_type": "paid_message"} for item in Downloader.records
+        ]
+
     if interrupt_at == "txt_write":
         original_write = ContinuousWriter.write
 
@@ -469,7 +529,7 @@ def test_interrupted_record_rolls_back_before_resume(
         monkeypatch.setattr(ContinuousWriter, "write", interrupted_write)
     else:
         original_observe = CaptureCheckpoint._observe
-        second_event = checkpoints._event_identity(Downloader.records[1])
+        second_event = checkpoints._event_identity(PaidReplay.records[1])
 
         def interrupted_observe(checkpoint, offset, event):
             original_observe(checkpoint, offset, event)
@@ -478,18 +538,22 @@ def test_interrupted_record_rolls_back_before_resume(
 
         monkeypatch.setattr(CaptureCheckpoint, "_observe", interrupted_observe)
 
-    first = execute_run(Downloader, **params)
+    first = execute_run(PaidReplay, **params)
     assert first.interrupted
-    assert load_json(tmp_path / "checkpoint.json")["total"] == 1
+    saved = load_json(tmp_path / "checkpoint.json")
+    assert saved["total"] == 1
+    assert len(saved["formatted_keys"]) == 1
     assert len((tmp_path / "chat.jsonl").read_text().splitlines()) == 1
     assert len((tmp_path / "chat.txt").read_text().splitlines()) == 1
 
     monkeypatch.undo()
-    resumed = execute_run(Downloader, **params)
+    resumed = execute_run(PaidReplay, **params)
     assert resumed.success
+    assert resumed.parity_status == "passed"
     lines = (tmp_path / "chat.jsonl").read_text().splitlines()
     rows = [json.loads(line) for line in lines]
     assert [item["message_id"] for item in rows] == ["1", "2", "3", "4"]
+    assert len((tmp_path / "chat.txt").read_text().splitlines()) == 4
 
 
 @pytest.mark.parametrize("resumed", [False, True])

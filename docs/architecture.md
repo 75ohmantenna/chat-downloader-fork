@@ -192,7 +192,7 @@ parsing subpackages. The Kick table lists individual parsers.
 
 | Module | Purpose |
 |--------|---------|
-| `capture_checkpoint.py` | Exclusive shutdown checkpoints, request/artifact verification, replay overlap suppression, accepted-record consumption, and append reset positions |
+| `capture_checkpoint.py` | Exclusive shutdown checkpoints, request and artifact verification, replay overlap suppression, accepted-record consumption, and formatted deduplication state |
 | `capture_manifest.py` | Exclusive JSON run manifests, artifact hashes, and replay completeness policy |
 | `capture_replay_order.py` | Pure ordering of opening zero-offset replay notices after negative preroll messages for checkpoints |
 | `capture_verification.py` | Checked capture artifact hashes and optional post-shutdown parity verification using the resolved production formatter |

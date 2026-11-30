@@ -1,0 +1,116 @@
+{
+  "continuationContents": {
+    "liveChatContinuation": {
+      "actions": [
+        {
+          "replayChatItemAction": {
+            "videoOffsetTimeMsec": "0",
+            "actions": [
+              {
+                "addChatItemAction": {
+                  "item": {
+                    "liveChatViewerEngagementMessageRenderer": {
+                      "icon": {
+                        "iconType": "YOUTUBE_ROUND"
+                      },
+                      "timestampUsec": "1796026151004554",
+                      "id": "fixture-item-0",
+                      "message": {
+                        "runs": [
+                          {
+                            "text": "Replay notice"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "replayChatItemAction": {
+            "videoOffsetTimeMsec": "0",
+            "actions": [
+              {
+                "addChatItemAction": {
+                  "item": {
+                    "liveChatTextMessageRenderer": {
+                      "timestampText": {
+                        "simpleText": "-0:18"
+                      },
+                      "timestampUsec": "1786689578583297",
+                      "id": "fixture-item-1",
+                      "message": {
+                        "runs": [
+                          {
+                            "text": "Chat message"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "replayChatItemAction": {
+            "videoOffsetTimeMsec": "0",
+            "actions": [
+              {
+                "addChatItemAction": {
+                  "item": {
+                    "liveChatTextMessageRenderer": {
+                      "timestampText": {
+                        "simpleText": "-0:00"
+                      },
+                      "timestampUsec": "1786689597290347",
+                      "id": "fixture-item-49",
+                      "message": {
+                        "runs": [
+                          {
+                            "text": "Chat message"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "replayChatItemAction": {
+            "videoOffsetTimeMsec": "688",
+            "actions": [
+              {
+                "addChatItemAction": {
+                  "item": {
+                    "liveChatTextMessageRenderer": {
+                      "timestampText": {
+                        "simpleText": "0:00"
+                      },
+                      "timestampUsec": "1786689601322850",
+                      "id": "fixture-item-50",
+                      "message": {
+                        "runs": [
+                          {
+                            "text": "Chat message"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

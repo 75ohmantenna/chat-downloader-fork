@@ -7,13 +7,17 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import OrderedDict
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from chat_downloader._shared_defaults import DEFAULT_MAX_SEEN_MESSAGE_IDS
 from chat_downloader.debugging import log
 
 from ._seen_cache import _SeenMessageCache
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 # Paid events can appear once in the chat stream and again in the ticker. Raw
 # outputs retain both provider events; formatted outputs present one semantic
@@ -39,6 +43,32 @@ class _FormattedMessageDeduplicator:
     ) -> None:
         limit = 0 if max_seen_message_ids is None else max_seen_message_ids
         self._seen_message_cache = _SeenMessageCache(limit)
+        self._defer_registration = False
+        self._pending_key: str | None = None
+
+    @property
+    def seen_keys(self) -> list[str]:
+        """Return bounded FIFO order without including raw message IDs."""
+        return list(self._seen_message_cache.message_ids)
+
+    def restore(self, keys: list[str]) -> None:
+        """Restore the committed formatted-output cache before appending."""
+        if len(keys) > self._seen_message_cache.limit:
+            msg = "Checkpoint formatted output cache exceeds the configured limit."
+            raise ValueError(msg)
+        self._seen_message_cache.message_ids = OrderedDict.fromkeys(keys)
+
+    @contextmanager
+    def record_transaction(self) -> Iterator[None]:
+        """Register this record's formatted key only after it is accepted."""
+        self._defer_registration = True
+        try:
+            yield
+            if self._pending_key is not None:
+                self._seen_message_cache.register(self._pending_key)
+        finally:
+            self._pending_key = None
+            self._defer_registration = False
 
     def should_emit(self, item: dict[str, Any]) -> bool:
         """Return whether *item* should be emitted to formatted sinks."""
@@ -51,13 +81,21 @@ class _FormattedMessageDeduplicator:
         ):
             return True
 
-        is_new, evicted_message_id = self._seen_message_cache.register(message_id)
-        if evicted_message_id is not None:
+        key = hashlib.sha256(
+            message_id.encode("utf-8", errors="surrogatepass")
+        ).hexdigest()
+        if self._defer_registration:
+            if key in self._seen_message_cache.message_ids:
+                return False
+            self._pending_key = key
+            return True
+
+        is_new, evicted_key = self._seen_message_cache.register(key)
+        if evicted_key is not None:
             log(
                 "debug",
                 "Dedup cache limit reached "
-                f"({self._seen_message_cache.limit}); "
-                f"evicting message_id={evicted_message_id!r}.",
+                f"({self._seen_message_cache.limit}); evicting the oldest entry.",
             )
         return is_new
 
