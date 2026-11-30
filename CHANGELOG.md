@@ -8,12 +8,35 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ## Unreleased
 
+## 2.7.3 — 2026-11-30
+
 ### Security
 
 - Refresh the TLS trust store with certifi 2026.11.20 and require
   curl-cffi 0.17.1b1 or later for the patched Zstandard decoder used by Kick.
 - Run CI with uv 0.13.10, which rejects wheels with conflicting ZIP metadata.
 - Abort Kick HTTP transfers when the decoded body exceeds the response limit.
+- Redact Twitch IRC sample tags without consuming neighboring tag values.
+
+### Fixes
+
+- Preserve Kick clip replay boundaries by resolving the mobile clip's source
+  recording and offset, with the clip timestamp as a fallback.
+- Distinguish temporary and permanent Kick bans in TXT, show when current pins
+  were received, and track WebSocket frames separately from REST snapshots.
+- Keep Twitch logins and localized display names in their respective author
+  fields, and deliver buffered chat before honoring IRC reconnects.
+- Show YouTube gift combo counts in built-in live formats and honor live
+  continuation delays up to 15 seconds.
+- Keep reading YouTube replay preroll for negative end times and identify
+  provider request-time timestamps on opening replay notices.
+- Preserve formatted deduplication across replay checkpoint resumes so TXT
+  suppresses matching paid chat and ticker entries while JSONL keeps both.
+
+### Compatibility
+
+- Resume existing replay checkpoints with the version that created them. The
+  checkpoint fingerprint includes the package version.
 
 ## 2.7.2 — 2026-11-21
 
