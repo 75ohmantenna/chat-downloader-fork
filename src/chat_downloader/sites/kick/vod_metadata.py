@@ -62,6 +62,21 @@ def fetch_vod_metadata(
     ):
         msg = "Kick channel metadata did not match the requested channel."
         raise KickError(msg)
+    return fetch_website_vod_metadata(
+        api_client, username, channel_id, video_id, request, diagnostics=diagnostics
+    )
+
+
+def fetch_website_vod_metadata(
+    api_client: KickApiClient,
+    username: str,
+    channel_id: str,
+    video_id: str,
+    request: ChatRequest,
+    *,
+    diagnostics: dict[str, object] | None = None,
+) -> JSONDict:
+    """Fetch and normalize a public completed VOD by website identity."""
     payload = fetch_with_retry(
         lambda: api_client.fetch_web_video_metadata(channel_id, video_id), request
     )
@@ -82,8 +97,7 @@ def fetch_vod_metadata(
     if (
         isinstance(duration, bool)
         or not isinstance(duration, (int, float))
-        or not math.isfinite(duration)
-        or duration <= 0
+        or not 0 < duration <= timedelta.max.total_seconds()
     ):
         msg = "Kick web video has no finite positive duration."
         raise KickError(msg)
@@ -178,14 +192,12 @@ def _resolve_vod_window(
     if (
         isinstance(duration_ms, bool)
         or not isinstance(duration_ms, (int, float))
-        or not math.isfinite(duration_ms)
-        or duration_ms <= 0
+        or not 0 < duration_ms < math.inf
     ):
         msg_0 = f"Kick video for {username!r} has no finite positive duration."
         raise KickError(msg_0)
-    duration_seconds = duration_ms / 1000
     try:
-        end_dt = start_dt + timedelta(seconds=duration_seconds)
+        end_dt = start_dt + timedelta(seconds=duration_ms / 1000)
     except (ValueError, OverflowError) as error:
         msg = f"Kick video for {username!r} has an unusable duration."
         raise KickError(msg) from error

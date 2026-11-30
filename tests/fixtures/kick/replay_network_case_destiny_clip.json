@@ -1,0 +1,154 @@
+{
+  "provenance": {
+    "url": "https://kick.com/destiny/clips/clip_01M8574C64C3KRZ930Y8PGFGVD",
+    "captured_at": "2026-11-30T06:48:00.749855+00:00",
+    "source": "Direct Kick clip and website VOD metadata. Exact window matched between reverse cursor and forward UTC start_time responses.",
+    "clip_metadata_endpoint": "https://kick.com/api/v2/clips/clip_01M8574C64C3KRZ930Y8PGFGVD",
+    "source_metadata_endpoint": "https://web.kick.com/api/v1/channels/1772249/videos/01a209d0-ab40-71c7-b009-f1b048b1be8a",
+    "history_endpoint": "https://kick.com/api/v2/channels/1772249/messages",
+    "clip_start": "2026-11-23T22:03:24+00:00",
+    "reverse_pages": 2
+  },
+  "url": "https://kick.com/destiny/clips/clip_01M8574C64C3KRZ930Y8PGFGVD",
+  "recording_id": "clip_01M8574C64C3KRZ930Y8PGFGVD",
+  "start_time": 0,
+  "end_time": 180,
+  "expected": {
+    "a762ab6a-90f5-4452-a962-4e45ee92614e": {
+      "timestamp": 1795471405000000,
+      "time_in_seconds": 1.0
+    },
+    "9089a819-0f09-43d0-95a1-8247491188b5": {
+      "timestamp": 1795471415000000,
+      "time_in_seconds": 11.0
+    },
+    "8d7e2918-58ef-4296-b6e3-932a97d047ca": {
+      "timestamp": 1795471418000000,
+      "time_in_seconds": 14.0
+    },
+    "42f25251-63fc-479d-b053-45d93d386939": {
+      "timestamp": 1795471419000000,
+      "time_in_seconds": 15.0
+    },
+    "ab25bf7e-aaf9-4c7a-92fd-0d75ab483c68": {
+      "timestamp": 1795471419000000,
+      "time_in_seconds": 15.0
+    },
+    "eec051ea-b162-48cb-9cee-c6df75f60fc1": {
+      "timestamp": 1795471421000000,
+      "time_in_seconds": 17.0
+    },
+    "705fed75-eaaf-4dbc-a2be-60ce78148e61": {
+      "timestamp": 1795471426000000,
+      "time_in_seconds": 22.0
+    },
+    "e620a09e-5565-4ece-89b5-d8d8ce7653d4": {
+      "timestamp": 1795471430000000,
+      "time_in_seconds": 26.0
+    },
+    "2e7b1dc8-0e73-4a06-852b-577b9753ec37": {
+      "timestamp": 1795471448000000,
+      "time_in_seconds": 44.0
+    },
+    "f0c8c0b1-fb14-4dd4-9e93-28f003b12a53": {
+      "timestamp": 1795471454000000,
+      "time_in_seconds": 50.0
+    },
+    "0c49faae-2711-421a-a7b1-6ed12e698672": {
+      "timestamp": 1795471460000000,
+      "time_in_seconds": 56.0
+    },
+    "f215f23e-9249-4876-a790-20cc350a3410": {
+      "timestamp": 1795471474000000,
+      "time_in_seconds": 70.0
+    },
+    "c3f5a169-4928-4ff8-8489-1200cbfa8ff3": {
+      "timestamp": 1795471495000000,
+      "time_in_seconds": 91.0
+    },
+    "eb8d2380-606f-4857-9664-e25dfce99cfe": {
+      "timestamp": 1795471497000000,
+      "time_in_seconds": 93.0
+    },
+    "5beea952-d7e9-4013-87c7-e6bcdc844b52": {
+      "timestamp": 1795471502000000,
+      "time_in_seconds": 98.0
+    },
+    "3f95cd32-8919-458e-beac-da33766ea392": {
+      "timestamp": 1795471508000000,
+      "time_in_seconds": 104.0
+    },
+    "36d422c2-3c84-49ca-ab6c-5b5892d34443": {
+      "timestamp": 1795471521000000,
+      "time_in_seconds": 117.0
+    },
+    "0d533b0d-f28e-4c0b-bf65-d60425fed643": {
+      "timestamp": 1795471532000000,
+      "time_in_seconds": 128.0
+    },
+    "5045ab1c-6790-4200-b0ac-2fb72c8bb92d": {
+      "timestamp": 1795471535000000,
+      "time_in_seconds": 131.0
+    },
+    "71a11dc1-0feb-4618-8f24-bd965090fb6a": {
+      "timestamp": 1795471538000000,
+      "time_in_seconds": 134.0
+    },
+    "36326382-d9af-437f-b0bc-1c0502a9dcd3": {
+      "timestamp": 1795471542000000,
+      "time_in_seconds": 138.0
+    },
+    "adc1e54f-2f89-4e94-b922-9ed73f91936f": {
+      "timestamp": 1795471544000000,
+      "time_in_seconds": 140.0
+    },
+    "5adbb4ef-ce7c-41b4-8fe7-3c3b76be807c": {
+      "timestamp": 1795471545000000,
+      "time_in_seconds": 141.0
+    },
+    "a6054819-2a55-42c6-a10b-0c21a6c11053": {
+      "timestamp": 1795471545000000,
+      "time_in_seconds": 141.0
+    },
+    "56e887f6-2d45-4bec-adba-fdba3d3cc0cb": {
+      "timestamp": 1795471556000000,
+      "time_in_seconds": 152.0
+    },
+    "d6d54ee3-946a-46ac-abe1-582e2797768a": {
+      "timestamp": 1795471562000000,
+      "time_in_seconds": 158.0
+    },
+    "0b7b6f6f-60fa-4326-a146-9b395e43ef64": {
+      "timestamp": 1795471563000000,
+      "time_in_seconds": 159.0
+    },
+    "fd843201-fe06-41a7-b683-00a43c4a7b89": {
+      "timestamp": 1795471569000000,
+      "time_in_seconds": 165.0
+    },
+    "83fb7eec-7045-4e07-bcd2-4038d1ed8090": {
+      "timestamp": 1795471571000000,
+      "time_in_seconds": 167.0
+    },
+    "8099abf9-a2ad-41ad-872b-86d26ceeb213": {
+      "timestamp": 1795471574000000,
+      "time_in_seconds": 170.0
+    },
+    "5f6b7c55-1075-4251-b733-4048d8daf453": {
+      "timestamp": 1795471582000000,
+      "time_in_seconds": 178.0
+    },
+    "71b444b3-8265-41de-b9b7-4f95a2b5ebb6": {
+      "timestamp": 1795471583000000,
+      "time_in_seconds": 179.0
+    },
+    "a2634a9c-44ba-4a83-8d5e-b5f5ea00108d": {
+      "timestamp": 1795471584000000,
+      "time_in_seconds": 180.0
+    }
+  },
+  "text_probes": {
+    "2e7b1dc8-0e73-4a06-852b-577b9753ec37": "strange",
+    "a2634a9c-44ba-4a83-8d5e-b5f5ea00108d": ":kkHuh:"
+  }
+}

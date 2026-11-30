@@ -16,7 +16,13 @@ from chat_downloader.errors import (
     RetriesExceeded,
 )
 from chat_downloader.sites.models import Chat
-from chat_downloader.utils.json_types import JSONDict, get_dict, get_int, get_str
+from chat_downloader.utils.json_types import (
+    JSONDict,
+    get_dict,
+    get_float,
+    get_int,
+    get_str,
+)
 from chat_downloader.utils.time_utils import ensure_seconds
 
 from .constants import (
@@ -25,12 +31,17 @@ from .constants import (
     is_numeric_id,
     is_video_id,
 )
-from .errors import KickCountryBlocked, KickError
+from .errors import KickCountryBlocked, KickError, KickVideoRestricted
 from .history import _epoch_microseconds
 from .replay_service import ReplaySource
 from .replay_window import _apply_request_window
 from .request_retry import fetch_with_retry
-from .vod_metadata import _reject_live_vod, _resolve_vod_window, fetch_vod_metadata
+from .vod_metadata import (
+    _reject_live_vod,
+    _resolve_vod_window,
+    fetch_vod_metadata,
+    fetch_website_vod_metadata,
+)
 
 if TYPE_CHECKING:
     from chat_downloader.models import ChatRequest
@@ -51,30 +62,20 @@ class _ClipMetadata:
 
 @dataclass(frozen=True, slots=True)
 class _MobileClipMetadata:
-    """Validated mobile fields needed for direct timestamp replay."""
+    """Mobile clip identity, duration, and candidate replay origins."""
 
     channel_id: str
     title: str
-    started_at: datetime
     duration: float
+    started_at: str
+    video: JSONDict
 
 
 class _WebClipMetadataUnavailable(KickError):
     """Signal that mobile metadata may replace an incomplete web contract."""
 
-    def __init__(
-        self,
-        message: str,
-        *,
-        channel_id: str | None = None,
-        duration: float | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.channel_id = channel_id
-        self.duration = duration
 
-
-_MOBILE_CLIP_INVALID_STARTS = frozenset(
+_INVALID_CLIP_STARTS = frozenset(
     {
         datetime.min.replace(tzinfo=UTC),
         datetime(1970, 1, 1, tzinfo=UTC),
@@ -90,16 +91,15 @@ def _clip_number(
     positive: bool,
 ) -> float:
     """Return one finite clip number or raise an actionable provider error."""
-    value = clip.get(field)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        qualifier = "positive" if positive else "non-negative"
-        msg = f"Kick clip {clip_id!r} has no finite {qualifier} {field}."
-        raise KickError(msg)
+    try:
+        value = get_float(clip, field, math.nan)
+    except OverflowError:
+        value = math.nan
     if not math.isfinite(value) or (value <= 0 if positive else value < 0):
         qualifier = "positive" if positive else "non-negative"
         msg = f"Kick clip {clip_id!r} has no finite {qualifier} {field}."
         raise KickError(msg)
-    return float(value)
+    return value
 
 
 def _web_clip_channel_id(clip: JSONDict, clip_id: str) -> str | None:
@@ -120,10 +120,12 @@ def _web_clip_channel_id(clip: JSONDict, clip_id: str) -> str | None:
     return channel_id
 
 
-def _web_clip_duration(clip: JSONDict, clip_id: str) -> float | None:
-    """Return a valid web duration when partial metadata still provides one."""
+def _optional_clip_number(
+    clip: JSONDict, field: str, clip_id: str, *, positive: bool = False
+) -> float | None:
+    """Retain valid numeric evidence from optional or incomplete metadata."""
     try:
-        return _clip_number(clip, "duration", clip_id, positive=True)
+        return _clip_number(clip, field, clip_id, positive=positive)
     except KickError:
         return None
 
@@ -152,19 +154,10 @@ def _resolve_clip_metadata(data: JSONDict, clip_id: str) -> _ClipMetadata:
     channel_id = _web_clip_channel_id(clip, clip_id)
     if channel_id is None:
         msg = f"Kick clip {clip_id!r} is missing a valid channel id."
-        raise _WebClipMetadataUnavailable(
-            msg,
-            duration=_web_clip_duration(clip, clip_id),
-        )
+        raise _WebClipMetadataUnavailable(msg)
 
     try:
         duration = _clip_number(clip, "duration", clip_id, positive=True)
-    except KickError as error:
-        raise _WebClipMetadataUnavailable(
-            str(error),
-            channel_id=channel_id,
-        ) from error
-    try:
         start_offset = _clip_number(
             clip,
             "vod_starts_at",
@@ -172,11 +165,7 @@ def _resolve_clip_metadata(data: JSONDict, clip_id: str) -> _ClipMetadata:
             positive=False,
         )
     except KickError as error:
-        raise _WebClipMetadataUnavailable(
-            str(error),
-            channel_id=channel_id,
-            duration=duration,
-        ) from error
+        raise _WebClipMetadataUnavailable(str(error)) from error
 
     return _ClipMetadata(
         video_id=video_id,
@@ -208,24 +197,6 @@ def _resolve_mobile_clip_metadata(
         msg = f"Kick mobile clip {clip_id!r} is missing a valid channel id."
         raise KickError(msg)
 
-    started_at_raw = get_str(clip, "started_at")
-    try:
-        started_at = datetime.fromisoformat(started_at_raw)
-    except (ValueError, OverflowError) as error:
-        msg = f"Kick mobile clip {clip_id!r} has an invalid started_at."
-        raise KickError(msg) from error
-    if started_at.tzinfo is None:
-        msg = f"Kick mobile clip {clip_id!r} has an invalid started_at."
-        raise KickError(msg)
-    try:
-        started_at = started_at.astimezone(UTC)
-    except (ValueError, OverflowError) as error:
-        msg = f"Kick mobile clip {clip_id!r} has an invalid started_at."
-        raise KickError(msg) from error
-    if started_at in _MOBILE_CLIP_INVALID_STARTS:
-        msg = f"Kick mobile clip {clip_id!r} has an unusable started_at sentinel."
-        raise KickError(msg)
-
     duration = _clip_number(clip, "duration", clip_id, positive=True)
     if duration > MOBILE_CLIP_MAX_DURATION_SECONDS:
         msg = (
@@ -233,29 +204,97 @@ def _resolve_mobile_clip_metadata(
             f"{MOBILE_CLIP_MAX_DURATION_SECONDS}-second duration limit."
         )
         raise KickError(msg)
+    return _MobileClipMetadata(
+        channel_id=channel_id,
+        title=get_str(clip, "title"),
+        duration=duration,
+        started_at=get_str(clip, "started_at"),
+        video=get_dict(clip, "video"),
+    )
+
+
+def _mobile_clip_timestamp(metadata: _MobileClipMetadata, clip_id: str) -> datetime:
+    """Validate the absolute timestamp used when source metadata cannot be used."""
+    msg = f"Kick mobile clip {clip_id!r} has an invalid started_at."
     try:
-        started_at + timedelta(seconds=duration)
+        started_at = datetime.fromisoformat(metadata.started_at)
+    except (ValueError, OverflowError) as error:
+        raise KickError(msg) from error
+    if started_at.tzinfo is None:
+        raise KickError(msg)
+    try:
+        started_at = started_at.astimezone(UTC)
+    except (ValueError, OverflowError) as error:
+        raise KickError(msg) from error
+    if started_at in _INVALID_CLIP_STARTS:
+        msg = f"Kick mobile clip {clip_id!r} has an unusable started_at sentinel."
+        raise KickError(msg)
+
+    try:
+        started_at + timedelta(seconds=metadata.duration)
     except OverflowError as error:
         msg = f"Kick mobile clip {clip_id!r} has an unusable time window."
         raise KickError(msg) from error
 
-    return _MobileClipMetadata(
-        channel_id=channel_id,
-        title=get_str(clip, "title"),
-        started_at=started_at,
-        duration=duration,
-    )
+    return started_at
+
+
+def _mobile_clip_vod_origin(
+    api_client: KickApiClient,
+    username: str,
+    clip_id: str,
+    request: ChatRequest,
+    metadata: _MobileClipMetadata,
+    expected_offset: float | None,
+) -> datetime | None:
+    """Use the linked website VOD only if its identity and clip window agree."""
+    video_id = get_str(metadata.video, "id")
+    offset = _optional_clip_number(metadata.video, "offset", clip_id)
+    if not is_video_id(video_id) or offset is None:
+        return None
+    if expected_offset is not None and offset != expected_offset:
+        log("debug", "Kick web and mobile clip VOD offsets differ.")
+        return None
+    try:
+        clip_offset = timedelta(seconds=offset)
+    except OverflowError:
+        return None
+
+    try:
+        data = fetch_website_vod_metadata(
+            api_client, username, metadata.channel_id, video_id, request
+        )
+        _, _, _, vod_start, vod_end = _resolve_vod_window(data, username)
+    except KickCountryBlocked:
+        raise
+    except (KickError, RetriesExceeded) as error:
+        log(
+            "debug",
+            f"Kick mobile clip source VOD is unusable ({type(error).__name__}).",
+        )
+        return None
+
+    if vod_start in _INVALID_CLIP_STARTS:
+        log("debug", "Kick mobile clip source VOD has an unusable start timestamp.")
+        return None
+    latest_start = vod_end - vod_start - timedelta(seconds=metadata.duration)
+    if clip_offset > latest_start:
+        log("debug", "Kick mobile clip window falls outside its source VOD.")
+        return None
+    return vod_start + clip_offset
 
 
 def _fetch_mobile_clip_metadata(
     api_client: KickApiClient,
+    username: str,
     clip_id: str,
     request: ChatRequest,
     *,
     primary_error: Exception,
     expected_channel_id: str | None,
     expected_duration: float | None,
-) -> _MobileClipMetadata:
+    expected_offset: float | None = None,
+) -> tuple[_MobileClipMetadata, datetime]:
     """Fetch mobile metadata, retaining and reconciling primary evidence."""
     log(
         "debug",
@@ -282,14 +321,23 @@ def _fetch_mobile_clip_metadata(
             "different durations."
         )
         raise KickError(msg) from primary_error
-    return metadata
+    try:
+        origin = None
+        if not isinstance(primary_error, KickVideoRestricted):
+            origin = _mobile_clip_vod_origin(
+                api_client, username, clip_id, request, metadata, expected_offset
+            )
+        return metadata, origin or _mobile_clip_timestamp(metadata, clip_id)
+    except (CaptchaChallengeRequired, KickError) as error:
+        raise error from primary_error
 
 
 def _fetch_clip_metadata(
     api_client: KickApiClient,
+    username: str,
     clip_id: str,
     request: ChatRequest,
-) -> _ClipMetadata | _MobileClipMetadata:
+) -> _ClipMetadata | tuple[_MobileClipMetadata, datetime]:
     """Prefer web metadata and fall back to the anonymous mobile contract."""
     try:
         clip_data = fetch_with_retry(
@@ -301,6 +349,7 @@ def _fetch_clip_metadata(
     except (KickError, RetriesExceeded) as error:
         return _fetch_mobile_clip_metadata(
             api_client,
+            username,
             clip_id,
             request,
             primary_error=error,
@@ -310,24 +359,19 @@ def _fetch_clip_metadata(
 
     try:
         return _resolve_clip_metadata(clip_data, clip_id)
-    except _WebClipMetadataUnavailable as error:
-        return _fetch_mobile_clip_metadata(
-            api_client,
-            clip_id,
-            request,
-            primary_error=error,
-            expected_channel_id=error.channel_id,
-            expected_duration=error.duration,
-        )
-    except NoChatReplay as error:
+    except (_WebClipMetadataUnavailable, NoChatReplay) as error:
         clip = get_dict(clip_data, "clip")
         return _fetch_mobile_clip_metadata(
             api_client,
+            username,
             clip_id,
             request,
             primary_error=error,
             expected_channel_id=_web_clip_channel_id(clip, clip_id),
-            expected_duration=_web_clip_duration(clip, clip_id),
+            expected_duration=_optional_clip_number(
+                clip, "duration", clip_id, positive=True
+            ),
+            expected_offset=_optional_clip_number(clip, "vod_starts_at", clip_id),
         )
 
 
@@ -357,8 +401,7 @@ def _resolve_clip_source_vod_window(
         if (
             isinstance(duration_ms, bool)
             or not isinstance(duration_ms, (int, float))
-            or not math.isfinite(duration_ms)
-            or duration_ms <= 0
+            or not 0 < duration_ms < math.inf
         ):
             msg = f"Kick video for {username!r} has no finite positive duration."
             raise KickError(msg)
@@ -377,54 +420,57 @@ def get_clip_chat(
         msg = f"Invalid Kick clip id: {clip_id!r}."
         raise KickError(msg)
 
-    metadata = _fetch_clip_metadata(api_client, clip_id, request)
+    resolved = _fetch_clip_metadata(api_client, username, clip_id, request)
     vod_window: tuple[str, str, str, datetime, datetime] | None = None
-    if isinstance(metadata, _ClipMetadata):
-        video_id = metadata.video_id
-        web_channel_id = metadata.channel_id
+    if isinstance(resolved, _ClipMetadata):
         try:
-            video_data = fetch_vod_metadata(api_client, username, video_id, request)
+            video_data = fetch_vod_metadata(
+                api_client, username, resolved.video_id, request
+            )
             vod_window = _resolve_clip_source_vod_window(video_data, username)
         except KickCountryBlocked:
             raise
         except (KickError, RetriesExceeded) as error:
-            metadata = _fetch_mobile_clip_metadata(
+            resolved = _fetch_mobile_clip_metadata(
                 api_client,
+                username,
                 clip_id,
                 request,
                 primary_error=error,
-                expected_channel_id=web_channel_id,
-                expected_duration=metadata.duration,
+                expected_channel_id=resolved.channel_id,
+                expected_duration=resolved.duration,
+                expected_offset=resolved.start_offset,
             )
 
-    clip_start, clip_end = _apply_clip_request_window(metadata, request)
     diagnostics: dict[str, object] = {}
     transport = getattr(api_client, "diagnostics", {})
     if isinstance(transport, dict):
         diagnostics["transport"] = transport
-    if isinstance(metadata, _MobileClipMetadata):
-        start_dt = metadata.started_at + timedelta(seconds=clip_start)
-        end_dt = metadata.started_at + timedelta(seconds=clip_end)
+    if isinstance(resolved, tuple):
+        mobile, origin = resolved
+        clip_start, clip_end = _apply_clip_request_window(mobile, request)
+        start_dt = origin + timedelta(seconds=clip_start)
+        end_dt = origin + timedelta(seconds=clip_end)
         log("info", f"Clip time window: {start_dt} to {end_dt}")
         chat = Chat(
             ReplaySource(
-                metadata.channel_id,
+                mobile.channel_id,
                 start_dt,
                 end_dt,
                 request,
                 api_client=api_client,
-                origin=metadata.started_at,
+                origin=origin,
                 diagnostics=diagnostics,
             ),
             diagnostics=diagnostics,
-            title=metadata.title or username,
+            title=mobile.title or username,
             duration=max(0.0, (end_dt - start_dt).total_seconds()),
             status="completed",
             video_type="clip",
             start_time=clip_start,
             id=clip_id,
         )
-        chat._recording_start_time = _epoch_microseconds(metadata.started_at)
+        chat._recording_start_time = _epoch_microseconds(origin)
         chat._request_window = {
             "start_time": clip_start,
             "end_time": clip_end,
@@ -432,6 +478,8 @@ def get_clip_chat(
         }
         return chat
 
+    metadata = resolved
+    clip_start, clip_end = _apply_clip_request_window(metadata, request)
     channel_id, _chatroom_id, source_title, vod_start, vod_end = cast(
         "tuple[str, str, str, datetime, datetime]",
         vod_window,

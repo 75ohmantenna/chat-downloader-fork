@@ -141,19 +141,20 @@ The Kick flow depends on the target type.
    source VOD UUID, channel ID, non-negative VOD offset, and positive duration.
 3. When that web request, its required replay fields, or its source-VOD metadata
    are unavailable, fetch `mobile.kick.com/api/v1/clips/{clip_id}` and validate
-   its `data.id`, `data.channel.id`, timezone-qualified `data.started_at`, and a
-   positive duration no greater than the provider's 180-second clip limit.
-   Known invalid start-time sentinels are rejected. Challenge responses remain
-   terminal and do not activate the alternate endpoint. A source-VOD HTTP 403
-   JSON response with the matching UUID, `is_private: true`, and
-   `status: subscriber_only` is a subscription restriction rather than a
-   challenge; it activates the public mobile clip metadata fallback. The
-   restricted source VOD itself remains unavailable.
-4. On the web path, fetch the source VOD metadata and require its channel to
-   agree with the clip. On the mobile path, use the returned absolute
-   `started_at` and channel directly, without treating the mobile `video.id` as
-   a web VOD UUID. If usable web metadata already established a channel or
-   duration, the mobile response must agree with it.
+   its `data.id`, `data.channel.id`, and a positive duration no greater than the
+   provider's 180-second clip limit. When web metadata established a channel
+   or duration, the mobile response must agree with it.
+4. Use the legacy clip metadata's source VOD when available and verify that its
+   channel matches the clip. On the mobile path, `video.id` identifies the
+   recording on `web.kick.com` and `video.offset` gives the clip's start in
+   seconds within that recording. Verify that the website recording is public,
+   completed, and matches the video and channel identities. Require the entire
+   clip interval to fit in the VOD, and require the offset to match any usable
+   web clip offset. If no usable source VOD is available, use the mobile
+   `started_at` after checking its time zone and rejecting known sentinels.
+   Challenge and country-block responses remain terminal. A legacy source-VOD
+   HTTP 403 JSON response with the matching UUID, `is_private: true`, and
+   `status: subscriber_only` selects the public clip timestamp directly.
 5. Treat request `start_time` and `end_time` as clip-relative and clamp them to
    the clip duration. Translate them to source-VOD offsets on the web path or
    absolute timestamps on the mobile path.
@@ -162,8 +163,10 @@ The Kick flow depends on the target type.
 
 Kick's web clip `started_at` can include a short HLS keyframe lead-in. The
 preferred path therefore uses `vod_starts_at` plus `duration`, which describes
-the intended source-VOD interval. The mobile fallback has no compatible web
-VOD UUID and deliberately follows its absolute `started_at` contract instead.
+the intended source-VOD interval. The mobile website VOD path preserves this
+interval when its offset agrees. The last-resort mobile timestamp can include
+the same lead-in, shifting relative times and changing which messages fall at
+the edges of the window.
 
 ## Module Guide
 
@@ -991,27 +994,37 @@ pages, same-second messages, two records before the selected window, emotes,
 and string-encoded reply metadata. Its provenance records the source URL,
 capture time, original page counts and hashes, and all curation steps.
 
-The external recording check requires an explicitly selected contract because
-Kick VODs expire. A contract contains the URL, recording ID, relative start/end,
-independently observed message IDs and timestamps, and plain-text probes. While
-the recorded Sam asset remains available, run:
+The external replay check requires an explicitly selected contract because
+Kick assets can expire. A contract contains a VOD or clip URL, its matching
+recording ID, relative start/end, independently observed message IDs and
+timestamps, and plain-text probes. Clip bounds are relative to the clip start.
+While the recorded Sam VOD or Destiny clip remains available, run the
+corresponding contract:
 
 ```bash
 KICK_TEST_REPLAY_CASE=tests/fixtures/kick/replay_network_case_sam.json \
+  uv run pytest -q tests/test_kick_replay_network.py --run-network
+
+KICK_TEST_REPLAY_CASE=tests/fixtures/kick/replay_network_case_destiny_clip.json \
   uv run pytest -q tests/test_kick_replay_network.py --run-network
 ```
 
 This test uses the `network_environment` scope because the asset must be
 configured and refreshed. The CI replay job selects only `network_replay`.
+For a clip, the test checks the same contract again with primary source-VOD
+lookup disabled and the mobile and website endpoints live.
 Without a configured contract it reports a skip; with one, expired assets,
 challenge blocks, missing messages, and protocol failures fail the check.
 
 ### Renew the external example
 
-Choose a recently completed public VOD and a short, chat-active interval.
-Replace the selected slug, website video ID, and inclusive recording offsets
-in the example below. These commands use Bash, GNU `date`, `jq`, and direct
-`curl-cffi` HTTP requests. The temporary directory stores private responses.
+Choose a recently completed public VOD or clip with a chat-active interval.
+For a clip, derive the UTC origin independently from the source VOD start
+and the clip offset. Use clip-relative offsets in the contract and select
+known messages close to both clip boundaries. For a VOD, replace the selected
+slug, website video ID, and inclusive recording offsets in the example below.
+These commands use Bash, GNU `date`, `jq`, and direct `curl-cffi` HTTP
+requests. The temporary directory stores private responses.
 
 ```bash
 umask 077
@@ -1064,7 +1077,7 @@ the public endpoints are accessible.
 
 Filter both sets to the inclusive window and compare exact message IDs,
 UTC timestamps, and text. In the contract, store timestamps as Unix
-microseconds and `time_in_seconds` as seconds since the metadata start.
+microseconds and `time_in_seconds` as seconds since the replay origin.
 Keep a few innocuous text probes keyed by their expected IDs. Record the
 asset URL, capture time, and source endpoints, then run the test against
 your curated contract before updating the checked-in example. Keep raw

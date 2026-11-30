@@ -49,12 +49,18 @@ def test_configured_nonexistent_channel_fails_realtime_check(monkeypatch):
 @pytest.mark.parametrize(
     ("updates", "reason"),
     [
-        ({"url": "https://kick.com/sam"}, "requires a Kick VOD URL"),
-        ({"url": "https://not-kick.example/sam/videos/123"}, "requires a Kick VOD URL"),
+        ({"url": "https://kick.com/sam"}, "requires a Kick VOD or clip URL"),
+        (
+            {"url": "https://not-kick.example/sam/videos/123"},
+            "requires a Kick VOD or clip URL",
+        ),
+        ({"url": "https://["}, "requires a Kick VOD or clip URL"),
         ({"recording_id": "wrong"}, "recording_id must match"),
         ({"start_time": "nan"}, "finite recording-relative bounds"),
+        ({"start_time": "9" * 400 + ":00"}, "finite recording-relative bounds"),
         ({"start_time": "2026-11-20T12:00:00Z"}, "finite recording-relative bounds"),
         ({"end_time": 0}, "finite recording-relative bounds"),
+        ({"end_time": 714}, "finite recording-relative bounds"),
         ({"expected": {}}, "requires independently known message IDs"),
         ({"expected": {"ID": {"timestamp": 0}}}, "times must be inside"),
         (
@@ -89,7 +95,26 @@ def test_replay_accepts_seconds_and_colon_separated_offsets():
 
 
 @pytest.mark.parametrize("prefix", ["https://", "//", ""])
-def test_replay_accepts_vod_urls_with_optional_scheme(prefix):
-    case = load_fixture("replay_network_case_sam.json")
-    url = prefix + case["url"].removeprefix("https://")
-    replay_check._validate_case(case | {"url": url})
+@pytest.mark.parametrize("query", ["", "?next=https://kick.com/"])
+@pytest.mark.parametrize(
+    ("fixture", "video_type"),
+    [
+        ("replay_network_case_sam.json", "video"),
+        ("replay_network_case_destiny_clip.json", "clip"),
+    ],
+)
+def test_replay_accepts_asset_urls_with_optional_scheme(
+    prefix, query, fixture, video_type
+):
+    case = load_fixture(fixture)
+    url = prefix + case["url"].removeprefix("https://") + query
+    assert replay_check._validate_case(case | {"url": url}) == (
+        case["url"] + query,
+        video_type,
+    )
+
+
+def test_clip_replay_contract_requires_matching_clip_id():
+    case = load_fixture("replay_network_case_destiny_clip.json")
+    with pytest.raises(pytest.fail.Exception, match="recording_id must match"):
+        replay_check._validate_case(case | {"recording_id": "clip_other"})

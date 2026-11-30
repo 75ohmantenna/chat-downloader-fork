@@ -5,12 +5,17 @@
 from __future__ import annotations
 
 import json
+from contextlib import closing
 from unittest.mock import Mock
 
 import pytest
 
 from chat_downloader import ChatDownloader
-from chat_downloader.errors import CaptchaChallengeRequired, NoChatReplay
+from chat_downloader.errors import (
+    CaptchaChallengeRequired,
+    NoChatReplay,
+    RetriesExceeded,
+)
 from chat_downloader.models import ChatRequest
 from chat_downloader.runtime.capture_manifest import replay_complete
 from chat_downloader.runtime.runner import RunResult, execute_run
@@ -19,6 +24,7 @@ from chat_downloader.sites.kick.api_client import KickApiClient
 from chat_downloader.sites.kick.errors import (
     KickCountryBlocked,
     KickError,
+    KickVideoNotFound,
     KickVideoRestricted,
 )
 from chat_downloader.sites.kick.extractor import KickChatDownloader
@@ -33,6 +39,7 @@ from tests.kick_helpers import (
 
 CLIP_ID = "clip_01M0BHEHDAX2NEAGXG0DA8V9S5"
 VIDEO_ID = "b190fd3b-82e6-4b88-b33c-4b6deae0f968"
+WEBSITE_VIDEO_ID = "01a016f6-2428-7600-beea-25a1621e91a4"
 
 
 def _video_metadata(**fields):
@@ -42,6 +49,20 @@ def _video_metadata(**fields):
             "start_time": "2026-08-18T22:20:25+00:00",
             "duration": 16_617_000,
             "channel": {"id": 1227772},
+            **fields,
+        }
+    }
+
+
+def _website_video_metadata(**fields):
+    return {
+        "data": {
+            "id": WEBSITE_VIDEO_ID,
+            "channel": {"id": 1227772, "slug": "n3on"},
+            "start_time": "2026-08-18T22:20:25Z",
+            "duration": 16_617,
+            "status": "public",
+            "is_live": False,
             **fields,
         }
     }
@@ -85,6 +106,7 @@ def _client():
     client.fetch_mobile_clip_metadata.return_value = load_fixture(
         "clip_metadata_mobile.json"
     )
+    client.fetch_web_video_metadata.side_effect = KickVideoNotFound("missing")
     client.fetch_message_page.return_value = message_page([])
     return client
 
@@ -173,7 +195,10 @@ def test_subscriber_only_source_vod_uses_public_mobile_clip_replay():
     mobile = FakeKickSession(
         [FakeResponse(200, load_fixture("clip_metadata_mobile.json"))]
     )
-    chat = _get_chat(KickApiClient(session=primary, mobile_session=mobile))
+    website = FakeKickSession([])
+    chat = _get_chat(
+        KickApiClient(session=primary, mobile_session=mobile, web_session=website)
+    )
     messages = list(chat)
     assert [item["message_id"] for item in messages] == ["start", "end"]
     assert [item["time_in_seconds"] for item in messages] == [0, 60]
@@ -182,6 +207,7 @@ def test_subscriber_only_source_vod_uses_public_mobile_clip_replay():
     result.observe_provider(chat, None)
     assert replay_complete(chat, result)
     assert mobile.requested_urls == [f"https://mobile.kick.com/api/v1/clips/{CLIP_ID}"]
+    assert website.calls == []
 
 
 def test_subscriber_only_vod_replay_remains_unavailable():
@@ -271,7 +297,10 @@ def test_clip_replay_composes_metadata_cursor_and_parser(
             FakeResponse(200, message_page(records, cursor=None)),
         ]
     )
-    chat = _get_chat(KickApiClient(session=session, mobile_session=session))
+    website = FakeKickSession([FakeResponse(404, {})])
+    chat = _get_chat(
+        KickApiClient(session=session, mobile_session=session, web_session=website)
+    )
     assert (chat.title, chat.status, chat.video_type, chat.id) == (
         "woah",
         "completed",
@@ -287,6 +316,149 @@ def test_clip_replay_composes_metadata_cursor_and_parser(
     ]
     assert len(replay_calls) == 1
     assert replay_calls[0]["params"] == {"cursor": cursor}
+    assert len(website.calls) == (0 if web else 1)
+
+
+@pytest.mark.parametrize("missing_legacy", [False, True], ids=["clip", "source-vod"])
+def test_mobile_website_vod_preserves_clip_boundaries(missing_legacy):
+    primary = FakeKickSession(
+        [
+            *(
+                [
+                    FakeResponse(200, load_fixture("clip_metadata.json")),
+                    FakeResponse(404, {}),
+                    FakeResponse(200, {"id": 1227772, "slug": "n3on"}),
+                ]
+                if missing_legacy
+                else [FakeResponse(404, {})]
+            ),
+            FakeResponse(
+                200,
+                message_page(
+                    [
+                        raw_message("after", "2026-08-18T22:55:24Z"),
+                        raw_message("at-end", "2026-08-18T22:55:23Z"),
+                        raw_message("at-start", "2026-08-18T22:54:23Z"),
+                        raw_message("keyframe-lead", "2026-08-18T22:54:21Z"),
+                    ]
+                ),
+            ),
+        ]
+    )
+    mobile_payload = load_fixture("clip_metadata_mobile.json")
+    if not missing_legacy:
+        del mobile_payload["data"]["started_at"]
+    mobile = FakeKickSession([FakeResponse(200, mobile_payload)])
+    website = FakeKickSession(
+        ([FakeResponse(404, {})] if missing_legacy else [])
+        + [FakeResponse(200, _website_video_metadata(duration=2098))]
+    )
+    with (
+        closing(
+            KickApiClient(session=primary, mobile_session=mobile, web_session=website)
+        ) as client,
+        closing(_get_chat(client)) as chat,
+    ):
+        rows = list(chat)
+    assert [(row["message_id"], row["time_in_seconds"]) for row in rows] == [
+        ("at-start", 0),
+        ("at-end", 60),
+    ]
+    assert chat._recording_start_time == 1787093663000000
+    assert chat._request_window == {
+        "start_time": 0,
+        "end_time": 60,
+        "time_basis": "clip",
+    }
+    assert chat.diagnostics["history_complete"] is True
+    assert primary.calls[-1][1]["params"] == {"cursor": "1787093724000000"}
+    endpoint = "https://web.kick.com/api/v1/channels/1227772/videos/"
+    expected_paths = (
+        [VIDEO_ID, WEBSITE_VIDEO_ID] if missing_legacy else [WEBSITE_VIDEO_ID]
+    )
+    assert website.requested_urls == [endpoint + path for path in expected_paths]
+
+
+@pytest.mark.parametrize(
+    ("video", "web_offset"),
+    [
+        ({}, None),
+        ({"id": "../other", "offset": 2038}, None),
+        ({"id": WEBSITE_VIDEO_ID, "offset": None}, None),
+        ({"id": WEBSITE_VIDEO_ID, "offset": True}, None),
+        ({"id": WEBSITE_VIDEO_ID, "offset": -1}, None),
+        ({"id": WEBSITE_VIDEO_ID, "offset": float("inf")}, None),
+        ({"id": WEBSITE_VIDEO_ID, "offset": 1e100}, None),
+        ({"id": WEBSITE_VIDEO_ID, "offset": 10**400}, None),
+        ({"id": WEBSITE_VIDEO_ID, "offset": 2039}, 2038),
+    ],
+)
+def test_unusable_or_conflicting_mobile_video_link_uses_timestamp(video, web_offset):
+    client = _client()
+    web_clip = client.fetch_clip_metadata.return_value["clip"]
+    del web_clip["vod"]
+    web_clip["vod_starts_at"] = web_offset
+    client.fetch_mobile_clip_metadata.return_value["data"]["video"] = video
+
+    chat = _get_chat(client)
+
+    assert chat._recording_start_time == 1787093661000000
+    client.fetch_web_video_metadata.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"id": VIDEO_ID},
+        {"channel": {"id": 999, "slug": "n3on"}},
+        {"channel": {"id": 1227772, "slug": "another-channel"}},
+        {"status": "private"},
+        {"is_live": None},
+        {"start_time": "1970-01-01T00:00:00Z"},
+        {"start_time": "bad"},
+        {"duration": 2037},
+        {"duration": 2097},
+        {"duration": 10**400},
+    ],
+)
+def test_unusable_mobile_source_vod_uses_timestamp(changes):
+    client = _client()
+    client.fetch_clip_metadata.side_effect = KickError("web clip unavailable")
+    client.fetch_web_video_metadata.side_effect = None
+    client.fetch_web_video_metadata.return_value = _website_video_metadata(**changes)
+
+    chat = _get_chat(client)
+
+    assert chat._recording_start_time == 1787093661000000
+    client.fetch_web_video_metadata.assert_called_once_with("1227772", WEBSITE_VIDEO_ID)
+
+
+@pytest.mark.parametrize("error_type", [CaptchaChallengeRequired, KickCountryBlocked])
+def test_mobile_source_vod_challenge_and_country_block_remain_terminal(error_type):
+    client = _client()
+    primary = KickError("web clip unavailable")
+    client.fetch_clip_metadata.side_effect = primary
+    client.fetch_web_video_metadata.side_effect = error_type("blocked")
+
+    with pytest.raises(error_type, match="blocked") as caught:
+        _get_chat(client)
+
+    assert caught.value.__cause__ is primary
+    client.fetch_message_page.assert_not_called()
+
+
+def test_mobile_source_vod_failure_keeps_timestamp_validation_and_original_cause():
+    client = _client()
+    primary = KickError("web clip unavailable")
+    client.fetch_clip_metadata.side_effect = primary
+    client.fetch_web_video_metadata.side_effect = RetriesExceeded("unavailable")
+    del client.fetch_mobile_clip_metadata.return_value["data"]["started_at"]
+
+    with pytest.raises(KickError, match="invalid started_at") as caught:
+        _get_chat(client)
+
+    assert caught.value.__cause__ is primary
+    client.fetch_message_page.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -362,7 +534,8 @@ def test_resolve_mobile_clip_metadata_normalizes_timestamp():
         "woah",
         60,
     )
-    assert metadata.started_at.isoformat() == "2026-08-18T22:54:21+00:00"
+    started_at = clip_service._mobile_clip_timestamp(metadata, CLIP_ID)
+    assert started_at.isoformat() == "2026-08-18T22:54:21+00:00"
 
 
 @pytest.mark.parametrize(
@@ -407,7 +580,9 @@ def test_resolve_clip_metadata_rejects_invalid_fields(mobile, changes, message):
         else clip_service._resolve_clip_metadata
     )
     with pytest.raises(KickError, match=message):
-        resolve(payload, CLIP_ID)
+        metadata = resolve(payload, CLIP_ID)
+        if isinstance(metadata, clip_service._MobileClipMetadata):
+            clip_service._mobile_clip_timestamp(metadata, CLIP_ID)
 
 
 @pytest.mark.parametrize(
@@ -423,7 +598,14 @@ def test_resolve_clip_metadata_rejects_invalid_fields(mobile, changes, message):
         ),
         (
             True,
-            {"data": {"id": CLIP_ID, "channel": {"id": 1}, "started_at": "not-a-time"}},
+            {
+                "data": {
+                    "id": CLIP_ID,
+                    "channel": {"id": 1},
+                    "duration": 60,
+                    "started_at": "not-a-time",
+                },
+            },
             KickError,
             "invalid started_at",
         ),
@@ -441,7 +623,9 @@ def test_resolve_clip_metadata_rejects_invalid_contract(
         else clip_service._resolve_clip_metadata
     )
     with pytest.raises(error, match=message):
-        resolve(payload, CLIP_ID)
+        metadata = resolve(payload, CLIP_ID)
+        if isinstance(metadata, clip_service._MobileClipMetadata):
+            clip_service._mobile_clip_timestamp(metadata, CLIP_ID)
 
 
 @pytest.mark.parametrize(
@@ -559,7 +743,10 @@ def test_source_vod_unavailability_falls_back_to_mobile_metadata():
             FakeResponse(200, message_page([])),
         ]
     )
-    chat = _get_chat(KickApiClient(session=session, mobile_session=session))
+    website = FakeKickSession([FakeResponse(404, {})])
+    chat = _get_chat(
+        KickApiClient(session=session, mobile_session=session, web_session=website)
+    )
     assert chat.title == "woah"
     assert list(chat) == []
     assert session.requested_urls == [
@@ -568,6 +755,7 @@ def test_source_vod_unavailability_falls_back_to_mobile_metadata():
         f"https://mobile.kick.com/api/v1/clips/{CLIP_ID}",
         "https://kick.com/api/v2/channels/1227772/messages",
     ]
+    assert len(website.calls) == 1
 
 
 @pytest.mark.parametrize("endpoint", ["fetch_clip_metadata", "fetch_video_metadata"])
