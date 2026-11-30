@@ -8,6 +8,13 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ## Unreleased
 
+### Security
+
+- Refresh the TLS trust store with certifi 2026.11.20 and require
+  curl-cffi 0.17.1b1 or later for the patched Zstandard decoder used by Kick.
+- Run CI with uv 0.13.10, which rejects wheels with conflicting ZIP metadata.
+- Abort Kick HTTP transfers when the decoded body exceeds the response limit.
+
 ## 2.7.2 — 2026-11-21
 
 ### Fixes

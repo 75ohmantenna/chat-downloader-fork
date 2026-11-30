@@ -432,14 +432,14 @@ uv run pytest -v -rs -m network --run-network
 
 `make ci` runs `lock-check`, `lint`, `spell`, `fmt-check`, `typecheck`,
 `coverage`, and `smoke`. GitHub Actions invokes this exact target after
-`uv sync --locked`. CI pins uv to `0.13.6` and `astral-sh/setup-uv` to
+`uv sync --locked`. CI pins uv to `0.13.10` and `astral-sh/setup-uv` to
 `v10.3.3` by full commit SHA. Checkout `v7.0.1` and setup-python `v7.1.0` are
 also pinned by full commit SHA. Python setup checks for the latest patch in
 each supported minor series. Installation and validation pass the selected
 interpreter path through `UV_PYTHON`, so the local `.python-version` cannot
 override the CI matrix or the scheduled job's Python version. Use the same uv
 version locally when validating tooling changes; standalone installations can
-run `uv self update 0.13.6`.
+run `uv self update 0.13.10`.
 
 ## Dependency refreshes
 
@@ -449,18 +449,19 @@ versions and release notes, especially for networking libraries. Commit the
 generated `uv.lock` when intentionally updating dependencies. Wheel installers
 use the requirements in `pyproject.toml`, not this lockfile. Raise minimum
 versions there when a fix must reach installed users. The current security
-floors are requests 2.34.2, certifi 2026.10.23, urllib3 2.8.0, and curl-cffi
-0.17.0. The `[build-system]` requirements pin setuptools to 84.2.1. The urllib3
-floor covers HTTPS proxy TLS and streamed response security fixes. The certifi floor
-removes trust in a certificate authority affected by compromised intermediate
-keys. Curl-cffi 0.17.0 is the stable release that bundles patched Brotli and
-libcurl. The offline Kick transport checks inspect the loaded native libraries
-and exercise identity, gzip, and Brotli response decoding.
+floors are requests 2.34.2, certifi 2026.11.20, urllib3 2.8.0, and curl-cffi
+0.17.1b1. The `[build-system]` requirements pin setuptools to 84.2.1. The urllib3
+floor covers HTTPS proxy TLS and streamed response security fixes. The certifi
+floor includes the November root removals. The curl-cffi prerelease floor
+includes the fix for CVE-2026-124851 in Zstandard 1.6.0. The offline Kick
+transport checks inspect the loaded libcurl, Brotli, and Zstandard versions
+and exercise response decoding.
 
-Use refreshed managed Python builds: the October 2026 baseline is Python
-3.12.16, 3.13.18, and 3.14.10. These security releases block compromised
-certificate authority keys in Python's `ssl` module. After updating uv, install
-the refreshed builds with
+Use the November 24, 2026 or newer managed builds of Python 3.12.16, 3.13.18,
+and 3.14.10. The Python releases block compromised certificate authority keys
+in `ssl`. The November rebuilds update the bundled Expat and Zstandard
+libraries with the same Python patch numbers. After updating uv, install the
+refreshed builds with
 `uv python install --reinstall 3.12.16 3.13.18 3.14.10`, then recreate the
 project environment with `uv venv --python 3.12.16 --clear` and
 `uv sync --locked`. Existing environments do not automatically switch to an

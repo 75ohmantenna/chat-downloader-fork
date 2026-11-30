@@ -82,16 +82,25 @@ def test_loaded_curl_backend_uses_patched_native_libraries() -> None:
         brotli = re.search(r"\bbrotli/(\d+)\.(\d+)\.(\d+)", native_version)
         assert brotli is not None, native_version
         assert tuple(map(int, brotli.groups())) >= (1, 2, 1), native_version
+    if "zstd/" in native_version:
+        zstandard = re.search(r"\bzstd/(\d+)\.(\d+)\.(\d+)", native_version)
+        assert zstandard is not None, native_version
+        assert tuple(map(int, zstandard.groups())) >= (1, 6, 0), native_version
 
 
-@pytest.mark.parametrize("encoding", ["identity", "gzip", "br"])
+@pytest.mark.parametrize("encoding", ["identity", "gzip", "br", "zstd"])
 def test_real_kick_session_decodes_local_json_responses(encoding) -> None:
     plain = b'{"message":"decoded safely"}'
-    # A valid uncompressed Brotli block keeps the test independent of an encoder.
+    if encoding == "zstd":
+        with closing(Curl()) as curl:
+            if b"zstd/" not in curl.version():
+                pytest.skip("The installed libcurl has no Zstandard decoder.")
+    # Raw Brotli and Zstandard blocks avoid test dependencies on encoders.
     bodies = {
         "identity": plain,
         "gzip": gzip.compress(plain),
         "br": b'\x8b\r\x80{"message":"decoded safely"}\x03',
+        "zstd": b'(\xb5/\xfd \x1c\xe1\x00\x00{"message":"decoded safely"}',
     }
     observed_headers = []
 

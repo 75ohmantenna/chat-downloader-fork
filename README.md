@@ -44,7 +44,7 @@ enabled. Inspect the runs for the commit being released.
 
 ## Installation
 
-On 32-bit Windows, the default source build of the required curl-cffi 0.17.0
+On 32-bit Windows, the default source build of the required curl-cffi
 does not support native x86. On 64-bit Windows, use a 64-bit Python installation
 to use a prebuilt curl-cffi wheel.
 

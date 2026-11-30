@@ -15,7 +15,10 @@ from unittest.mock import Mock
 import cloudscraper  # type: ignore[import-untyped]
 import pytest
 import requests
+from curl_cffi import CurlECode
+from curl_cffi.curl import CURL_WRITEFUNC_ERROR
 from curl_cffi.requests import Session as CurlSession
+from curl_cffi.requests.exceptions import RequestException as CurlRequestException
 
 from chat_downloader.errors import CaptchaChallengeRequired
 from chat_downloader.models import ChatRequest
@@ -371,6 +374,31 @@ def test_history_callback_overflow_is_latched_before_further_growth():
     assert body.exceeded
 
 
+def test_real_curl_aborts_transfer_at_decoded_body_limit(history_server):
+    history_server.body = gzip.compress(b"a" * 4096)
+    history_server.headers = {"Content-Encoding": "gzip"}
+    body = http_response._ResponseBody(128, history=True)
+    native_error_codes = []
+
+    with CurlSession(trust_env=False) as session:
+
+        def request(url, **kwargs):
+            try:
+                return session.get(url, **kwargs)
+            except CurlRequestException as error:
+                native_error_codes.append(error.code)
+                raise
+
+        response = http_response._fetch_curl_response(
+            request, history_server.url, {"timeout": 2}, body
+        )
+
+    assert native_error_codes == [CurlECode.WRITE_ERROR]
+    assert response.status_code == 200
+    assert body.exceeded
+    assert body.content == b"a" * 128
+
+
 @pytest.mark.parametrize(
     ("overflow", "response_status", "expected"),
     [
@@ -390,7 +418,7 @@ def test_native_wrapper_cannot_hide_resource_failure_or_status_precedence(
 
         def get(self, _url, **kwargs):
             if overflow:
-                assert kwargs["content_callback"](b"abc") == 0
+                assert kwargs["content_callback"](b"abc") == CURL_WRITEFUNC_ERROR
             response = None
             if response_status is not None:
                 response = requests.Response()

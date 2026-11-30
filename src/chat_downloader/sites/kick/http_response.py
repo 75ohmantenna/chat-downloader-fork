@@ -39,7 +39,7 @@ class _ResponseBody:
         self.exceeded = False
 
     def collect(self, chunk: bytes) -> int:
-        """Return zero on overflow so libcurl aborts without callback exceptions."""
+        """Buffer a decoded chunk and signal overflow with a zero return."""
         if self.exceeded:
             return 0
         remaining = self.limit - len(self.content)
@@ -157,8 +157,15 @@ def _fetch_curl_response(
     kwargs: dict[str, object],
     body: _ResponseBody,
 ) -> requests.Response:
+    from curl_cffi.curl import CURL_WRITEFUNC_ERROR
+
+    def write_chunk(chunk: bytes) -> int:
+        written = body.collect(chunk)
+        return CURL_WRITEFUNC_ERROR if body.exceeded else written
+
     # stream=True would enqueue arbitrary data before iter_content consumes it.
-    kwargs.update(stream=False, content_callback=body.collect)
+    # curl-cffi normalizes short writes and recognizes the explicit abort code.
+    kwargs.update(stream=False, content_callback=write_chunk)
     try:
         response = request(url, **kwargs)
     except Exception as error:
