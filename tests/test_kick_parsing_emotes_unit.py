@@ -38,11 +38,12 @@ def test_repeated_emote_merges_locations() -> None:
     text, emotes = parse_emotes("[emote:1:Kappa] x [emote:1:Kappa]")
     assert text == ":Kappa: x :Kappa:"
     assert len(emotes) == 1
-    assert len(emotes[0]["locations"]) == 2
+    assert emotes[0]["locations"] == ["0-6", "10-16"]
 
 
 def test_repeated_emote_backfills_name_from_later_occurrence() -> None:
-    _text, emotes = parse_emotes("[emote:5:] then [emote:5:LaterName]")
+    text, emotes = parse_emotes("[emote:5:] then [emote:5:LaterName]")
+    assert text == ":emote_5: then :LaterName:"
     assert len(emotes) == 1
     assert emotes[0]["name"] == "LaterName"
-    assert len(emotes[0]["locations"]) == 2
+    assert emotes[0]["locations"] == ["0-8", "15-25"]

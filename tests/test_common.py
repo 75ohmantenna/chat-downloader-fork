@@ -103,49 +103,21 @@ def test_chat_with_metadata() -> None:
     assert chat.id == "test_id"
 
 
-def test_chat_is_iterable() -> None:
-    def dummy_generator():
-        yield {"message": "first"}
-        yield {"message": "second"}
-
-    chat = Chat(chat=dummy_generator())
-    assert chat == iter(chat)
-
-
-def test_chat_iteration() -> None:
-    messages = [
-        {"message": "first"},
-        {"message": "second"},
-        {"message": "third"},
-    ]
-
+def test_chat_is_a_single_pass_iterator() -> None:
+    messages = [{"message": word} for word in ("first", "second", "third")]
     chat = Chat(chat=iter(messages))
-    collected = list(chat)
-
-    assert len(collected) == 3
-    assert collected[0]["message"] == "first"
-    assert collected[1]["message"] == "second"
-    assert collected[2]["message"] == "third"
-
-
-def test_chat_format_default_returns_str() -> None:
-    chat = Chat()
-    result = chat.format({"message": "test"})
-    assert isinstance(result, str)
-
-
-def test_chat_stops_iteration() -> None:
-    def dummy_generator():
-        yield {"message": "first"}
-        yield {"message": "second"}
-
-    chat = Chat(chat=dummy_generator())
-    first = next(chat)
-    second = next(chat)
-    assert first["message"] == "first"
-    assert second["message"] == "second"
+    assert iter(chat) is chat
+    assert next(chat) == {"message": "first"}
+    assert list(chat) == [{"message": "second"}, {"message": "third"}]
     with pytest.raises(StopIteration):
         next(chat)
+
+
+def test_chat_default_format_includes_message_data() -> None:
+    rendered = Chat().format({"message": "hello", "author": "Ada"})
+    assert isinstance(rendered, str)
+    assert "hello" in rendered
+    assert "Ada" in rendered
 
 
 def test_chat_writer_initialization() -> None:
@@ -157,11 +129,7 @@ def test_chat_writer_initialization() -> None:
 
 
 def test_chat_empty_generator() -> None:
-    def empty_generator():
-        return
-        yield
-
-    chat = Chat(chat=empty_generator())
+    chat = Chat(chat=iter(()))
     assert list(chat) == []
 
 

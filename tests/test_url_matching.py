@@ -12,47 +12,29 @@ from chat_downloader.sites.kick.extractor import KickChatDownloader
 from chat_downloader.sites.twitch.extractor import TwitchChatDownloader
 
 
-def test_base_matches_method_exists() -> None:
-    """Test that matches method exists in BaseChatDownloader."""
-    assert hasattr(BaseChatDownloader, "matches")
-    assert callable(BaseChatDownloader.matches)
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        "https://www.youtube.com/watch?v=jfKfPfyJRdk",
-        "https://youtube.com/watch?v=jfKfPfyJRdk",
-        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-        "https://youtu.be/jfKfPfyJRdk",
-        "https://www.youtube.com/v/jfKfPfyJRdk",
-        "https://www.youtube.com/embed/jfKfPfyJRdk",
-    ],
-)
-def test_youtube_video_url_matching(url: str) -> None:
-    """Test YouTube video URL matching."""
-    result = YouTubeChatDownloader.matches(url)
-    assert result is not None, f"Failed to match URL: {url}"
-    function_name, match = result
-    assert function_name == "_get_chat_by_video_id"
-    assert isinstance(match, re.Match)
-
-
 @pytest.mark.parametrize(
     ("url", "expected_id"),
     [
         ("https://www.youtube.com/watch?v=jfKfPfyJRdk", "jfKfPfyJRdk"),
-        ("https://youtu.be/dQw4w9WgXcQ", "dQw4w9WgXcQ"),
+        ("https://youtube.com/watch?v=jfKfPfyJRdk", "jfKfPfyJRdk"),
         ("https://www.youtube.com/watch?v=abc_-123456", "abc_-123456"),
+        ("https://youtu.be/dQw4w9WgXcQ", "dQw4w9WgXcQ"),
+        ("https://www.youtube.com/v/jfKfPfyJRdk", "jfKfPfyJRdk"),
+        ("https://www.youtube.com/embed/jfKfPfyJRdk", "jfKfPfyJRdk"),
+        ("https://www.YouTube.com/watch?v=jfKfPfyJRdk", "jfKfPfyJRdk"),
+        ("https://www.YOUTUBE.com/watch?v=jfKfPfyJRdk", "jfKfPfyJRdk"),
+        ("http://www.youtube.com/watch?v=jfKfPfyJRdk", "jfKfPfyJRdk"),
+        ("//www.youtube.com/watch?v=jfKfPfyJRdk", "jfKfPfyJRdk"),
+        ("https://www.youtube.com/watch?foo=bar&v=jfKfPfyJRdk&baz=qux", "jfKfPfyJRdk"),
     ],
 )
-def test_youtube_video_id_extraction(url: str, expected_id: str) -> None:
-    """Test YouTube video ID extraction from URLs."""
+def test_youtube_video_route(url, expected_id):
     result = YouTubeChatDownloader.matches(url)
-    assert result is not None
-    _function_name, match = result
-    video_id = match.group("id")
-    assert video_id == expected_id
+    assert isinstance(result, tuple)
+    handler, match = result
+    assert handler == "_get_chat_by_video_id"
+    assert isinstance(match, re.Match)
+    assert match.group("id") == expected_id
 
 
 @pytest.mark.parametrize(
@@ -120,8 +102,10 @@ def test_twitch_url_matching(url: str) -> None:
     """Test Twitch URL matching."""
     result = TwitchChatDownloader.matches(url)
     assert result is not None, f"Failed to match URL: {url}"
-    _function_name, match = result
+    handler, match = result
+    assert handler == "_get_chat_by_vod_id"
     assert isinstance(match, re.Match)
+    assert match.group("id") == url.rsplit("/", 1)[1]
 
 
 @pytest.mark.parametrize(
@@ -139,45 +123,6 @@ def test_invalid_url_no_match(url: str) -> None:
     assert result is None, f"Should not match invalid URL: {url}"
 
 
-def test_matches_returns_correct_format() -> None:
-    """Test that matches returns correct format."""
-    url = "https://www.youtube.com/watch?v=jfKfPfyJRdk"
-    result = YouTubeChatDownloader.matches(url)
-
-    assert result is not None
-    assert isinstance(result, tuple)
-    assert len(result) == 2
-
-    function_name, match = result
-    assert isinstance(function_name, str)
-    assert isinstance(match, re.Match)
-
-
-def test_matches_with_multiple_params() -> None:
-    """Test URL matching with multiple query parameters."""
-    url = "https://www.youtube.com/watch?foo=bar&v=jfKfPfyJRdk&baz=qux"
-    result = YouTubeChatDownloader.matches(url)
-
-    assert result is not None
-    _function_name, match = result
-    video_id = match.group("id")
-    assert video_id == "jfKfPfyJRdk"
-
-
-def test_valid_urls_dict_structure() -> None:
-    """Test that _VALID_URLS dict has correct structure."""
-    sites = [YouTubeChatDownloader, TwitchChatDownloader]
-
-    for site in sites:
-        assert hasattr(site, "_VALID_URLS")
-        assert isinstance(site._VALID_URLS, dict)
-
-        for function_name, regex in site._VALID_URLS.items():
-            assert isinstance(function_name, str)
-            assert function_name.startswith("_get_chat_by")
-            assert isinstance(regex, str)
-
-
 def test_get_all_sites() -> None:
     """Test that get_all_sites returns site classes."""
     sites = get_all_sites()
@@ -186,10 +131,6 @@ def test_get_all_sites() -> None:
         YouTubeChatDownloader,
         KickChatDownloader,
     ]
-
-    for site in sites:
-        assert hasattr(site, "matches")
-        assert hasattr(site, "_VALID_URLS")
 
 
 def test_get_all_sites_include_parent() -> None:
@@ -202,44 +143,15 @@ def test_get_all_sites_include_parent() -> None:
     ]
 
 
-def test_multiple_url_patterns_per_site() -> None:
-    """Test sites with multiple URL patterns."""
-    # YouTube has multiple patterns (video, clip, channel, etc.)
-    assert len(YouTubeChatDownloader._VALID_URLS) > 1
-
-
-def test_matches_first_pattern_only() -> None:
-    """Test that matches returns first matching pattern."""
-    # If a URL matches multiple patterns, only first should be returned
-    url = "https://www.youtube.com/watch?v=jfKfPfyJRdk"
-    result = YouTubeChatDownloader.matches(url)
-
+def test_matches_returns_first_eligible_pattern(monkeypatch):
+    monkeypatch.setattr(
+        BaseChatDownloader, "_VALID_URLS", {"specific": r"abc\d+", "general": r"\w+"}
+    )
+    result = BaseChatDownloader.matches("abc123")
     assert result is not None
-    function_name, _match = result
-    # Should get exactly one match (not multiple)
-    assert isinstance(function_name, str)
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        "https://www.YouTube.com/watch?v=jfKfPfyJRdk",
-        "https://www.youtube.com/watch?v=jfKfPfyJRdk",
-        "https://www.YOUTUBE.com/watch?v=jfKfPfyJRdk",
-    ],
-)
-def test_case_insensitivity_where_appropriate(url: str) -> None:
-    """Test case insensitivity in URL matching."""
-    result = YouTubeChatDownloader.matches(url)
-    assert result is not None
-
-
-@pytest.mark.parametrize("protocol", ["https://", "http://", "//"])
-def test_protocol_variations(protocol: str) -> None:
-    """Test different protocol variations."""
-    url = protocol + "www.youtube.com/watch?v=jfKfPfyJRdk"
-    result = YouTubeChatDownloader.matches(url)
-    assert result is not None, f"Failed with protocol: {protocol}"
+    handler, match = result
+    assert handler == "specific"
+    assert match.group() == "abc123"
 
 
 @pytest.mark.parametrize(
@@ -264,12 +176,50 @@ def test_url_matching_rejects_embedded_trailing_and_reserved_routes(
 
 
 @pytest.mark.parametrize(
-    "url",
+    ("site", "url", "handler", "resource_id"),
     [
-        "https://www.youtube.com/watch?v=jfKfPfyJRdk&list=example",
-        "https://www.twitch.tv/realchannel?referrer=raid",
-        "https://kick.com/xqc?clip=example",
+        (
+            YouTubeChatDownloader,
+            "https://www.youtube.com/watch?v=jfKfPfyJRdk&list=example",
+            "_get_chat_by_video_id",
+            "jfKfPfyJRdk",
+        ),
+        (
+            TwitchChatDownloader,
+            "https://www.twitch.tv/realchannel?referrer=raid",
+            "_get_chat_by_stream_id",
+            "realchannel",
+        ),
+        (
+            KickChatDownloader,
+            "https://kick.com/xqc?clip=example",
+            "_get_chat_by_channel",
+            "xqc",
+        ),
+        (
+            YouTubeChatDownloader,
+            "https://youtube.com/clip/example",
+            "_get_chat_by_clip_id",
+            "example",
+        ),
+        (
+            YouTubeChatDownloader,
+            "https://youtube.com/@example",
+            "_get_chat_by_user",
+            "example",
+        ),
+        (
+            TwitchChatDownloader,
+            "https://clips.twitch.tv/Example",
+            "_get_chat_by_clip_id",
+            "Example",
+        ),
     ],
 )
-def test_url_matching_accepts_complete_urls_with_query_suffixes(url: str) -> None:
-    assert any(site.matches(url) is not None for site in get_all_sites())
+def test_provider_url_resolves_to_callable_handler(site, url, handler, resource_id):
+    result = site.matches(url)
+    assert result is not None
+    name, match = result
+    assert name == handler
+    assert callable(getattr(site, name))
+    assert match.group("id") == resource_id

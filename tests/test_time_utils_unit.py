@@ -23,38 +23,25 @@ from chat_downloader.utils.time_utils import (
 )
 
 
-def test_timestamp_to_microseconds_basic() -> None:
-    """Test basic RFC3339 timestamp conversion."""
-    result = timestamp_to_microseconds("2020-01-01T00:00:00.000Z")
+@pytest.mark.parametrize(
+    ("timestamp", "expected"),
+    [
+        ("2020-06-15T12:30:45Z", 1_592_224_245_000_000),
+        ("2020-01-01T00:00:00.000Z", 1_577_836_800_000_000),
+        ("2020-01-01T00:00:00.123Z", 1_577_836_800_123_000),
+        ("2020-01-01T00:00:00.123456Z", 1_577_836_800_123_456),
+        ("2020-01-01T00:00:00.123456789Z", 1_577_836_800_123_456),
+    ],
+)
+def test_timestamp_to_microseconds(timestamp, expected):
+    result = timestamp_to_microseconds(timestamp)
     assert isinstance(result, int)
-    assert result > 0
-
-
-def test_timestamp_to_microseconds_with_fractional_seconds() -> None:
-    """Test timestamp with fractional seconds."""
-    # Test with different fractional precision
-    ts1 = timestamp_to_microseconds("2020-01-01T00:00:00.123Z")
-    ts2 = timestamp_to_microseconds("2020-01-01T00:00:00.123456Z")
-    ts3 = timestamp_to_microseconds("2020-01-01T00:00:00.123456789Z")
-
-    # All should be valid
-    assert isinstance(ts1, int)
-    assert isinstance(ts2, int)
-    assert isinstance(ts3, int)
-
-    assert ts2 > ts1
+    assert result == expected
 
 
 def test_timestamp_to_microseconds_preserves_fraction_exactly() -> None:
     assert timestamp_to_microseconds("2024-01-01T00:00:00.000249Z") % 1_000_000 == 249
     assert parse_date("2024-01-01T00:00:00.000489Z").microsecond == 489
-
-
-def test_timestamp_to_microseconds_without_fractional_part() -> None:
-    # Timestamp without fractional part should work
-    result = timestamp_to_microseconds("2020-06-15T12:30:45Z")
-    assert isinstance(result, int)
-    assert result > 0
 
 
 @pytest.mark.parametrize(
@@ -131,11 +118,7 @@ def test_seconds_to_time_negative() -> None:
 
 
 def test_seconds_to_time_custom_format() -> None:
-    # Custom format
-    result = seconds_to_time(3665, format="{:02}h {:02}m {:02}s")
-    assert "h" in result
-    assert "m" in result
-    assert "s" in result
+    assert seconds_to_time(3665, format="{:02}h {:02}m {:02}s") == "01h 01m 05s"
 
 
 def test_seconds_to_time_no_remove_leading_zeroes() -> None:
@@ -337,7 +320,7 @@ def test_microseconds_to_timestamp_custom_format() -> None:
 
     # Default format
     result1 = microseconds_to_timestamp(microseconds)
-    assert "2020" in result1
+    assert result1 == "2020-01-01 00:00:00"
 
     # Custom format
     result2 = microseconds_to_timestamp(microseconds, format="%Y/%m/%d")
@@ -345,7 +328,7 @@ def test_microseconds_to_timestamp_custom_format() -> None:
 
     # Another format
     result3 = microseconds_to_timestamp(microseconds, format="%H:%M:%S")
-    assert ":" in result3
+    assert result3 == "00:00:00"
 
 
 def test_microseconds_to_timestamp_with_float() -> None:
@@ -353,7 +336,7 @@ def test_microseconds_to_timestamp_with_float() -> None:
     microseconds = 1577836800000000.5
     result = microseconds_to_timestamp(microseconds)
     assert isinstance(result, str)
-    assert "2020" in result
+    assert result == "2020-01-01 00:00:00"
 
 
 def test_pre_epoch_timestamp_avoids_platform_conversion():

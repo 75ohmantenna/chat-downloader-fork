@@ -23,9 +23,6 @@ from chat_downloader.sites.twitch.graphql_client import (
     _download_gql,
     _handle_result_errors,
 )
-from chat_downloader.sites.twitch.irc_transport import (
-    _is_benign_unmatched_irc_buffer,
-)
 from chat_downloader.sites.twitch.replay_transport import (
     get_chat_messages_by_vod_id,
 )
@@ -309,29 +306,6 @@ def test_get_chat_messages_by_vod_id_selects_cursor_or_offset(cursor, offset, ex
         "videoID": "vod123",
         **expected,
     }
-
-
-@pytest.mark.parametrize(
-    ("readbuffer", "benign"),
-    [
-        (
-            (
-                "PING :tmi.twitch.tv\r\n"
-                "PONG :tmi.twitch.tv\r\n"
-                ":tmi.twitch.tv CAP * ACK :twitch.tv/tags twitch.tv/commands\r\n"
-                ":tmi.twitch.tv 001 justinfan67420 :Welcome, GLHF!\r\n"
-                ":justinfan67420.tmi.twitch.tv 353 justinfan67420 "
-                "= #idubbbz :foo bar baz\r\n"
-                ":user!user@user.tmi.twitch.tv JOIN #idubbbz\r\n"
-                ":user!user@user.tmi.twitch.tv PART #idubbbz\r\n"
-            ),
-            True,
-        ),
-        ("THIS IS NOT A TWITCH IRC HOUSEKEEPING LINE\r\n", False),
-    ],
-)
-def test_benign_unmatched_irc_buffer(readbuffer, benign):
-    assert _is_benign_unmatched_irc_buffer(readbuffer) is benign
 
 
 @pytest.mark.parametrize(

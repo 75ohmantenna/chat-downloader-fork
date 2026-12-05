@@ -62,14 +62,9 @@ def test_timed_input_without_timeout_uses_builtin_input(monkeypatch) -> None:
     assert prompts == ["Enter value:"]
 
 
-def test_timed_input_returns_default_on_timeout(monkeypatch) -> None:
-    monkeypatch.setattr(
-        timed_utils,
-        "_timed_input",
-        lambda *_args, **_kw: (_ for _ in ()).throw(TimeoutOccurred()),
-    )
-
-    assert timed_utils.timed_input(timeout=0.5, default="fallback") == "fallback"
+def test_timed_input_returns_default_on_timeout(pipe_stdin) -> None:
+    assert issubclass(TimeoutOccurred, Exception)
+    assert timed_utils.timed_input(timeout=0.02, default="fallback") == "fallback"
 
 
 @pytest.mark.parametrize("timeout", [0, 1.5])

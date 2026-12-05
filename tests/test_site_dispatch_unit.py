@@ -86,19 +86,6 @@ def test_public_facade_rejects_urls_before_creating_a_session(url, error, messag
         assert not downloader.sessions
 
 
-@pytest.mark.parametrize(("url", "error", "message"), _REJECTED_URLS)
-def test_dispatch_chat_rejects_missing_malformed_and_unknown_urls(
-    monkeypatch, url, error, message
-) -> None:
-    _install_sites(monkeypatch, _GoodSite)
-    owner = _Owner()
-
-    with pytest.raises(error, match=message):
-        dispatch_chat(owner, ChatRequest(url=url))
-
-    assert not owner.sessions
-
-
 @pytest.mark.parametrize(
     "url",
     [
@@ -129,13 +116,17 @@ def test_dispatch_chat_uses_first_matching_site(monkeypatch) -> None:
     class NoMatchSite(_GoodSite):
         _VALID_URLS: ClassVar[dict[str, str]] = {}
 
-    _install_sites(monkeypatch, NoMatchSite, _GoodSite)
+    class LaterMatch(_GoodSite):
+        pass
 
-    chat = dispatch_chat(
-        _Owner(), ChatRequest(url="https://example.invalid/watch/first")
-    )
+    _install_sites(monkeypatch, NoMatchSite, _GoodSite, LaterMatch)
+    owner = _Owner()
+
+    chat = dispatch_chat(owner, ChatRequest(url="https://example.invalid/watch/first"))
 
     assert chat.id == "first"
+    assert type(chat.site) is _GoodSite
+    assert list(owner.sessions.values()) == [chat.site]
 
 
 @pytest.mark.parametrize("returns_none", [False, True])

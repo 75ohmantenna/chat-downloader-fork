@@ -116,20 +116,3 @@ def test_timed_generator_exception_handling() -> None:
         result.extend(timed_gen)
 
     assert result == [1]
-
-
-def test_timeout_exception() -> None:
-    """Test that TimeoutOccurred exception exists."""
-    from chat_downloader.utils.timed_input import TimeoutOccurred
-
-    exc = TimeoutOccurred("Test timeout")
-    assert isinstance(exc, Exception)
-
-
-def test_timed_input_with_timeout() -> None:
-    """Test timed_input returns default on timeout."""
-    from chat_downloader.utils.timed_input import timed_input
-
-    # Short timeout should return default
-    result = timed_input(timeout=0.02, default="default_value")
-    assert result == "default_value"

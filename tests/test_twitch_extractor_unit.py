@@ -14,11 +14,7 @@ from chat_downloader.sites.twitch import graphql_client as gql
 from chat_downloader.sites.twitch.constants import CLIENT_ID, OPERATION_HASHES
 from chat_downloader.sites.twitch.discovery import get_user_clips
 from chat_downloader.sites.twitch.extractor import TwitchChatDownloader
-from chat_downloader.sites.twitch.irc_transport import (
-    _READBUFFER_MAX_BYTES,
-    TwitchChatIRC,
-    get_chat_messages_by_stream_id,
-)
+from chat_downloader.sites.twitch.irc_transport import TwitchChatIRC
 from chat_downloader.sites.twitch.parsing.message_irc_resolve import _parse_irc_int_flag
 from chat_downloader.sites.twitch.replay_service import (
     get_chat_by_clip_id,
@@ -214,13 +210,6 @@ def test_close_connection_swallows_oserror(monkeypatch):
     transport.sendall.side_effect = OSError("connection reset")
     irc.close_connection()
     transport.close.assert_called_once()
-
-
-def test_irc_buffer_overflow_truncation():
-    irc = MagicMock()
-    irc.recv.side_effect = ["x" * (_READBUFFER_MAX_BYTES + 100), None]
-    with pytest.raises(ConnectionError):
-        list(get_chat_messages_by_stream_id(irc, "channel", {"max_attempts": 1}))
 
 
 @pytest.mark.parametrize(("value", "default"), [(None, 42), ([], -1), (3.14, 0)])

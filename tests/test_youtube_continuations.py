@@ -33,13 +33,13 @@ def _payload(kind="timedContinuationData", *, actions=(), **continuation):
 
 
 @pytest.mark.parametrize(
-    ("fixture", "token", "timeout", "count", "end", "debug_key"),
+    ("fixture", "token", "timeout", "message_ids", "end", "debug_key"),
     [
         (
             "standard_with_token",
             "NEXT_TOKEN_ABC123",
             5000,
-            2,
+            ["msg-id-001", "msg-id-002"],
             False,
             "timedContinuationData",
         ),
@@ -47,17 +47,17 @@ def _payload(kind="timedContinuationData", *, actions=(), **continuation):
             "invalidation_continuation",
             "LIVE_INVALIDATION_TOKEN_456",
             3000,
-            1,
+            ["msg-invalidation-001"],
             False,
             "invalidationContinuationData",
         ),
-        ("terminal_no_continuation", None, None, 1, True, None),
-        ("seek_continuation_only", None, None, 0, True, None),
-        ("no_actions_live_heartbeat", "HEARTBEAT_TOKEN_NEXT", 5000, 0, False, None),
-        ("timeout_clamping_large", "CLAMPED_TIMEOUT_TOKEN", 20000, None, False, None),
+        ("terminal_no_continuation", None, None, ["msg-last-001"], True, None),
+        ("seek_continuation_only", None, None, [], True, None),
+        ("no_actions_live_heartbeat", "HEARTBEAT_TOKEN_NEXT", 5000, [], False, None),
+        ("timeout_clamping_large", "CLAMPED_TIMEOUT_TOKEN", 20000, [], False, None),
     ],
 )
-def test_continuation_fixtures(fixture, token, timeout, count, end, debug_key):
+def test_continuation_fixtures(fixture, token, timeout, message_ids, end, debug_key):
     path = Path(__file__).parent / "fixtures/youtube/continuations" / f"{fixture}.json"
     result = parse_continuation_response(json.loads(path.read_text()))
     assert (result.next_continuation, result.timeout_ms, result.is_end) == (
@@ -66,8 +66,10 @@ def test_continuation_fixtures(fixture, token, timeout, count, end, debug_key):
         end,
     )
     assert isinstance(result.actions, list)
-    if count is not None:
-        assert len(result.actions) == count
+    assert [
+        action["addChatItemAction"]["item"]["liveChatTextMessageRenderer"]["id"]
+        for action in result.actions
+    ] == message_ids
     if debug_key is not None:
         assert result.debug_info.get("continuation_key") == debug_key
 

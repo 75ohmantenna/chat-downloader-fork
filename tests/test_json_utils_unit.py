@@ -4,6 +4,10 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict, UserDict
+
+import pytest
+
 from chat_downloader.utils.json_utils import (
     flatten_json,
     nested_update,
@@ -134,34 +138,11 @@ def test_flatten_json_mixed_types() -> None:
 
 
 def test_flatten_json_truncates_extreme_depth() -> None:
-    nested = value = {}
-    for _ in range(52):
-        value["x"] = {}
-        value = value["x"]
-    value["leaf"] = "end"
+    value = {"child": {"leaf": "end"}}
+    for _ in range(51):
+        value = {"x": value}
 
-    result = flatten_json(nested)
-    assert any(key.endswith("x") for key in result)
-    assert any(isinstance(v, str) and "leaf" in v for v in result.values())
-
-
-def test_flatten_json_root_truncation_uses_namespaced_key() -> None:
-    result = flatten_json({"leaf": "end"})
-    assert "__truncated__" not in result
-
-
-def test_nested_update_simple() -> None:
-    original = {"a": 1, "b": 2}
-    update = {"c": 3}
-    result = nested_update(original, update)
-    assert result == {"a": 1, "b": 2, "c": 3}
-
-
-def test_nested_update_overwrite() -> None:
-    original = {"a": 1, "b": 2}
-    update = {"b": 20}
-    result = nested_update(original, update)
-    assert result == {"a": 1, "b": 20}
+    assert flatten_json(value) == {".".join(["x"] * 51): "{'child': {'leaf': 'end'}}"}
 
 
 def test_nested_update_nested_dict() -> None:
@@ -232,25 +213,16 @@ def test_nested_update_empty_dict() -> None:
 
 
 def test_nested_update_modifies_original() -> None:
-    """Test that nested_update modifies the original dict."""
-    original = {"a": 1}
-    update = {"b": 2}
-    result = nested_update(original, update)
+    original = {"keep": 1, "change": 2}
+    result = nested_update(original, {"change": 3, "new": 4})
 
-    # Should return the same object
     assert result is original
-    assert original == {"a": 1, "b": 2}
+    assert original == {"keep": 1, "change": 3, "new": 4}
 
 
-def test_nested_update_mapping_check() -> None:
-    from collections import OrderedDict
+@pytest.mark.parametrize("mapping", [OrderedDict, UserDict])
+def test_nested_update_recursively_merges_mapping_types(mapping):
+    original = {"a": {"keep": 1, "change": 2}}
+    result = nested_update(original, {"a": mapping({"change": 3, "new": 4})})
 
-    original = {"a": {"b": 1}}
-    # OrderedDict is a Mapping
-    update = {"a": OrderedDict([("b", 2), ("c", 3)])}
-
-    result = nested_update(original, update)
-
-    # Should merge nested dict properly
-    assert result["a"]["b"] == 2
-    assert result["a"]["c"] == 3
+    assert result == {"a": {"keep": 1, "change": 3, "new": 4}}

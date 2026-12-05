@@ -658,6 +658,20 @@ def test_irc_stream_distinguishes_partial_utf8_from_socket_eof(irc_socket):
 @pytest.mark.parametrize(
     ("readbuffer", "expected"),
     [
+        (
+            (
+                "PING :tmi.twitch.tv\r\n"
+                "PONG :tmi.twitch.tv\r\n"
+                ":tmi.twitch.tv CAP * ACK :twitch.tv/tags twitch.tv/commands\r\n"
+                ":tmi.twitch.tv 001 justinfan67420 :Welcome, GLHF!\r\n"
+                ":justinfan67420.tmi.twitch.tv 353 justinfan67420 "
+                "= #idubbbz :foo bar baz\r\n"
+                ":user!user@user.tmi.twitch.tv JOIN #idubbbz\r\n"
+                ":user!user@user.tmi.twitch.tv PART #idubbbz\r\n"
+            ),
+            True,
+        ),
+        ("PING :tmi.twitch.tv\r\nUNKNOWN\r\n", False),
         ("", True),
         ("PING :tmi.twitch.tv\r\nPONG :tmi.twitch.tv\r\n", True),
         (irc_control("PONG tmi.twitch.tv :tmi.twitch.tv"), True),
@@ -702,6 +716,23 @@ def test_maybe_send_keepalive_updates_last_ping_only_when_due() -> None:
         )
         assert irc.sent == ["PING"]
     assert diagnostics.summary["keepalive_ping_sent_count"] == 1
+
+
+@pytest.mark.parametrize(
+    "partial_tail", [False, True], ids=["no-delimiter", "partial-frame"]
+)
+def test_stream_recovers_after_buffer_overflow(monkeypatch, partial_tail):
+    frame = _privmsg("next", "survives") + "\r\n"
+    monkeypatch.setattr(irc_transport, "_READBUFFER_MAX_BYTES", len(frame))
+    if partial_tail:
+        discarded = _privmsg("drop", "discarded") + "\r\n"
+        chunks = [discarded + frame[:8], frame[8:]]
+    else:
+        chunks = ["x" * (len(frame) + 1), frame]
+    messages = _stream_messages(_FakeIRC([*chunks, None]))
+    assert next(messages)["message_id"] == "next"
+    with pytest.raises(ConnectionError, match="Lost connection"):
+        next(messages)
 
 
 def test_process_irc_buffer_keeps_partial_tail_without_final_newline() -> None:

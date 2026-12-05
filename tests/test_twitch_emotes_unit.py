@@ -78,14 +78,6 @@ def test_parse_emotes_empty_string_yields_empty_list() -> None:
     assert _parse_emotes("") == []
 
 
-def test_parse_emotes_single_emote_single_location() -> None:
-    result = _parse_emotes("25:0-4")
-    assert len(result) == 1
-    assert result[0]["id"] == "25"
-    assert result[0]["locations"] == ["0-4"]
-    assert len(result[0]["images"]) == 6
-
-
 def test_parse_emotes_multiple_locations_for_same_emote() -> None:
     result = _parse_emotes("25:0-4,6-10")
     assert len(result) == 1
@@ -108,31 +100,20 @@ def test_add_text_for_emotes_resolves_name_from_message() -> None:
 
 def test_add_text_for_emotes_uses_first_location_to_derive_name() -> None:
     emotes = [{"locations": ["6-10", "0-4"]}]
-    _add_text_for_emotes("Kappa Kappa", emotes)
+    _add_text_for_emotes("other Kappa", emotes)
     assert emotes[0]["name"] == "Kappa"
 
 
-def test_add_text_for_emotes_skips_emote_on_invalid_location(
-    monkeypatch,
-) -> None:
+@pytest.mark.parametrize(
+    "invalid", [{"locations": ["bad-loc"]}, {}], ids=["malformed", "missing"]
+)
+def test_add_text_for_emotes_logs_invalid_location_and_continues(monkeypatch, invalid):
     debug_calls: list[object] = []
     import chat_downloader.sites.twitch.parsing.message_emotes as mod
 
-    monkeypatch.setattr(mod, "debug_log", lambda *a: debug_calls.append(a))
-    emotes = [{"locations": ["bad-loc"]}]
-    _add_text_for_emotes("hello world", emotes)
-    assert "name" not in emotes[0]
-    assert debug_calls  # debug_log was called
-
-
-def test_add_text_for_emotes_skips_emote_with_missing_locations_key(
-    monkeypatch,
-) -> None:
-    debug_calls: list[object] = []
-    import chat_downloader.sites.twitch.parsing.message_emotes as mod
-
-    monkeypatch.setattr(mod, "debug_log", lambda *a: debug_calls.append(a))
-    emotes: list[dict[str, object]] = [{}]
-    _add_text_for_emotes("hello", emotes)
-    assert "name" not in emotes[0]
+    monkeypatch.setattr(mod, "debug_log", lambda *args: debug_calls.append(args))
+    valid = {"locations": ["0-4"]}
+    _add_text_for_emotes("hello", [invalid, valid])
+    assert "name" not in invalid
     assert debug_calls
+    assert valid["name"] == "hello"
