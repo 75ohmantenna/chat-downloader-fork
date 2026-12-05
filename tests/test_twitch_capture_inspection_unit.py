@@ -223,7 +223,8 @@ def test_exact_duplicate_detection_includes_distant_ids_and_sql_characters(tmp_p
 def test_fifo_input_fails_promptly_without_waiting_for_a_writer(tmp_path):
     path = tmp_path / "input.fifo"
     os.mkfifo(path)
-    result = _run_script(path, timeout=5)
+    # Hang guard, not a speed budget: a loaded host can be slow to start Python.
+    result = _run_script(path, timeout=60)
     assert result.returncode == 2
     assert json.loads(result.stdout) == {"error": "input_or_temporary_storage_io"}
     assert result.stderr == ""

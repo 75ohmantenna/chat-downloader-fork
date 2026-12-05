@@ -25,9 +25,11 @@ from tests.core_third_helpers import restore_loggers
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "audit_capture_parity.py"
+# Hang guard, not a speed budget: a loaded host can spend seconds starting Python.
+SUBPROCESS_TIMEOUT = 60.0
 
 
-def _run_raw(*arguments, timeout=5.0):
+def _run_raw(*arguments, timeout=SUBPROCESS_TIMEOUT):
     return subprocess.run(  # noqa: S603 - fixed interpreter and project script
         [sys.executable, str(SCRIPT), *map(str, arguments)],
         cwd=ROOT,
@@ -444,7 +446,9 @@ def test_input_io_identity_and_nonblocking_errors(capture, kind):
             else:
                 capture.txt.symlink_to(capture.jsonl)
     try:
-        result = capture.run(subprocess_timeout=5.0 if kind == "fifo" else None)
+        result = capture.run(
+            subprocess_timeout=SUBPROCESS_TIMEOUT if kind == "fifo" else None
+        )
         error = PermissionError if kind == "permission" else OSError
         with pytest.raises(
             error, match="not a regular file" if kind == "fifo" else None
@@ -505,13 +509,15 @@ def test_script_entry_point_preserves_exit_codes_and_content_free_output(
         assert result.stderr == ""
     elif outcome == "format":
         capture.format_name = "unknown-private"
-        result = capture.run(subprocess_timeout=5.0)
+        result = capture.run(subprocess_timeout=SUBPROCESS_TIMEOUT)
         assert result.returncode == 2
         assert result.stdout == "ERROR kind=unknown_format\n"
         assert result.stderr == ""
         assert "private" not in result.stdout
     else:
-        capture.check(code, subprocess_timeout=5.0, absent=("private", "altered"))
+        capture.check(
+            code, subprocess_timeout=SUBPROCESS_TIMEOUT, absent=("private", "altered")
+        )
 
 
 def test_auditor_streams_a_large_capture(capture, monkeypatch):

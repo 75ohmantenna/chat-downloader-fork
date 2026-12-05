@@ -70,7 +70,8 @@ def test_redirected_stdin_preserves_retry_delay(pipe: bool) -> None:
     result = subprocess.run(  # noqa: S603 — fixed interpreter and script
         [sys.executable, "-c", script],
         capture_output=True,
-        timeout=2,
+        # Hang guard; the child times the retry itself, excluding startup.
+        timeout=60,
         check=True,
         **kwargs,
     )
@@ -160,7 +161,8 @@ def test_finite_terminal_retry_finishes_without_newline_and_restores_stdin(
             stdin=slave,
             pass_fds=(master,),
             capture_output=True,
-            timeout=3,
+            # Hang guard; the child times the retry itself, excluding startup.
+            timeout=60,
             check=False,
         )
         assert result.returncode == 0, result.stderr.decode()

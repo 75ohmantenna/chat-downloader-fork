@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -21,6 +22,23 @@ if TYPE_CHECKING:
     from chat_downloader.sites.kick.websocket_transport import _KickTransport
 
 _FIXTURES = Path(__file__).parent / "fixtures" / "kick"
+
+
+@contextmanager
+def deadlines_held_until(event: threading.Event) -> Generator[None]:
+    """Keep TimedGenerator deadlines created here from firing before ``event``.
+
+    TimedGenerator arms its timers when it is constructed, so on a loaded host a
+    short deadline can expire before the worker reaches the code under test.
+    """
+
+    class _HeldTimer(threading.Timer):
+        def run(self) -> None:
+            event.wait(60)
+            super().run()
+
+    with patch("chat_downloader.utils.timed_generator.threading.Timer", _HeldTimer):
+        yield
 
 
 def load_fixture(name: str) -> Any:

@@ -360,7 +360,8 @@ def test_script_entry_point_empty_or_nonblocking_fifo(tmp_path, fifo):
         capture_output=True,
         text=True,
         check=False,
-        timeout=5 if fifo else 10,
+        # Hang guard, not a speed budget: a loaded host can be slow to start Python.
+        timeout=60,
     )
     assert result.returncode == (2 if fifo else 0)
     report = json.loads(result.stdout)

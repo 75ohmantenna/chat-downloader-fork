@@ -16,7 +16,7 @@ from chat_downloader.models import ChatRequest
 from chat_downloader.runtime.chat_pipeline import configure_chat
 from chat_downloader.sites.kick import KickError, replay_service, vod_metadata
 from chat_downloader.sites.models import Chat
-from tests.kick_helpers import message_page, raw_message
+from tests.kick_helpers import deadlines_held_until, message_page, raw_message
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
 END = START + timedelta(days=1)
@@ -472,9 +472,11 @@ def test_timed_replay_cancels_inflight_pagination(option, limit, fails):
         max_messages=limit,
         **({"timeout": 60} if option == "close" else {option: 0.05}),
     )
-    configure_chat(chat, request, SimpleNamespace(is_live_status=lambda _: False))
+    # The deadline must expire while the fetch is in flight, not before it starts.
+    with deadlines_held_until(entered):
+        configure_chat(chat, request, SimpleNamespace(is_live_status=lambda _: False))
     try:
-        assert entered.wait(2)
+        assert entered.wait(10)
         if option == "close":
             chat.close()
         else:

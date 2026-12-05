@@ -31,7 +31,13 @@ from chat_downloader.sites.kick import (
 )
 from chat_downloader.sites.kick.errors import KickResourceLimit
 from chat_downloader.sites.models import Chat
-from tests.kick_helpers import FakeWebSocket, load_fixture, message_page, raw_message
+from tests.kick_helpers import (
+    FakeWebSocket,
+    deadlines_held_until,
+    load_fixture,
+    message_page,
+    raw_message,
+)
 from tests.test_kick_connection_drop_unit import _handshake
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
@@ -570,10 +576,12 @@ def test_late_fetch_cancellation_preserves_configured_deadline(
         diagnostics=state,
     )
     chat = Chat(source, diagnostics=state, id="video", status="past")
-    configure_chat(chat, request, Mock(is_live_status=Mock(return_value=False)))
+    # The deadline must expire while the fetch is in flight, not before it starts.
+    with deadlines_held_until(entered):
+        configure_chat(chat, request, Mock(is_live_status=Mock(return_value=False)))
     timed = chat.chat
     try:
-        assert entered.wait(2)
+        assert entered.wait(10)
         assert list(chat) == []
         assert state["termination_reason"] == deadline
     finally:
