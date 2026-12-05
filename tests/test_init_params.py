@@ -178,16 +178,6 @@ def test_clear_cookies_disables_future_cookie_file_reloads(cookie_file) -> None:
     session.close()
 
 
-@pytest.mark.parametrize(
-    "cookie_session",
-    [
-        {"proxy": "socks5://127.0.0.1:1080"},
-        {"headers": {"X-Custom": "val"}, "cookies": None},
-        {"proxy": "http://p:8080"},
-        {},
-    ],
-    indirect=True,
-)
 def test_removed_init_params_property_raises_attribute_error(cookie_session) -> None:
     with pytest.raises(AttributeError):
         _ = cookie_session.init_params

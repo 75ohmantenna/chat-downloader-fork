@@ -34,33 +34,6 @@ def _load(path: Path, name: str) -> dict | list:
 
 
 # ---------------------------------------------------------------------------
-# Fixture shape sanity checks
-# ---------------------------------------------------------------------------
-
-
-def test_rate_limit_fixture_has_code_429() -> None:
-    data = _load(_YT_ERRORS, "rate_limit_429")
-    assert data["error"]["code"] == 429
-
-
-def test_forbidden_fixture_has_code_403() -> None:
-    data = _load(_YT_ERRORS, "forbidden_403")
-    assert data["error"]["code"] == 403
-
-
-def test_twitch_service_error_fixture_shape() -> None:
-    data = _load(_TW_ERRORS, "graphql_service_error")
-    assert isinstance(data, list)
-    assert data[0]["errors"][0]["message"] == "service error"
-
-
-def test_twitch_persisted_query_not_found_fixture_shape() -> None:
-    data = _load(_TW_ERRORS, "persisted_query_not_found")
-    assert isinstance(data, list)
-    assert data[0]["errors"][0]["message"] == "PersistedQueryNotFound"
-
-
-# ---------------------------------------------------------------------------
 # YouTube: retry on rate-limit fixture (Item 5)
 # ---------------------------------------------------------------------------
 

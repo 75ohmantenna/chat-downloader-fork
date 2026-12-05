@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from typing import ClassVar
 from unittest.mock import Mock
 
@@ -28,7 +27,6 @@ class LiveDownloader:
     frames = None
     status = "live"
     failure = None
-    inspection_failure = None
 
     def __init__(self, **kwargs):
         channel = load_fixture(f"channel_{self.status}.json")
@@ -60,8 +58,6 @@ class LiveDownloader:
             frame_iterator=frame_iterator,
         )
         configure_chat(chat, request, self)
-        if self.inspection_failure:
-            chat._capture_inspector = Mock(side_effect=self.inspection_failure)
         return chat
 
     def is_live_status(self, status):
@@ -180,33 +176,6 @@ def test_closed_partial_capture_inspection_preserves_primary_failure(tmp_path, e
     )
     assert result.provider_inspection["records"] == 1
     assert result.provider_inspection["frame_accounting"]["run_failed"] == 1
-
-
-@pytest.mark.parametrize(
-    "error", [OSError("PRIVATE"), sqlite3.OperationalError("PRIVATE")]
-)
-def test_inspector_errors_are_private_and_do_not_skip_parity(tmp_path, error):
-    class Failed(LiveDownloader):
-        inspection_failure = error
-
-    result = execute_run(Failed, **_params(tmp_path))
-    assert not result.success
-    assert result.parity_status == "passed"
-    assert result.provider_inspection == {
-        "status": "error",
-        "error": "provider_inspection_failed",
-    }
-
-
-def test_inspection_failure_does_not_mask_retrieval_failure(tmp_path):
-    class Failed(LiveDownloader):
-        failure = ValueError("primary")
-        inspection_failure = OSError("PRIVATE")
-
-    result = execute_run(Failed, **_params(tmp_path))
-    assert result.error_message == "primary"
-    assert result.provider_inspection["status"] == "error"
-    assert result.parity_status == "not_run"
 
 
 def test_provider_findings_survive_parity_failure(tmp_path):

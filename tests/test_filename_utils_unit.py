@@ -64,18 +64,15 @@ class TestSanitizeFilenameComponent:
 
     def test_truncation_to_default_200_bytes(self) -> None:
         long = "a" * 300
-        result = sanitize_filename_component(long)
-        assert len(result.encode("utf-8")) <= 200
+        assert sanitize_filename_component(long) == "a" * 200
 
     def test_truncation_custom_length(self) -> None:
         long = "a" * 100
-        result = sanitize_filename_component(long, max_length=50)
-        assert len(result.encode("utf-8")) <= 50
+        assert sanitize_filename_component(long, max_length=50) == "a" * 50
 
     def test_no_truncation_when_max_length_zero(self) -> None:
         long = "a" * 300
-        result = sanitize_filename_component(long, max_length=0)
-        assert len(result) == 300
+        assert sanitize_filename_component(long, max_length=0) == long
 
     def test_custom_replace_char(self) -> None:
         assert sanitize_filename_component("a/b", replace_char="-") == "a-b"
@@ -85,10 +82,7 @@ class TestSanitizeFilenameComponent:
         assert sanitize_filename_component(title) == title
 
     def test_unicode_multibyte_truncated_cleanly(self) -> None:
-        # Each kanji is 3 UTF-8 bytes; 70 chars = 210 bytes > 200 limit
+        # Each kanji is 3 UTF-8 bytes; 70 chars = 210 bytes > 200 limit.
+        # 66 whole kanji fit in 198 bytes; the split 67th must be dropped.
         long = "日" * 70
-        result = sanitize_filename_component(long)
-        encoded = result.encode("utf-8")
-        assert len(encoded) <= 200
-        # Result must be valid UTF-8 (no partial multi-byte sequences)
-        encoded.decode("utf-8")
+        assert sanitize_filename_component(long) == "日" * 66

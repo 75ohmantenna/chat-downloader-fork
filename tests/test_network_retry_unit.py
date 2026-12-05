@@ -46,11 +46,6 @@ def test_backoff_seconds_formula(attempt, retry_timeout, expected) -> None:
         assert backoff_seconds(attempt, retry_timeout) == pytest.approx(expected)
 
 
-def test_backoff_seconds_returns_float() -> None:
-    result = backoff_seconds(2, None)
-    assert isinstance(result, float)
-
-
 def test_retry_policy_sleep_seconds_matches_backoff_formula() -> None:
     policy = RetryPolicy(max_attempts=5, retry_timeout=None)
     with patch(

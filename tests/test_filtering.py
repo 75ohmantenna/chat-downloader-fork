@@ -36,18 +36,6 @@ def test_must_add_item_with_message_types() -> None:
     assert not _must_add(item, types=["paid_message"])
 
 
-def test_must_add_item_with_message_groups() -> None:
-    assert _must_add({"message_type": "text_message"}, groups=["messages"])
-    assert _must_add({"message_type": "paid_message"}, groups=["superchat"])
-
-
-def test_must_add_item_with_multiple_groups() -> None:
-    groups = ["messages", "superchat"]
-    assert _must_add({"message_type": "text_message"}, groups=groups)
-    assert _must_add({"message_type": "paid_message"}, groups=groups)
-    assert not _must_add({"message_type": "donation_announcement"}, groups=groups)
-
-
 def test_must_add_item_with_all_keyword() -> None:
     item = {"message_type": "any_type"}
     assert _must_add(item, groups=["all"])
@@ -84,23 +72,12 @@ def test_must_add_item_with_multiple_types() -> None:
     assert not _must_add({"message_type": "donation_announcement"}, types=types)
 
 
-def test_must_add_item_with_empty_filters() -> None:
-    assert _must_add({"message_type": "text_message"})
-
-
 def test_must_add_item_missing_message_type() -> None:
     assert not _must_add({"author": "test"}, groups=["messages"])
 
 
 def test_must_add_item_none_message_type() -> None:
     assert not _must_add({"message_type": None}, groups=["messages"])
-
-
-@pytest.mark.parametrize(
-    "msg_type", ["paid_message", "paid_sticker", "membership_item"]
-)
-def test_superchat_group_includes_multiple_types(msg_type: str) -> None:
-    assert _must_add({"message_type": msg_type}, groups=["superchat"])
 
 
 @pytest.mark.parametrize(
@@ -115,7 +92,9 @@ def test_superchat_group_includes_multiple_types(msg_type: str) -> None:
         ("unknown_type", False),
     ],
 )
-def test_complex_filtering_scenario(message_type: str, should_add: bool) -> None:
+def test_multiple_groups_accept_union_of_group_types(
+    message_type: str, should_add: bool
+) -> None:
     result = _must_add({"message_type": message_type}, groups=["messages", "superchat"])
     assert result == should_add
 
@@ -133,12 +112,6 @@ def test_no_filters_accepts_all() -> None:
 def test_empty_lists_accepts_all() -> None:
     f = MessageFilter(_FILTER_GROUPS, [], [])
     assert f.should_add({"message_type": "anything"})
-
-
-def test_filter_by_types() -> None:
-    f = MessageFilter(_FILTER_GROUPS, types_to_add=["text_message"])
-    assert f.should_add({"message_type": "text_message"})
-    assert not f.should_add({"message_type": "paid_message"})
 
 
 @pytest.mark.parametrize("types", [["chat_message"], ["text_message", "bogus_type"]])
@@ -168,21 +141,6 @@ def test_types_override_groups_including_all_group() -> None:
     assert not f.should_add({"message_type": "text_message"})
     assert f.should_add({"message_type": "paid_message"})
     assert not f.should_add({"message_type": "paid_sticker"})
-
-
-def test_all_keyword_in_groups() -> None:
-    f = MessageFilter(_FILTER_GROUPS, groups_to_add=["all"])
-    assert f.should_add({"message_type": "anything"})
-
-
-def test_all_keyword_in_types() -> None:
-    f = MessageFilter(_FILTER_GROUPS, types_to_add=["all"])
-    assert f.should_add({"message_type": "anything"})
-
-
-def test_missing_message_type_in_filter() -> None:
-    f = MessageFilter(_FILTER_GROUPS, groups_to_add=["messages"])
-    assert not f.should_add({"author": "test"})
 
 
 def test_filter_from_request_ignores_unresolved_site_default() -> None:

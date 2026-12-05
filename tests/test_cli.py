@@ -13,7 +13,7 @@ import pytest
 
 import chat_downloader.cli_args as cli_args_module
 from chat_downloader.chat_downloader import run
-from chat_downloader.cli import main
+from chat_downloader.cli import _build_arg_parser, main
 from chat_downloader.cli_args import (
     _build_request_headers,
     parse_header,
@@ -337,49 +337,13 @@ def test_parse_header_returns_key_value_pair() -> None:
     assert parse_header("X-Test: value") == ("X-Test", "value")
 
 
-_CLI_CHAT_PARAMS = frozenset(
-    [
-        "url",
-        "start_time",
-        "end_time",
-        "message_types",
-        "message_groups",
-        "max_attempts",
-        "retry_timeout",
-        "interruptible_retry",
-        "max_messages",
-        "inactivity_timeout",
-        "timeout",
-        "format",
-        "format_file",
-        "chat_type",
-        "ignore",
-        "youtube_replay_poll_interval",
-        "message_receive_timeout",
-        "buffer_size",
-        "output",
-        "overwrite",
-        "sort_keys",
-    ]
-)
-
-
-def test_cli_chat_fields_and_mapping_keys_match() -> None:
-    assert {f.name for f in dataclasses.fields(ChatRequest)} == _CLI_CHAT_PARAMS
-    assert set(ChatRequest().as_dict()) == _CLI_CHAT_PARAMS
-
-
-def test_run_config_cli_flags_match_metadata() -> None:
-    assert {f.name for f in dataclasses.fields(RunConfig) if f.metadata.get("cli")} == {
-        "quiet",
-        "compact_console",
-        "pause_on_debug",
-        "exit_on_debug",
-        "resume",
-        "verify_output",
-        "require_complete",
-        "run_manifest",
-    }
+@pytest.mark.parametrize("model", [ChatRequest, DownloaderConfig, RunConfig])
+def test_every_dataclass_cli_field_is_registered_with_the_parser(model) -> None:
+    """CLI metadata lives on the models; parser registration stays explicit."""
+    destinations = {action.dest for action in _build_arg_parser()._actions}
+    cli_fields = {f.name for f in dataclasses.fields(model) if f.metadata.get("cli")}
+    assert cli_fields
+    assert cli_fields <= destinations
 
 
 @pytest.mark.parametrize(

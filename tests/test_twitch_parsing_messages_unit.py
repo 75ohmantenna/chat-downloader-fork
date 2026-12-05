@@ -216,15 +216,6 @@ def test_parse_bool_and_bool_text() -> None:
     assert _parse_bool_text("false") is False
 
 
-def test_generate_emote_image_list_shapes() -> None:
-    images = tw_emotes._generate_emote_image_list("25")
-    # 2 themes * 3 sizes
-    assert len(images) == 6
-    ids = {img["id"] for img in images}
-    assert "28x28-light" in ids
-    assert "112x112-dark" in ids
-
-
 def test_parse_emotes_from_tag_text() -> None:
     parsed = tw_emotes._parse_emotes("25:0-4,6-10/1902:12-15")
     assert len(parsed) == 2

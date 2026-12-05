@@ -239,7 +239,6 @@ def test_retry_kwargs_contains_only_retry_fields():
     [
         {},
         {"quiet": True, "max_seen_message_ids": 321, "exit_on_debug": True},
-        {"quiet": True, "max_seen_message_ids": 50, "exit_on_debug": True},
     ],
 )
 def test_run_config_filters_and_serializes(values):

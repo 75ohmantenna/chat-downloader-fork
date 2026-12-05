@@ -38,49 +38,6 @@ def test_parse_item_depth_guard_returns_existing_info() -> None:
     assert result is info
 
 
-def test_get_source_image_url_strips_query_params() -> None:
-    assert (
-        yt_messages._get_source_image_url("https://yt3.ggpht.com/abc=s32-c-k")
-        == "https://yt3.ggpht.com/abc"
-    )
-    assert yt_messages._get_source_image_url("https://example.com/no_params") == (
-        "https://example.com/no_params"
-    )
-
-
-def test_parse_youtube_link_variants() -> None:
-    assert (
-        yt_messages._parse_youtube_link("/redirect?q=https%3A%2F%2Fexample.com%2Fhello")
-        == "https://example.com/hello"
-    )
-    assert (
-        yt_messages._parse_youtube_link("//example.com/path")
-        == "https://example.com/path"
-    )
-    assert (
-        yt_messages._parse_youtube_link("/watch?v=abc")
-        == "https://www.youtube.com/watch?v=abc"
-    )
-    assert (
-        yt_messages._parse_youtube_link("https://example.com/x")
-        == "https://example.com/x"
-    )
-
-
-def test_parse_navigation_endpoint_success_and_fallback() -> None:
-    endpoint = {
-        "commandMetadata": {"webCommandMetadata": {"url": "/watch?v=abc"}},
-    }
-    assert (
-        yt_messages._parse_navigation_endpoint(endpoint)
-        == "https://www.youtube.com/watch?v=abc"
-    )
-    assert (
-        yt_messages._parse_navigation_endpoint({}, default_text="fallback")
-        == "fallback"
-    )
-
-
 def test_parse_runs_plain_text_links_and_emoji() -> None:
     run_info = {
         "runs": [

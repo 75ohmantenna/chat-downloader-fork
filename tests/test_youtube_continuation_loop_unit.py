@@ -80,15 +80,24 @@ def _stub_setup_boundaries(monkeypatch) -> None:
     )
 
 
-def test_get_chat_messages_factory_returns_generator() -> None:
-    """The loop wires directly and returns its run() generator."""
-    result = _ContinuationLoop(
-        cast("Any", _DummyDownloader()),
-        {"continuation_info": {"Live chat": "token"}, "status": "live"},
-        {"INNERTUBE_API_KEY": "key"},
-        ChatRequest(url="https://www.youtube.com/watch?v=abc", chat_type="live"),
-    ).run()
-    assert isinstance(result, Generator)
+def test_run_defers_requests_until_iterated(monkeypatch) -> None:
+    """run() is lazy: building the generator must not contact YouTube."""
+    requests = []
+
+    def fetch(*_args, **kwargs):
+        requests.append(kwargs["json"]["continuation"])
+        return {"continuationContents": {"liveChatContinuation": {"actions": []}}}
+
+    monkeypatch.setattr(
+        "chat_downloader.sites.youtube.continuation._get_continuation_info", fetch
+    )
+
+    messages = _make_loop(message_groups=["engagement"]).run()
+
+    assert isinstance(messages, Generator)
+    assert requests == []
+    assert next(messages)["message_type"] == "chat_ended"
+    assert requests == ["token"]
 
 
 def test_run_yields_chat_ended_on_clean_live_end(monkeypatch) -> None:

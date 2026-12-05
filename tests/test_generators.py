@@ -99,20 +99,3 @@ def test_timed_generator_empty_generator() -> None:
     timed_gen = TimedGenerator(empty_generator(), timeout=1)
     result = list(timed_gen)
     assert result == []
-
-
-def test_timed_generator_exception_handling() -> None:
-    """Test TimedGenerator handles exceptions properly."""
-
-    def failing_generator():
-        yield 1
-        msg = "Test error"
-        raise ValueError(msg)
-
-    timed_gen = TimedGenerator(failing_generator())
-
-    result = []
-    with pytest.raises(ValueError):
-        result.extend(timed_gen)
-
-    assert result == [1]

@@ -93,6 +93,7 @@ def test_source_image_url(suffix):
     ("url", "expected"),
     [
         ("/redirect?q=https%3A%2F%2Fexample.com", "https://example.com"),
+        ("/redirect?q=https://example.com&redir_token=xyz", "https://example.com"),
         (
             "https://www.youtube.com/redirect?q=https%3A%2F%2Fexample.com%2Fwatch",
             "https://example.com/watch",
