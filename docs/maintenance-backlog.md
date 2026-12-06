@@ -21,32 +21,6 @@ code are authoritative for line counts, complexity, coverage, and per-module `An
 
 ## Open work
 
-### Protect output rollback from concurrent writers
-
-The [output dispatcher](../src/chat_downloader/sites/output_dispatch.py) saves
-file lengths and restores them after a failed multi-file record. A second
-capture can append to the same file between those operations. The checkpoint
-lock is scoped to the checkpoint path, so it does not exclude independent
-appenders to the output files.
-
-Define writer ownership for the resolved destinations. Verify with two
-independent captures that a failed write cannot remove records accepted by the
-other capture. Preserve descriptor-based recovery for the files a capture owns.
-See [output destination selection](maintenance-decisions.md#compare-output-destinations-after-expansion)
-and [checkpoint ownership](maintenance-decisions.md#keep-checkpoint-verification-and-persistence-together).
-
-### Validate the first JSONL record before activating outputs
-
-The [output dispatcher](../src/chat_downloader/sites/output_dispatch.py)
-formats the first TXT record before activating the writer group.
-The [JSONL writer](../src/chat_downloader/output/writers.py) serializes its
-first record after activation. An unsupported value can therefore fail
-serialization after an existing archive has been truncated.
-
-Verify that a rejected first record preserves existing JSONL and TXT files in
-overwrite mode. Use the same encoded record for validation and writing. See
-[output destination selection](maintenance-decisions.md#compare-output-destinations-after-expansion).
-
 ### Give each CLI invocation its own logging handler
 
 The [console handler](../src/chat_downloader/debugging.py) captures stderr at

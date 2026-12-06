@@ -196,6 +196,10 @@ falling back to the canonical path. Generated destinations require exclusive
 creation even when aliased with an explicit path. Fixed explicit paths retain
 overwrite/append semantics.
 The dispatcher checks the complete target set before destructive initialization.
+Built-in writers hold exclusive file locks from preflight through writing and
+any rollback. The dispatcher retains the locks while buffered data is closed
+and the pre-record file lengths are restored. First-record serialization and
+formatting run before the writer group applies its activation plans.
 Validated regular files must have exactly one link; symlinks, hard links, and
 unverifiable identities fail closed. Repair, writes, and interrupted rollback
 use validated descriptors, never pathname reopens.

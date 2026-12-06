@@ -206,8 +206,8 @@ pairs share the precise provider offset even when the ticker's nested display
 text is rounded to whole seconds. TXT output emits one semantic paid event.
 
 Capture setup checks the selected format name and validates the structure of
-custom presets before opening output files. Built-in formatted outputs render
-the initial record before applying truncations or repairs.
+custom presets before opening output files. Built-in JSONL and TXT outputs
+encode or render the first record before applying truncations or repairs.
 
 Output names may contain `{title}` and `{id}` placeholders; use `{{` and `}}`
 for literal braces. Other fields, conversions, and format specifications are
@@ -232,6 +232,11 @@ with one link. The CLI rejects symbolic links, hard links, special files, and
 unverifiable file identities before repair or truncation. New files use mode `0600`
 where POSIX permissions apply. On setup failure, the capture tries to release
 unused generated names that still identify the empty files it created.
+A built-in writer takes an exclusive capture lock on its destination before
+changing the file. A second built-in writer targeting an active file fails
+before changing any outputs. The lock stays held through record rollback.
+Use distinct output paths for simultaneous captures and close the writer before
+editing the file with another tool.
 
 Every record is flushed to the OS as it is written. A write also synchronizes
 the file to disk when at least 60 seconds have elapsed since the previous sync;

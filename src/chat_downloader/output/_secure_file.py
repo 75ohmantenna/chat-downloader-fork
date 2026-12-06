@@ -6,17 +6,69 @@ from __future__ import annotations
 
 import os
 import stat
-from contextlib import suppress
+import sys
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from typing import BinaryIO
 
 _SUPPORTS_DIRECTORY_FD = os.open in os.supports_dir_fd and os.stat in os.supports_dir_fd
 _COLLISION_MESSAGE = (
     "Generated output filename already exists; choose a distinct output path."
 )
+# Windows byte-range locks leave ordinary readers alone at this reserved offset.
+_WINDOWS_LOCK_OFFSET = 1 << 40
+
+
+def _lock_descriptor(descriptor: int) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        previous = os.lseek(descriptor, 0, os.SEEK_CUR)
+        try:
+            os.lseek(descriptor, _WINDOWS_LOCK_OFFSET, os.SEEK_SET)
+            msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+        finally:
+            os.lseek(descriptor, previous, os.SEEK_SET)
+    else:
+        import fcntl
+
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+class _OutputWriteLock:
+    """Keep the capture's OS lock alive through close and record rollback."""
+
+    def __init__(self, descriptor: int, path: Path) -> None:
+        self._descriptor = os.dup(descriptor)
+        self._references = 1
+        try:
+            _lock_descriptor(self._descriptor)
+        except OSError as error:
+            self.release()
+            msg = f"Could not acquire exclusive capture write access: {path}"
+            raise OSError(msg) from error
+        except BaseException:
+            self.release()
+            raise
+
+    @contextmanager
+    def hold(self) -> Generator[None]:
+        """Retain ownership while a transaction can still restore the file."""
+        self._references += 1
+        try:
+            yield
+        finally:
+            self.release()
+
+    def release(self) -> None:
+        """Release a single ownership reference."""
+        self._references -= 1
+        if self._references == 0:
+            os.close(self._descriptor)
 
 
 def _identity(info: os.stat_result) -> tuple[int, int]:
@@ -105,6 +157,7 @@ class _OutputFile:
         self.path = Path(file_name).absolute()
         self.stream: BinaryIO | None = None
         self.directory_fd: int | None = None
+        self.write_lock: _OutputWriteLock | None = None
         self._reserved = False
         self.discarded = False
         descriptor = -1
@@ -121,6 +174,7 @@ class _OutputFile:
             self.info = os.fstat(descriptor)
             self._reserved = exclusive
             _validate_regular(self.info, before)
+            self.write_lock = _OutputWriteLock(descriptor, self.path)
             self.stream = os.fdopen(descriptor, "r+b")
             descriptor = -1
             self.validate()
@@ -197,6 +251,9 @@ class _OutputFile:
                 stream, self.stream = self.stream, None
                 stream.close()
         finally:
+            if self.write_lock is not None:
+                lock, self.write_lock = self.write_lock, None
+                lock.release()
             if discard and self.directory_fd is None:
                 self.discard_empty_reservation()
             with suppress(OSError):

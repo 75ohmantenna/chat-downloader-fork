@@ -61,6 +61,9 @@ ALLOWLIST: frozenset[str] = frozenset(
         # streaming alignment state. The privacy-safe CLI/reporting layer is
         # already separate under scripts/.
         "output/capture_parity.py",
+        # Output ownership, first-record preflight, and rollback share the
+        # active writers and their accepted-record evidence.
+        "sites/output_dispatch.py",
         # The runner owns one capture's acquisition, per-record checkpoint
         # transaction, shutdown, verification, and manifest lifecycle.
         "runtime/runner.py",

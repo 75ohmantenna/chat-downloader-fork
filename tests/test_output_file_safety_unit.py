@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -525,8 +527,9 @@ def test_group_append_rejects_a_changed_tail_before_repair(tmp_path, monkeypatch
 
     def append_during_setup(writer):
         if writer.file_name == str(second):
-            with ContinuousWriter(str(first), overwrite=False) as concurrent:
-                concurrent.write({"concurrent": True})
+            # An external editor does not participate in the capture lock.
+            with first.open("ab") as external:
+                external.write(b'\n{"concurrent": true}\n')
         initialize(writer)
 
     monkeypatch.setattr(ContinuousWriter, "initialize", append_during_setup)
@@ -539,7 +542,7 @@ def test_group_append_rejects_a_changed_tail_before_repair(tmp_path, monkeypatch
     with pytest.raises(OSError, match="changed during append setup"):
         next(chat)
 
-    assert first.read_bytes() == b'{"prior":true}\n{"concurrent": true}\n'
+    assert first.read_bytes() == b'{"prior":true}\n{"partial":\n{"concurrent": true}\n'
     assert second.read_bytes() == b'{"second":true}\n{"partial":'
 
 
@@ -624,6 +627,7 @@ def test_ordinary_multi_output_restores_prefixes_after_later_write_fails(
     raw.write_text('{"prior":true}\n{"torn":')
     text.write_text("old text")
     original_write = ContinuousWriter.write
+    original_truncate = os.ftruncate
 
     def fail_later_output(writer, item, *, flush=False):
         if writer.file_name == str(text) and item == "second":
@@ -631,7 +635,14 @@ def test_ordinary_multi_output_restores_prefixes_after_later_write_fails(
             raise OSError("synthetic text write failure")
         original_write(writer, item, flush=flush)
 
+    def check_ownership_during_rollback(descriptor, size):
+        if os.fstat(descriptor).st_ino == raw.stat().st_ino:
+            with pytest.raises(OSError, match="exclusive capture write access"):
+                ContinuousWriter(str(raw), overwrite=False)
+        original_truncate(descriptor, size)
+
     monkeypatch.setattr(ContinuousWriter, "write", fail_later_output)
+    monkeypatch.setattr(os, "ftruncate", check_ownership_during_rollback)
     chat = Chat(iter([{"message": "first"}, {"message": "second"}]))
     chat.set_formatter(lambda item: item["message"])
     for path in (raw, text):
@@ -651,6 +662,72 @@ def test_ordinary_multi_output_restores_prefixes_after_later_write_fails(
     assert [
         entry["records_written"] for entry in chat._output_dispatcher.writer_summaries
     ] == [1, 1]
+    with ContinuousWriter(str(raw), overwrite=False) as next_capture:
+        next_capture.write({"message": "third"})
+    assert json.loads(raw.read_bytes().splitlines()[-1]) == {"message": "third"}
+
+
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_independent_process_cannot_open_active_capture(tmp_path, overwrite):
+    output = tmp_path / "chat.jsonl"
+    script = (
+        "import sys\n"
+        "from chat_downloader.output.continuous_write import ContinuousWriter\n"
+        "with ContinuousWriter(sys.argv[1], overwrite=sys.argv[2] == 'True') as w:\n"
+        "    w.write({'process': 'second'})\n"
+    )
+    command = [sys.executable, "-c", script, str(output), str(overwrite)]
+    with ContinuousWriter(str(output)) as writer:
+        writer.write({"process": "first"})
+        blocked = subprocess.run(  # noqa: S603 — fixed interpreter and script
+            command, capture_output=True, text=True, timeout=15, check=False
+        )
+        assert blocked.returncode != 0
+        assert "exclusive capture write access" in blocked.stderr
+        assert json.loads(output.read_text()) == {"process": "first"}
+
+    allowed = subprocess.run(  # noqa: S603 — fixed interpreter and script
+        command, capture_output=True, text=True, timeout=15, check=False
+    )
+    assert allowed.returncode == 0, allowed.stderr
+    assert json.loads(output.read_bytes().splitlines()[-1]) == {"process": "second"}
+
+
+def test_windows_capture_lock_preserves_the_data_file_position(tmp_path, monkeypatch):
+    lock = Mock()
+    fake_crt = SimpleNamespace(LK_NBLCK=2, locking=lock)
+    monkeypatch.setitem(sys.modules, "msvcrt", fake_crt)
+    monkeypatch.setattr(_secure_file.sys, "platform", "win32")
+    path = tmp_path / "chat.jsonl"
+    with path.open("w+b") as stream:
+        stream.write(b"old\n")
+        stream.flush()
+        descriptor = stream.fileno()
+
+        def inspect_position(fd, mode, size):
+            assert os.lseek(fd, 0, os.SEEK_CUR) == _secure_file._WINDOWS_LOCK_OFFSET
+            assert (mode, size) == (fake_crt.LK_NBLCK, 1)
+
+        lock.side_effect = inspect_position
+        _secure_file._lock_descriptor(descriptor)
+        lock.assert_called_once_with(descriptor, fake_crt.LK_NBLCK, 1)
+        assert stream.tell() == 4
+
+
+def test_interrupted_write_lock_closes_its_descriptor(tmp_path, monkeypatch):
+    path = tmp_path / "chat.jsonl"
+    lock_fd = None
+
+    def interrupt(descriptor):
+        nonlocal lock_fd
+        lock_fd = descriptor
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(_secure_file, "_lock_descriptor", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        ContinuousWriter(str(path))
+    with pytest.raises(OSError):
+        os.fstat(lock_fd)
 
 
 def test_late_text_output_does_not_render_duplicates_during_activation(tmp_path):

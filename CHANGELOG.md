@@ -21,6 +21,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Fixes
 
+- Exclude competing writers during capture and rollback. Validate the initial
+  JSONL record before changing any built-in capture files.
 - Validate session and request timeouts consistently. Invalid values such as
   booleans or integers outside the floating-point range raise `ValueError`.
 - Select matching rules from a custom `default` format when a selected preset

@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import os
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -18,7 +18,10 @@ from chat_downloader.output.targets import (
     _OutputArtifact,
     _OutputTargets,
 )
-from chat_downloader.output.writers import TextContinuousWriter
+from chat_downloader.output.writers import (
+    JsonLinesContinuousWriter,
+    TextContinuousWriter,
+)
 
 from ._message_dedup import _FormattedMessageDeduplicator
 
@@ -60,7 +63,9 @@ class _ChatOutputDispatcher:
         self.writers = self._targets.writers
         self._initialised_writer_ids: set[int] = set()
         self._records_written_by_writer: dict[int, int] = {}
-        self._record_snapshots: dict[int, tuple[int, int]] | None = None
+        self._record_snapshots: tuple[dict[int, tuple[int, int]], ExitStack] | None = (
+            None
+        )
         self._checkpoint_paths: set[Path] = set()
         self._accepted_digests: dict[int, str] = {}
         self._formatted_duplicates_suppressed = 0
@@ -90,12 +95,7 @@ class _ChatOutputDispatcher:
                 emit_formatted = self._formatted_deduplicator.should_emit(item)
                 if emit_formatted:
                     formatted = self._chat.format(item)
-            # All namespace and tail checks succeeded. Activation uses the
-            # same descriptors and can still raise on filesystem I/O.
-            for concrete in concrete_writers:
-                concrete._initialize_file()
-            for concrete in concrete_writers:
-                concrete._commit_reservation()
+            self._activate_outputs(concrete_writers, item)
             self._initialised_writer_ids.update(map(id, pending))
         except BaseException:
             self.close()
@@ -105,6 +105,17 @@ class _ChatOutputDispatcher:
                 if isinstance(writer, ContinuousWriter):
                     writer._defer_initialization = False
         return formatted, emit_formatted
+
+    @staticmethod
+    def _activate_outputs(writers: list[ContinuousFileWriter], item: JSONDict) -> None:
+        """Validate the initial record for every output before any file changes."""
+        for writer in writers:
+            if isinstance(writer, JsonLinesContinuousWriter):
+                writer._stage_first_record(item)
+        for writer in writers:
+            writer._initialize_file()
+        for writer in writers:
+            writer._commit_reservation()
 
     def _has_pending_formatted_output(
         self, concrete_writers: list[ContinuousFileWriter]
@@ -199,7 +210,7 @@ class _ChatOutputDispatcher:
 
         formatted_item, emit_formatted = self._initialise_writers(item)
         if self._record_snapshots is not None:
-            self._snapshot_records(self._record_snapshots)
+            self._snapshot_records(*self._record_snapshots)
             self._write_item(item, formatted_item, emit_formatted=emit_formatted)
         elif len(self.writers) > 1 and all(
             isinstance(writer, ContinuousWriter) for writer in self.writers
@@ -249,7 +260,9 @@ class _ChatOutputDispatcher:
             if isinstance(writer, ContinuousWriter) and writer.writer is not None
         }
 
-    def _snapshot_records(self, snapshots: dict[int, tuple[int, int]]) -> None:
+    def _snapshot_records(
+        self, snapshots: dict[int, tuple[int, int]], locks: ExitStack
+    ) -> None:
         """Hold independent descriptors so shutdown cannot redirect rollback."""
         for writer in self.writers:
             if id(writer) in snapshots:
@@ -259,7 +272,9 @@ class _ChatOutputDispatcher:
                 raise TypeError(msg)
             concrete = writer.writer
             stream = concrete.file if concrete is not None else None
-            if stream is not None:
+            if concrete is not None and stream is not None:
+                if concrete._write_lock is not None:
+                    locks.enter_context(concrete._write_lock.hold())
                 size = os.fstat(stream.fileno()).st_size
                 snapshots[id(writer)] = (os.dup(stream.fileno()), size)
 
@@ -267,12 +282,13 @@ class _ChatOutputDispatcher:
     def record_transaction(self) -> Generator[None, None, None]:
         """Restore descriptor-pinned prefixes and evidence after a torn emission."""
         snapshots: dict[int, tuple[int, int]] = {}
-        self._record_snapshots = snapshots
+        locks = ExitStack()
+        self._record_snapshots = snapshots, locks
         counts = dict(self._records_written_by_writer)
         duplicates = self._formatted_duplicates_suppressed
         digests = self._accepted_digests
         try:
-            self._snapshot_records(snapshots)
+            self._snapshot_records(snapshots, locks)
             with self._formatted_deduplicator.record_transaction():
                 yield
         except StopIteration:
@@ -294,6 +310,7 @@ class _ChatOutputDispatcher:
                 with suppress(OSError):
                     os.close(descriptor)
             self._record_snapshots = None
+            locks.close()
 
     def close(self) -> None:
         """Close every writer once, then propagate the first unexpected error."""

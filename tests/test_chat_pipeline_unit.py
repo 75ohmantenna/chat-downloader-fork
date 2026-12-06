@@ -235,6 +235,22 @@ def test_initial_record_formatting_fails_before_activation(tmp_path, preset, err
     assert formatted.read_text() == "existing\n"
 
 
+@pytest.mark.parametrize("value", [object(), float("nan")])
+def test_invalid_first_jsonl_record_leaves_every_output_intact(tmp_path, value):
+    raw, formatted = tmp_path / "chat.jsonl", tmp_path / "chat.txt"
+    raw.write_bytes(b'{"existing":true}\n')
+    formatted.write_bytes(b"existing\n")
+    chat = Chat(iter([{"message": "new", "invalid": value}]))
+    request = ChatRequest(output=[str(raw), str(formatted)], format="default")
+    configure_chat(chat, request, cast("Any", _FakeSite()))
+
+    with pytest.raises((TypeError, ValueError)):
+        next(chat)
+
+    assert raw.read_bytes() == b'{"existing":true}\n'
+    assert formatted.read_bytes() == b"existing\n"
+
+
 def test_output_options_preserve_append_sort_order_and_multiple_formats(
     tmp_path,
 ) -> None:

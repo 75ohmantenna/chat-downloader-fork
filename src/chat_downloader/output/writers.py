@@ -25,6 +25,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from typing import IO, BinaryIO
 
+    from chat_downloader.output._secure_file import _OutputWriteLock
+
 _FSYNC_INTERVAL_SECONDS = 60.0
 
 
@@ -63,6 +65,7 @@ class ContinuousFileWriter(ABC):
         self.file: IO[Any] | None = None
         self._last_fsync_monotonic = time.monotonic()
         self._prepared_file = _prepared_file
+        self._write_lock: _OutputWriteLock | None = None
         self._defer_initialization = _defer_initialization
         self._pending_file: BinaryIO | None = None
         self._activation: _FileActivation | None = None
@@ -116,6 +119,7 @@ class ContinuousFileWriter(ABC):
         """Release the namespace guard after the group has activated."""
         prepared, self._prepared_file = self._prepared_file, None
         if prepared is not None:
+            self._write_lock, prepared.write_lock = prepared.write_lock, None
             prepared.close()
 
     def close(self) -> None:
@@ -126,6 +130,9 @@ class ContinuousFileWriter(ABC):
                 prepared.discard_empty_reservation()
             self._close_stream()
         finally:
+            lock, self._write_lock = getattr(self, "_write_lock", None), None
+            if lock is not None:
+                lock.release()
             if prepared is not None:
                 self._prepared_file = None
                 prepared.close(discard=True)
@@ -218,18 +225,24 @@ class JsonLinesContinuousWriter(ContinuousFileWriter):
             _defer_initialization=_defer_initialization,
         )
         self.sort_keys = sort_keys
+        self._staged_line: str | None = None
         self._open_file(_inspect_jsonl_final_line)
+
+    def _stage_first_record(self, item: object) -> None:
+        """Encode the first capture record before activating any output."""
+        self._staged_line = self._encode_record(item)
+
+    def _encode_record(self, item: object) -> str:
+        _assert_utc_aware(item)
+        return json.dumps(item, sort_keys=self.sort_keys, allow_nan=False) + "\n"
 
     def write(self, item: Any, *, flush: bool = False) -> None:
         """Write *item* as a single JSON line."""
         if self.file is None:
             msg = "File must be initialized before use"
             raise RuntimeError(msg)
-        _assert_utc_aware(item)
-        self._write_line(
-            self.file,
-            json.dumps(item, sort_keys=self.sort_keys, allow_nan=False) + "\n",
-        )
+        line, self._staged_line = self._staged_line, None
+        self._write_line(self.file, self._encode_record(item) if line is None else line)
         self._persist_after_write()
         if flush:
             self.file.flush()
