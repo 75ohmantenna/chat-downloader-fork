@@ -52,6 +52,57 @@ jobs:
           UV_PYTHON: ${{ steps.python.outputs.python-path }}
         run: make ci
 
+  windows-smoke:
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          version: "0.13.13"
+          enable-cache: true
+          cache-suffix: windows-smoke
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        id: python
+        with:
+          python-version: "3.14"
+          architecture: x64
+          check-latest: true
+
+      - name: Install dependencies
+        env:
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: uv sync --locked
+
+      - name: Build wheel
+        env:
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: uv build --wheel
+
+      - name: Validate installed wheel
+        env:
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          $wheel = (Get-ChildItem -Path dist -Filter *.whl).FullName
+          uv run --isolated --no-project --with $wheel python -I scripts/check_installed_wheel.py
+
+      - name: Validate capture and recovery
+        env:
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: >-
+          uv run --locked pytest -q
+          tests/test_output_file_safety_unit.py::test_independent_process_cannot_open_active_capture
+          tests/test_output_file_safety_unit.py::test_ordinary_multi_output_restores_prefixes_after_later_write_fails
+          tests/test_capture_checkpoint_unit.py::test_resume_preserves_same_timestamp_messages_and_verifies_both_runs
+          tests/test_capture_manifest_unit.py::test_manifest_certifies_closed_files_and_completed_run
+          'tests/test_capture_manifest_unit.py::test_manifest_creation_never_clobbers_files[existing]'
+          'tests/test_capture_manifest_unit.py::test_manifest_creation_never_clobbers_files[close-race]'
+          tests/test_console_utils_unit.py
+
   network-replay:
     if: >-
       github.event_name == 'schedule' ||

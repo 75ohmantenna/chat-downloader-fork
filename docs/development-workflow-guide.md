@@ -455,6 +455,10 @@ vulnerabilities and adverse package statuses. The audit command is experimental.
 When reviewing the minimum versions published in the wheel, resolve the runtime
 requirements with `--resolution lowest-direct` in a temporary project and audit
 that lockfile too.
+Run the offline HTTP policy, SOCKS, Kick HTTP backend, and Twitch transport
+tests against the locked versions and any proposed transport upgrade. Use
+`uv run --isolated --locked --with PACKAGE==VERSION python -m pytest` with the
+relevant test files to check a candidate without changing the project lockfile.
 
 Run `uv lock --upgrade` to refresh dependencies within the version constraints
 in `pyproject.toml`, then `uv sync --locked` and `make ci`. Review the resolved
@@ -740,10 +744,13 @@ and update refs.
 
 GitHub Actions is the only supported hosted CI platform. The workflow defines
 a `test` job for `make ci` on Python 3.12, 3.13, and 3.14 on branch and tag pushes,
-pull requests targeting `master`, and manual dispatch. The separate
+pull requests targeting `master`, and manual dispatch. A native Windows x64 job
+builds and checks the installed wheel and exercises output locking, rollback,
+checkpoint resume, manifest publication, and console behavior on Python 3.14.
+The separate
 Python 3.14 `network-replay` job runs stable replay contracts on the weekly
 schedule, on manual dispatch, and on branch and tag pushes to
-`75ohmantenna/chat-downloader-fork`. Both jobs use locked dependencies, read-only
+`75ohmantenna/chat-downloader-fork`. All jobs use locked dependencies, read-only
 contents permission, concurrency cancellation, and a 20-minute timeout. The `test`
 checkout retains full Git history so the fork-history issue-reference guard can
 inspect every commit after its recorded baseline. Repository-level Actions

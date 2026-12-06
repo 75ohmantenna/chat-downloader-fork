@@ -30,6 +30,30 @@ def test_ci_runs_network_replay_on_schedule_dispatch_and_release_repo_pushes() -
     assert any(step.get("run") == REPLAY_COMMAND for step in replay_job["steps"])
 
 
+def test_ci_runs_native_windows_install_and_capture_checks() -> None:
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    job = workflow["jobs"]["windows-smoke"]
+    assert job["runs-on"] == "windows-latest"
+    assert job["if"] == "github.event_name != 'schedule'"
+    setup = next(step for step in job["steps"] if step.get("id") == "python")
+    assert setup["with"]["architecture"] == "x64"
+    commands = [step for step in job["steps"] if "run" in step]
+    assert any("scripts/check_installed_wheel.py" in step["run"] for step in commands)
+    assert any(
+        "test_independent_process_cannot_open_active_capture" in step["run"]
+        for step in commands
+    )
+    assert any(
+        "test_resume_preserves_same_timestamp_messages" in step["run"]
+        for step in commands
+    )
+    assert any(
+        "test_manifest_certifies_closed_files" in step["run"] for step in commands
+    )
+    for step in commands:
+        assert step["env"]["UV_PYTHON"] == "${{ steps.python.outputs.python-path }}"
+
+
 def test_ci_fetches_full_history_for_issue_reference_guard() -> None:
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     test_steps = workflow["jobs"]["test"]["steps"]

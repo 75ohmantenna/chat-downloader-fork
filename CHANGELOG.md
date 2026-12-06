@@ -18,11 +18,14 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 - Use Astral's ty for `make typecheck`, CI, and the pre-push hook. Type
   checking covers the Twitch and YouTube drift harnesses.
 - Update the uv version pinned by GitHub Actions to 0.13.13.
+- Add native Windows wheel, capture, checkpoint, and manifest checks to CI.
 
 ### Fixes
 
 - Exclude competing writers during capture and rollback. Validate the initial
   JSONL record before changing any built-in capture files.
+- Respect redirected stderr and suppress CLI diagnostics with `--logging none`.
+- Report an output error when Windows cannot finish a partial console write.
 - Validate session and request timeouts consistently. Invalid values such as
   booleans or integers outside the floating-point range raise `ValueError`.
 - Select matching rules from a custom `default` format when a selected preset

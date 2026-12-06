@@ -21,24 +21,13 @@ code are authoritative for line counts, complexity, coverage, and per-module `An
 
 ## Open work
 
-### Give each CLI invocation its own logging handler
+### Validate a standard-library replacement for the Windows console adapter
 
-The [console handler](../src/chat_downloader/debugging.py) captures stderr at
-import time, so an embedded [CLI invocation](../src/chat_downloader/cli.py) can
-write to the old stream after its caller redirects stderr. A warning from a
-child of the urllib3 logger can also reach the CLI handler with `--logging none`.
-
-Test redirected stderr, a child logger at `--logging none`, and restoration of
-host logging configuration after repeated calls to `main()`.
-
-### Exercise the installed wheel and capture I/O on native Windows
-
-The [installation guide](../README.md#installation) covers 64-bit Windows.
-The [CI workflow](../.github/workflows/ci.yml) runs on Ubuntu, and the offline
-publication tests substitute the operating-system selection for Windows cases.
-Run a focused native Windows smoke test for wheel installation, capture writes,
-checkpoint resume, and manifest publication without replacing an existing file.
-Keep the existing Linux coverage and provider replay jobs.
+The [Windows smoke job](../.github/workflows/ci.yml) exercises the installed wheel
+and native capture files. Its [console tests](../tests/test_console_utils_unit.py)
+simulate partial writes. Before replacing the custom Win32 writer, verify
+Unicode output, flush, redirection, and failure behavior against an attached
+Windows console.
 
 ## Active watchlist
 
