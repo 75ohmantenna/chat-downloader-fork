@@ -103,6 +103,11 @@ jobs:
           'tests/test_capture_manifest_unit.py::test_manifest_creation_never_clobbers_files[close-race]'
           tests/test_console_utils_unit.py
 
+      - name: Validate attached console
+        env:
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: uv run --locked pytest -q tests/test_windows_console.py
+
   network-replay:
     if: >-
       github.event_name == 'schedule' ||

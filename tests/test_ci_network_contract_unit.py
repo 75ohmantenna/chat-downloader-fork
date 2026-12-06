@@ -50,6 +50,7 @@ def test_ci_runs_native_windows_install_and_capture_checks() -> None:
     assert any(
         "test_manifest_certifies_closed_files" in step["run"] for step in commands
     )
+    assert any("tests/test_windows_console.py" in step["run"] for step in commands)
     for step in commands:
         assert step["env"]["UV_PYTHON"] == "${{ steps.python.outputs.python-path }}"
 

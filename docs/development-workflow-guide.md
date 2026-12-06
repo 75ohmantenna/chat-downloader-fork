@@ -747,6 +747,8 @@ a `test` job for `make ci` on Python 3.12, 3.13, and 3.14 on branch and tag push
 pull requests targeting `master`, and manual dispatch. A native Windows x64 job
 builds and checks the installed wheel and exercises output locking, rollback,
 checkpoint resume, manifest publication, and console behavior on Python 3.14.
+The console test starts a child process with its own Windows console and checks
+the screen buffer after writes from the project and Python's standard stream.
 The separate
 Python 3.14 `network-replay` job runs stable replay contracts on the weekly
 schedule, on manual dispatch, and on branch and tag pushes to
