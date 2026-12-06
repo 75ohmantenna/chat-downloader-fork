@@ -19,16 +19,6 @@ An item needs:
 Do not add scheduled cleanup rounds or stale source metrics. Tests and source
 code are authoritative for line counts, complexity, coverage, and per-module `Any` caps.
 
-## Open work
-
-### Validate a standard-library replacement for the Windows console adapter
-
-The [Windows smoke job](../.github/workflows/ci.yml) exercises the installed wheel
-and native capture files. Its [console tests](../tests/test_console_utils_unit.py)
-simulate partial writes. Before replacing the custom Win32 writer, verify
-Unicode output, flush, redirection, and failure behavior against an attached
-Windows console.
-
 ## Active watchlist
 
 ### Kick official Public API

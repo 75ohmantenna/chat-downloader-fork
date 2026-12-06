@@ -15,6 +15,7 @@ import pytest
 from chat_downloader.utils.console_utils import safe_print
 
 _TEXT = "[café 漢字 😀 end]"
+_PREFIX = "buffered "
 
 
 def _read_console_output() -> dict[str, str]:
@@ -59,6 +60,7 @@ def _read_console_output() -> dict[str, str]:
     output = msvcrt.get_osfhandle(sys.stdout.fileno())
     if not get_mode(output, ctypes.byref(wintypes.DWORD())):
         raise ctypes.WinError(ctypes.get_last_error())
+    sys.stdout.reconfigure(line_buffering=False, write_through=False)
 
     observed = {}
     # Open the screen buffer through Win32 for inspection. Python's console
@@ -74,6 +76,7 @@ def _read_console_output() -> dict[str, str]:
             position = Coord(0, row)
             if not set_cursor(output, position):
                 raise ctypes.WinError(ctypes.get_last_error())
+            sys.stdout.write(_PREFIX)
             if name == "safe_print":
                 safe_print(_TEXT, end="", flush=True)
             else:
@@ -81,7 +84,8 @@ def _read_console_output() -> dict[str, str]:
                 sys.stdout.flush()
             buffer = ctypes.create_unicode_buffer(80)
             size = wintypes.DWORD()
-            if not read_cells(reader, buffer, 80, position, ctypes.byref(size)):
+            ok = read_cells(reader, buffer, len(buffer), position, ctypes.byref(size))
+            if not ok:
                 raise ctypes.WinError(ctypes.get_last_error())
             observed[name] = buffer[: size.value].rstrip(" ")
     finally:
@@ -100,7 +104,12 @@ def test_native_windows_console_output(tmp_path: Path) -> None:
     )
     detail = report.read_text(encoding="utf-8") if report.exists() else "no report"
     assert child.returncode == 0, detail
-    assert json.loads(detail) == {"safe_print": _TEXT, "text_stream": _TEXT}
+    observed = json.loads(detail)
+    expected = _PREFIX + _TEXT
+    assert observed["safe_print"] == observed["text_stream"]
+    # The legacy screen-buffer reader may substitute U+FFFD for this emoji.
+    # Both paths must agree and preserve the surrounding text in order.
+    assert observed["text_stream"] in {expected, expected.replace("😀", "\ufffd")}
 
 
 if __name__ == "__main__":

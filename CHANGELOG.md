@@ -26,6 +26,7 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   JSONL record before changing any built-in capture files.
 - Respect redirected stderr and suppress CLI diagnostics with `--logging none`.
 - Report an output error when Windows cannot finish a partial console write.
+- Keep buffered text in order when flushing native Windows console output.
 - Validate session and request timeouts consistently. Invalid values such as
   booleans or integers outside the floating-point range raise `ValueError`.
 - Select matching rules from a custom `default` format when a selected preset

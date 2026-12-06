@@ -745,7 +745,10 @@ pull requests targeting `master`, and manual dispatch. A native Windows x64 job
 builds and checks the installed wheel and exercises output locking, rollback,
 checkpoint resume, manifest publication, and console behavior on Python 3.14.
 The console test starts a child process with its own Windows console and checks
-the screen buffer after writes from the project and Python's standard stream.
+that buffered text stays in order when written through either the project or
+Python's standard stream. The screen-buffer reader may return a replacement
+character for emoji. The console unit tests cover exact encoding, redirected
+streams, and partial write failures.
 The separate
 Python 3.14 `network-replay` job runs stable replay contracts on the weekly
 schedule, on manual dispatch, and on branch and tag pushes to

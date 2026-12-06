@@ -125,11 +125,11 @@ def _write_to_windows_console(
     Args:
         handle: Windows console handle.
         text: Text to write.
-        skip_errors: Return partial status instead of raising after repeated
-            write failures.
+        skip_errors: Retry failures and allow fallback if no text was written.
 
     Raises:
-        OSError: A write fails while ``skip_errors`` is false.
+        OSError: A write fails with retries disabled, or repeated failures
+            leave partially written output.
     """
     import ctypes
     import ctypes.wintypes
@@ -192,7 +192,9 @@ def _write_to_windows_console(
     return True
 
 
-def _windows_write_string(s: str, out: Any, *, skip_errors: bool = True) -> bool:
+def _windows_write_string(
+    s: str, out: Any, *, skip_errors: bool = True, flush: bool = False
+) -> bool:
     """Write a string to a Windows console using special API methods.
 
     Returns True if the string was written using the Windows console API, False
@@ -207,6 +209,8 @@ def _windows_write_string(s: str, out: Any, *, skip_errors: bool = True) -> bool
     if not _is_valid_console(handle):
         return False
 
+    if flush and hasattr(out, "flush"):
+        out.flush()
     return _write_to_windows_console(handle, s, skip_errors=skip_errors)
 
 
@@ -230,7 +234,7 @@ def safe_print(
         out = sys.stdout
 
     if sys.platform == "win32" and encoding is None and hasattr(out, "fileno"):
-        if _windows_write_string(output_string, out):
+        if _windows_write_string(output_string, out, flush=flush):
             return
 
     if hasattr(out, "buffer"):

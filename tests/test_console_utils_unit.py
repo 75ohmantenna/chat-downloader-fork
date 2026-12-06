@@ -110,8 +110,8 @@ def test_safe_print_uses_windows_console_short_circuit(monkeypatch) -> None:
     out = SimpleNamespace(fileno=lambda: 1)
     writes = []
 
-    def fake_windows_write_string(text, current_out) -> bool:
-        writes.append((text, current_out))
+    def fake_windows_write_string(text, current_out, *, flush) -> bool:
+        writes.append((text, current_out, flush))
         return True
 
     monkeypatch.setattr(console_utils.sys, "platform", "win32")
@@ -121,9 +121,9 @@ def test_safe_print_uses_windows_console_short_circuit(monkeypatch) -> None:
         fake_windows_write_string,
     )
 
-    console_utils.safe_print("hello", out=out)
+    console_utils.safe_print("hello", out=out, flush=True)
 
-    assert writes == [("hello\n", out)]
+    assert writes == [("hello\n", out, True)]
 
 
 @pytest.mark.parametrize("at_eof", [False, True])
@@ -372,6 +372,22 @@ def test_windows_write_string_delegates_only_for_valid_console(
         "hello",
         False,
     )
+
+
+def test_windows_console_flushes_buffered_text_before_direct_write(monkeypatch):
+    events = []
+    stream = SimpleNamespace(flush=lambda: events.append("flush"))
+    monkeypatch.setattr(console_utils, "_get_windows_console_handle", lambda _out: 11)
+    monkeypatch.setattr(console_utils, "_is_valid_console", lambda _handle: True)
+
+    def write(_handle, text, *, skip_errors):
+        assert skip_errors
+        events.append(text)
+        return True
+
+    monkeypatch.setattr(console_utils, "_write_to_windows_console", write)
+    assert console_utils._windows_write_string("new", stream, flush=True)
+    assert events == ["flush", "new"]
 
 
 def test_safe_print_defaults_to_stdout(capsys) -> None:
