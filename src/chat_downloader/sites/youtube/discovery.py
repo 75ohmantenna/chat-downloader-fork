@@ -137,7 +137,10 @@ def _process_page_items(
         if not isinstance(item, dict):
             continue
         rich = get_dict(get_dict(item, "richItemRenderer"), "content")
-        video = get_dict(rich, "videoRenderer")
+        grid_video = get_dict(item, "gridVideoRenderer")
+        video = get_dict(rich, "videoRenderer") or (
+            grid_video if get_str(grid_video, "videoId") else {}
+        )
         lockup = get_dict(rich, "lockupViewModel")
         shorts = get_dict(rich, "shortsLockupViewModel")
         continuation = _extract_browse_continuation_token_from_item(item)
@@ -164,6 +167,7 @@ def _report_discovery_drift(items: JSONList) -> None:
     """Report populated unknown models without confusing pagination with emptiness."""
     known = {
         "videoRenderer",
+        "gridVideoRenderer",
         "playlistVideoRenderer",
         "lockupViewModel",
         "shortsLockupViewModel",

@@ -122,6 +122,55 @@ def test_modern_playlist_initial_items_and_pagination(monkeypatch, name):
         assert post.call_args.kwargs["json"]["continuation"] == "fixture-next-page"
 
 
+@pytest.mark.parametrize("kind", ["channel", "playlist"])
+@pytest.mark.parametrize("envelope", ["reload", "legacy", "later_append"])
+def test_browse_continuation_retains_videos_and_next_page(monkeypatch, kind, envelope):
+    if kind == "channel":
+        initial = _fixture("shorts-modern.json")
+        tab = initial["contents"]["twoColumnBrowseResultsRenderer"]["tabs"][0]
+        tab["tabRenderer"]["content"]["richGridRenderer"]["contents"].append(
+            wrap(
+                "continuationItemRenderer.continuationEndpoint.continuationCommand.token",
+                "fixture-next-page",
+            )
+        )
+        owner = discovery
+    else:
+        initial = _fixture("uploads-modern.json")
+        owner = discovery_playlists
+    monkeypatch.setattr(
+        owner,
+        "_get_initial_info",
+        lambda *_: (initial, {"INNERTUBE_API_KEY": "fixture"}, {}),
+    )
+    pages = _fixture("browse-continuations-synthetic.json")[kind]
+    responses = iter([pages[envelope], pages["terminal"]])
+    tokens = []
+
+    def fetch(_url, *, json, **_kwargs):
+        tokens.append(json["continuation"])
+        return http_response(payload=next(responses))
+
+    with closing(YouTubeChatDownloader()) as site:
+        monkeypatch.setattr(site, "_session_post", fetch)
+        listing = (
+            site.get_user_videos(handle="fixture", video_type="shorts")
+            if kind == "channel"
+            else site.get_playlist_items(
+                "https://www.youtube.com/playlist?list=fixture"
+            )
+        )
+        video_ids = [item["video_id"] for item in listing]
+
+    initial_ids = (
+        ["05fFq5uPMV0", "fk2oCDqq2nQ"]
+        if kind == "channel"
+        else ["_1xR5zVKwUE", "9gFbjZhIZ2U"]
+    )
+    assert video_ids == [*initial_ids, f"{kind}-middle", f"{kind}-last"]
+    assert tokens == ["fixture-next-page", "terminal-page"]
+
+
 def test_playlist_ignores_unselected_tabs_and_nonvideo_lockups(monkeypatch):
     initial = _fixture("uploads-modern.json")
     tabs = initial["contents"]["twoColumnBrowseResultsRenderer"]["tabs"]

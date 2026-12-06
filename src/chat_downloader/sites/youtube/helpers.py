@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from chat_downloader.debugging import log
 from chat_downloader.errors import ParsingError
 from chat_downloader.utils.dict_utils import multi_get
-from chat_downloader.utils.json_types import get_dict, get_str
+from chat_downloader.utils.json_types import get_dict, get_list, get_str
 
 from .client_auth import _generate_sapisidhash_header
 from .client_context import _generate_headers
@@ -61,17 +61,6 @@ def _extract_browse_continuation_token_from_item(item: object) -> str | None:
     )
     for token in token_candidates:
         if isinstance(token, str) and token:
-            return token
-    return None
-
-
-def _extract_browse_continuation_token(items: object) -> str | None:
-    """Extract continuation token from a list of browse continuation items."""
-    if not isinstance(items, list):
-        return None
-
-    for item in items:
-        if token := _extract_browse_continuation_token_from_item(item):
             return token
     return None
 
@@ -204,87 +193,35 @@ def extract_chat_submenu_continuations(
     return labeled
 
 
-def _fetch_browse_continuation(
-    self: YouTubeDownloaderProto,
-    continuation: str | None,
-    continuation_url: str,
-    continuation_params: JSONDict,
-    ytcfg: JSONDict,
-    request: ChatRequest,
-    seen_continuations: set[str],
-) -> tuple[JSONList | None, JSONDict | None]:
-    """Fetch the next page via browse continuation.
-
-    Returns ``(items, yt_info)``.  Returns ``(None, None)`` when the caller
-    should stop (loop detected or no continuation token).
-    """
-    if continuation in seen_continuations:
-        log(
-            "debug",
-            "Detected YouTube browse continuation loop; assuming end of results.",
-        )
-        return None, None
-    if continuation:
-        seen_continuations.add(continuation)
-    continuation_params["continuation"] = continuation
-    headers = _browse_api_headers(self, ytcfg, continuation_params)
-    yt_info = _get_continuation_info(
-        continuation_url,
-        self._session_post,
-        request,
-        require_live_chat_continuation=False,
-        headers=headers,
-        json=continuation_params,
-    )
-    _update_browse_visitor_data(continuation_params, yt_info)
-    items = multi_get(
-        yt_info,
-        "onResponseReceivedActions",
-        0,
-        "appendContinuationItemsAction",
-        "continuationItems",
-    ) or multi_get(
-        yt_info,
-        "onResponseReceivedEndpoints",
-        0,
-        "appendContinuationItemsAction",
-        "continuationItems",
-    )
-    return items, yt_info
-
-
-def _extract_browse_continuation_token_from_response(
-    yt_info: JSONDict,
-) -> str | None:
-    """Extract a continuation token even when page has no video items.
-
-    YouTube sometimes returns a continuation-only response for browse/playlist
-    pages. If we stop on ``items == []`` directly, pagination can truncate
-    early.
-    """
-    continuation_items_candidates = (
-        multi_get(yt_info, surface, 0, command, "continuationItems")
-        for surface in ("onResponseReceivedActions", "onResponseReceivedEndpoints")
-        for command in (
-            "appendContinuationItemsAction",
-            "reloadContinuationItemsCommand",
-        )
-    )
-
-    for candidate in continuation_items_candidates:
-        token = _extract_browse_continuation_token(candidate)
-        if token:
-            return token
+def _browse_item_lists(payload: JSONDict) -> Iterator[JSONList]:
+    """Yield nonempty item lists in browse envelope precedence order."""
+    for name in ("appendContinuationItemsAction", "reloadContinuationItemsCommand"):
+        for surface in ("onResponseReceivedActions", "onResponseReceivedEndpoints"):
+            for command in get_list(payload, surface):
+                if isinstance(command, dict):
+                    items = get_list(get_dict(command, name), "continuationItems")
+                    if items:
+                        yield items
+    continuation_contents = get_dict(payload, "continuationContents")
     for renderer, key in (
         ("playlistVideoListContinuation", "contents"),
         ("gridContinuation", "items"),
     ):
-        token = _extract_browse_continuation_token(
-            multi_get(yt_info, "continuationContents", renderer, key)
-        )
-        if token:
-            return token
-    return None
+        items = get_list(get_dict(continuation_contents, renderer), key)
+        if items:
+            yield items
+
+
+def _decode_browse_page[Video](
+    payload: JSONDict,
+    parse_items: Callable[[JSONList], tuple[list[Video], str | None]],
+) -> tuple[list[Video], str | None]:
+    """Keep the videos and token from the first usable list for this listing."""
+    for items in _browse_item_lists(payload):
+        videos, token = parse_items(items)
+        if videos or token:
+            return videos, token
+    return [], None
 
 
 _MAX_BROWSE_CONTINUATION_PAGES = 1000
@@ -306,22 +243,24 @@ def _iter_browse_videos[Video](
     if not continuation:
         return
     for _ in range(_MAX_BROWSE_CONTINUATION_PAGES):
-        items, payload = _fetch_browse_continuation(
-            downloader,
-            continuation,
-            continuation_url,
-            continuation_params,
-            ytcfg,
-            request,
-            seen_continuations,
-        )
-        if payload is None:
+        if continuation in seen_continuations:
+            log(
+                "debug",
+                "Detected YouTube browse continuation loop; assuming end of results.",
+            )
             return
-        if items:
-            videos, continuation = parse_items(items)
-        else:
-            videos = []
-            continuation = _extract_browse_continuation_token_from_response(payload)
+        seen_continuations.add(continuation)
+        continuation_params["continuation"] = continuation
+        payload = _get_continuation_info(
+            continuation_url,
+            downloader._session_post,
+            request,
+            require_live_chat_continuation=False,
+            headers=_browse_api_headers(downloader, ytcfg, continuation_params),
+            json=continuation_params,
+        )
+        _update_browse_visitor_data(continuation_params, payload)
+        videos, continuation = _decode_browse_page(payload, parse_items)
         yield from videos
         if not continuation:
             return

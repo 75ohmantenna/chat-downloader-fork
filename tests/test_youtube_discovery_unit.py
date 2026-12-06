@@ -278,7 +278,8 @@ def test_initial_page_and_continuation(monkeypatch):
     assert fetch.call_args.kwargs["json"]["continuation"] == "cont-1"
 
 
-def test_playlist_follows_continuation_only_response(monkeypatch):
+@pytest.mark.parametrize("unusable_items", [[], [{"unrelatedRenderer": {}}]])
+def test_playlist_follows_continuation_only_response(monkeypatch, unusable_items):
     request = ChatRequest(url=PLAYLIST)
     _patch_playlist(
         monkeypatch,
@@ -288,7 +289,15 @@ def test_playlist_follows_continuation_only_response(monkeypatch):
     calls = []
     responses = iter(
         [
-            _playlist_response("cont-2"),
+            {
+                **_playlist_response("cont-2"),
+                "onResponseReceivedActions": [
+                    wrap(
+                        "reloadContinuationItemsCommand.continuationItems",
+                        unusable_items,
+                    )
+                ],
+            },
             _append(
                 [wrap("playlistVideoRenderer.videoId", "two")],
                 "onResponseReceivedEndpoints",
@@ -401,17 +410,12 @@ def test_non_channel_selectors(monkeypatch, selector, value, route):
 
 
 def test_discovery_breaks_continuation_loop(monkeypatch):
-    fetch = Mock(side_effect=[{"onResponseReceivedActions": [{}]}])
+    fetch = Mock(side_effect=[_playlist_response("loop-token")])
     monkeypatch.setattr(helpers, "_get_continuation_info", fetch)
     _patch_browse(
         monkeypatch,
         [_tab(wrap("richGridRenderer.contents", [_continuation("loop-token")]))],
         context={"client": {}},
-    )
-    returns(
-        monkeypatch,
-        "helpers._extract_browse_continuation_token_from_response",
-        "loop-token",
     )
     assert list(_Discovery().get_user_videos(channel_id="abc")) == []
     assert fetch.call_count == 1
@@ -467,44 +471,78 @@ def test_recursion_past_nonmatching_entries():
     assert list(discovery._iter_video_ids(content)) == ["abc123"]
 
 
-def test_empty_token_does_not_mark_seen_and_refreshes_visitor(monkeypatch):
-    calls, configs = [], []
+def test_playlist_keeps_items_and_token_of_preferred_append(monkeypatch):
+    _patch_playlist(monkeypatch, [_continuation("first")], parse=True)
+    fetch = Mock(
+        side_effect=[
+            {
+                "onResponseReceivedActions": [
+                    wrap("appendContinuationItemsAction.continuationItems", [{}]),
+                    wrap(
+                        "appendContinuationItemsAction.continuationItems",
+                        [wrap("playlistVideoRenderer.videoId", "preferred")],
+                    ),
+                ],
+                **_append(
+                    [
+                        wrap("playlistVideoRenderer.videoId", "unrelated"),
+                        _continuation("skip"),
+                    ],
+                    "onResponseReceivedEndpoints",
+                ),
+                **wrap(
+                    "continuationContents.playlistVideoListContinuation.contents",
+                    [_continuation("legacy")],
+                ),
+            }
+        ]
+    )
+    monkeypatch.setattr(helpers, "_get_continuation_info", fetch)
+    assert list(_Playlist().get_playlist_items(PLAYLIST)) == [{"video_id": "preferred"}]
+    assert fetch.call_count == 1
+
+
+def test_browse_refreshes_visitor_in_next_request(monkeypatch):
+    _patch_browse(
+        monkeypatch,
+        [_tab(wrap("richGridRenderer.contents", [_continuation("first")]))],
+        context={"client": {"visitorData": "visitor-1"}},
+    )
+    calls = []
+    pages = iter(
+        [
+            {
+                "responseContext": {"visitorData": "visitor-2"},
+                **_append([_continuation("second")]),
+            },
+            {},
+        ]
+    )
 
     def fetch(*_args, **kwargs):
-        calls.append((kwargs["json"], kwargs["headers"]))
-        return {
-            "responseContext": {"visitorData": "visitor-2"},
-            **_append([wrap("richItemRenderer.content", {})]),
-        }
+        body = kwargs["json"]
+        calls.append(
+            (
+                body["continuation"],
+                body["context"]["client"]["visitorData"],
+                kwargs["headers"]["X-Test"],
+            )
+        )
+        return next(pages)
 
     monkeypatch.setattr(helpers, "_get_continuation_info", fetch)
     monkeypatch.setattr(
         helpers,
         "_generate_headers",
-        lambda config, *_: configs.append(config) or {"X-Test": "api"},
+        lambda config, *_: {
+            "X-Test": config["INNERTUBE_CONTEXT"]["client"]["visitorData"]
+        },
     )
-    seen = set()
-    params = {"context": {"client": {"visitorData": "visitor-1"}}}
-    items, info = helpers._fetch_browse_continuation(
-        SimpleNamespace(_session_post=object()),
-        "",
-        "https://www.youtube.com/youtubei/v1/browse?key=key",
-        params,
-        {"INNERTUBE_CONTEXT": {"client": {"visitorData": "visitor-1"}}},
-        ChatRequest(url="https://www.youtube.com/@example/videos"),
-        seen,
-    )
-    assert items == [wrap("richItemRenderer.content", {})]
-    assert info is not None
+    assert list(_Discovery().get_user_videos(channel_id="abc")) == []
     assert calls == [
-        (
-            {"context": {"client": {"visitorData": "visitor-2"}}, "continuation": ""},
-            {"X-Test": "api"},
-        )
+        ("first", "visitor-1", "visitor-1"),
+        ("second", "visitor-2", "visitor-2"),
     ]
-    assert configs[0]["INNERTUBE_CONTEXT"]["client"]["visitorData"] == "visitor-1"
-    assert params["context"]["client"]["visitorData"] == "visitor-2"
-    assert seen == set()
 
 
 @pytest.mark.parametrize("playlist", [False, True])

@@ -313,7 +313,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `discovery.py` | `YouTubeDiscoveryMixin`: cohesive channel discovery, pagination, rendered-content traversal, and test URL generation |
 | `discovery_playlists.py` | Playlist discovery and pagination |
 | `extractor.py` | YouTube site extractor class wiring mixins together |
-| `helpers.py` | YouTube payload/navigation helpers |
+| `helpers.py` | YouTube payload/navigation helpers, including shared browse page selection and pagination |
 | `message_pipeline.py` | Action parsing/filtering and page emission, including live timing updates and aggregate poll diagnostics; no downloader or request dependency |
 | `paid_events.py` | Bounded per-run enrichment of sparse paid tickers before filtering |
 | `parsing/` | Action routing and message content parsers |

@@ -140,6 +140,17 @@ must exercise the assembled path, not only isolated helper stages.
 **Revisit when:** a genuinely independent behavior emerges that does not need
 the loop's state or downloader/session ownership.
 
+## Keep YouTube browse items with their continuation token
+
+**Decision:** Channel and playlist browse pagination select one item list per
+response. They look for append commands before reload commands, then legacy
+list responses. A candidate supplies the page when its endpoint parser finds
+videos or a next token. Reading tokens separately from fallback pages let the
+iterator advance while silently skipping their videos.
+
+**Revisit when:** a captured response establishes that a listing must combine
+multiple command targets or choose among them using explicit target identity.
+
 ## Keep transport ownership explicit
 
 **Decision:** The downloader owns the shared provider sessions and closes

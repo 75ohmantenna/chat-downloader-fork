@@ -6,35 +6,10 @@ import pytest
 
 from chat_downloader.errors import ParsingError
 from chat_downloader.sites.youtube.helpers import (
-    _extract_browse_continuation_token,
-    _extract_browse_continuation_token_from_response,
     _extract_menu_continuation_token,
     extract_chat_submenu_continuations,
     require_innertube_api_key,
 )
-
-
-def test_extract_browse_continuation_token_handles_invalid_and_missing_inputs() -> None:
-    assert _extract_browse_continuation_token(None) is None
-    assert (
-        _extract_browse_continuation_token([{}, {"continuationItemRenderer": {}}])
-        is None
-    )
-    assert (
-        _extract_browse_continuation_token(
-            [
-                {},
-                {
-                    "continuationItemRenderer": {
-                        "continuationEndpoint": {
-                            "continuationCommand": {"token": "browse-token"},
-                        },
-                    },
-                },
-            ],
-        )
-        == "browse-token"
-    )
 
 
 def test_extract_menu_continuation_token_supports_all_known_shapes() -> None:
@@ -152,36 +127,6 @@ def test_extract_chat_submenu_continuations_rejects_non_list_menu() -> None:
         )
         == {}
     )
-
-
-def test_extract_browse_continuation_token_from_response_checks_fallback_locations() -> (  # noqa: E501
-    None
-):
-    assert (
-        _extract_browse_continuation_token_from_response(
-            {
-                "onResponseReceivedEndpoints": [
-                    {
-                        "reloadContinuationItemsCommand": {
-                            "continuationItems": [
-                                {
-                                    "continuationItemRenderer": {
-                                        "continuationEndpoint": {
-                                            "continuationCommand": {
-                                                "token": "resp-token"
-                                            },
-                                        },
-                                    },
-                                },
-                            ],
-                        },
-                    },
-                ],
-            },
-        )
-        == "resp-token"
-    )
-    assert _extract_browse_continuation_token_from_response({}) is None
 
 
 def test_require_innertube_api_key_raises_on_missing_or_empty() -> None:

@@ -191,8 +191,13 @@ overlay metadata for title and view count. Playlist discovery reads the selected
 tab's list sections and supports both `playlistVideoRenderer` and video
 `lockupViewModel` items, including modern continuation items. Playlist links and
 items nested in menus or sidebars are excluded from video enumeration.
-Channel and playlist discovery logs a warning and stops pagination after 1,000
-continuation pages or five consecutive continuation pages without video results.
+Channel and playlist discovery use one item list per continuation page. They
+look for append commands before reload commands and legacy list responses, and
+skip lists without usable videos or a usable token. Videos and continuation
+tokens come from the same selected list. Channel discovery parses legacy grid
+videos, and a page with only a continuation token can still advance. Pagination logs
+a warning and stops after 1,000 continuation pages or five consecutive pages
+without video results.
 
 Public `get_playlist_items()` accepts HTTPS `/playlist` URLs from `youtube.com`,
 `www.youtube.com`, or `m.youtube.com`, with exactly one nonempty playlist ID.

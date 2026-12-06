@@ -6,75 +6,6 @@ import pytest
 
 from chat_downloader.sites.youtube import extractor as yt_extractor
 from chat_downloader.sites.youtube import helpers as yt_helpers
-from chat_downloader.sites.youtube.helpers import (
-    _extract_browse_continuation_token_from_response,
-)
-
-
-def test_extract_browse_continuation_token_from_response_reload_endpoints() -> None:
-    yt_info = {
-        "onResponseReceivedEndpoints": [
-            {
-                "reloadContinuationItemsCommand": {
-                    "continuationItems": [
-                        {
-                            "continuationItemRenderer": {
-                                "continuationEndpoint": {
-                                    "continuationCommand": {"token": "NEXT_TOKEN"},
-                                },
-                            },
-                        },
-                    ],
-                },
-            },
-        ],
-    }
-
-    assert _extract_browse_continuation_token_from_response(yt_info) == "NEXT_TOKEN"
-
-
-def test_extract_browse_continuation_token_from_response_playlist_continuation_contents() -> (  # noqa: E501
-    None
-):
-    yt_info = {
-        "continuationContents": {
-            "playlistVideoListContinuation": {
-                "contents": [
-                    {
-                        "continuationItemRenderer": {
-                            "continuationEndpoint": {
-                                "continuationCommand": {"token": "PLAYLIST_NEXT"},
-                            },
-                        },
-                    },
-                ],
-            },
-        },
-    }
-
-    assert _extract_browse_continuation_token_from_response(yt_info) == "PLAYLIST_NEXT"
-
-
-def test_extract_browse_continuation_token_from_response_reload_actions() -> None:
-    yt_info = {
-        "onResponseReceivedActions": [
-            {
-                "reloadContinuationItemsCommand": {
-                    "continuationItems": [
-                        {
-                            "continuationItemRenderer": {
-                                "continuationEndpoint": {
-                                    "continuationCommand": {"token": "ACTION_TOKEN"},
-                                },
-                            },
-                        },
-                    ],
-                },
-            },
-        ],
-    }
-
-    assert _extract_browse_continuation_token_from_response(yt_info) == "ACTION_TOKEN"
 
 
 def test_extract_chat_submenu_continuations_uses_fallback_for_unlabeled_items() -> None:
@@ -129,10 +60,6 @@ def test_extract_chat_submenu_continuations_uses_fallback_for_unlabeled_items() 
         "Top chat": "LABELED_TOKEN",
         "Fallback": "UNLABELED_TOKEN",
     }
-
-
-def test_extract_browse_continuation_token_non_list_input() -> None:
-    assert yt_helpers._extract_browse_continuation_token(None) is None
 
 
 def test_has_auth_cookies_requires_login_info_and_any_sapisid(

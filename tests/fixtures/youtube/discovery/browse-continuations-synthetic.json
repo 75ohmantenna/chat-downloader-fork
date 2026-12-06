@@ -1,0 +1,208 @@
+{
+  "provenance": "Synthetic browse envelopes with normalized channel and playlist video IDs.",
+  "playlist": {
+    "reload": {
+      "onResponseReceivedEndpoints": [
+        {
+          "reloadContinuationItemsCommand": {
+            "continuationItems": [
+              {
+                "playlistVideoRenderer": {
+                  "videoId": "playlist-middle"
+                }
+              },
+              {
+                "continuationItemRenderer": {
+                  "continuationEndpoint": {
+                    "continuationCommand": {
+                      "token": "terminal-page"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "legacy": {
+      "continuationContents": {
+        "playlistVideoListContinuation": {
+          "contents": [
+            {
+              "playlistVideoRenderer": {
+                "videoId": "playlist-middle"
+              }
+            },
+            {
+              "continuationItemRenderer": {
+                "continuationEndpoint": {
+                  "continuationCommand": {
+                    "token": "terminal-page"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "later_append": {
+      "onResponseReceivedEndpoints": [
+        {
+          "appendContinuationItemsAction": {
+            "continuationItems": [
+              null,
+              "invalid"
+            ]
+          }
+        },
+        {
+          "appendContinuationItemsAction": {
+            "continuationItems": [
+              {
+                "playlistVideoRenderer": {
+                  "videoId": "playlist-middle"
+                }
+              },
+              {
+                "continuationItemRenderer": {
+                  "continuationEndpoint": {
+                    "continuationCommand": {
+                      "token": "terminal-page"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "terminal": {
+      "onResponseReceivedActions": [
+        {
+          "appendContinuationItemsAction": {
+            "continuationItems": [
+              {
+                "playlistVideoRenderer": {
+                  "videoId": "playlist-last"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "channel": {
+    "reload": {
+      "onResponseReceivedActions": [
+        {
+          "reloadContinuationItemsCommand": {
+            "continuationItems": [
+              {
+                "richItemRenderer": {
+                  "content": {
+                    "videoRenderer": {
+                      "videoId": "channel-middle"
+                    }
+                  }
+                }
+              },
+              {
+                "continuationItemViewModel": {
+                  "continuationCommand": {
+                    "innertubeCommand": {
+                      "continuationCommand": {
+                        "token": "terminal-page"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "legacy": {
+      "continuationContents": {
+        "gridContinuation": {
+          "items": [
+            {
+              "gridVideoRenderer": {
+                "videoId": 42
+              }
+            },
+            {
+              "gridVideoRenderer": {
+                "videoId": "channel-middle"
+              }
+            },
+            {
+              "continuationItemRenderer": {
+                "continuationEndpoint": {
+                  "continuationCommand": {
+                    "token": "terminal-page"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "later_append": {
+      "onResponseReceivedActions": [
+        null,
+        {
+          "updateToggleButtonStateCommand": {}
+        },
+        {
+          "appendContinuationItemsAction": {
+            "continuationItems": [
+              {
+                "richItemRenderer": {
+                  "content": {
+                    "videoRenderer": {
+                      "videoId": "channel-middle"
+                    }
+                  }
+                }
+              },
+              {
+                "continuationItemRenderer": {
+                  "continuationEndpoint": {
+                    "continuationCommand": {
+                      "token": "terminal-page"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "terminal": {
+      "onResponseReceivedActions": [
+        {
+          "appendContinuationItemsAction": {
+            "continuationItems": [
+              {
+                "richItemRenderer": {
+                  "content": {
+                    "videoRenderer": {
+                      "videoId": "channel-last"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
