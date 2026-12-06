@@ -332,6 +332,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `badge_client.py` | Badge retrieval, operation fallback, and normalization |
 | `capture_inspection.py` | Content-free Twitch record validation and IRC ledger inspection using the shared strict reader; shared by automatic output verification and the offline CLI |
 | `irc_diagnostics.py` | Fixed-schema startup GraphQL optional-metadata-degradation and live IRC counters, control-traffic classification, and bounded event/text-shape clean-run capture |
+| `irc_framing.py` | Per-connection byte bounds and CRLF framing before UTF-8 decoding |
 | `irc_transport.py` | Low-level IRC socket connection and message stream |
 | `live_service.py` | Live IRC chat orchestration |
 | `parsing/` | IRC message, tag, badge, and emote parsing |

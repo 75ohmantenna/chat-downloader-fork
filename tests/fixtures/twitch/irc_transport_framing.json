@@ -1,0 +1,3 @@
+{
+  "raw": "@id=next;display-name=User;room-id=1;user-id=1 :user!user@user.tmi.twitch.tv PRIVMSG #example :The next frame survives.\r\nPING :tmi.twitch.tv\r\n"
+}

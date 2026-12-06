@@ -239,7 +239,7 @@ class _MockIRC:
         self._responses = responses
         self._idx = 0
 
-    def recv(self, buffer_size: int) -> str | None:
+    def recv(self, buffer_size: int) -> bytes | None:
         if self._idx >= len(self._responses):
             msg = "Mock exhausted"
             raise ConnectionError(msg)

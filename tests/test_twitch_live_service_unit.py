@@ -114,12 +114,14 @@ def _assert_summary(diagnostics, **expected):
 
 
 class _FakeIRC:
-    def __init__(self, responses: list[str]) -> None:
-        self.responses = iter(responses)
+    def __init__(self, responses: list[str | None]) -> None:
+        self.responses = iter(
+            frame.encode() if frame is not None else None for frame in responses
+        )
         self.closed = False
         self.sent: list[str] = []
 
-    def recv(self, _buffer_size: int) -> str | None:
+    def recv(self, _buffer_size: int) -> bytes | None:
         return next(self.responses)
 
     def send_raw(self, message: str) -> None:

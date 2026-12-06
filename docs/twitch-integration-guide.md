@@ -190,12 +190,16 @@ Live chat uses Twitch IRC over TLS. The transport:
 - responds to Twitch `PING` frames and sends periodic pings
 
 The low-level `TwitchChatIRC` class lives in `irc_transport.py`. The live
-service constructs it and passes parsed IRC frames through
-`parsing/messages.py`.
+service constructs it and passes complete IRC lines through
+`parsing/messages.py`. The framer finds CRLF in the socket bytes before
+decoding UTF-8. It discards any line that exceeds 1 MiB before its delimiter
+and resumes with the following line, independent of socket read boundaries.
 
 An IRC `RECONNECT` command opens a new connection after delivering any
 complete chat frames already read in the same socket batch. The command
 initiates recovery even if Twitch keeps the old socket open.
+A failed `PONG` write also delivers complete chat frames from that read
+before triggering recovery.
 
 Live author names use Twitch's `login` tag or the login from the IRC sender
 prefix when available. For notices without either source, the downloader uses
@@ -265,13 +269,15 @@ successful IRC setup. They use fixed vocabularies; unsupported socket adapters
 or unrecognized values omit the labels. A subsequent connection replaces the
 prior TLS labels.
 
-`received_irc_frame_count` includes both message-bearing frames and benign IRC
-setup/control traffic. `benign_irc_control_frame_count` identifies the
+`received_irc_frame_count` includes message-bearing frames, benign IRC
+setup/control traffic, and oversized lines that ended in CRLF.
+`benign_irc_control_frame_count` identifies the
 recognized numeric setup replies, capability acknowledgements, joins, parts,
 and `PING`/`PONG` frames within that total, so a healthy received-versus-parsed
 gap does not need to be inferred. Numeric errors and other unknown traffic are
 not counted as benign controls; any remaining received-versus-benign-versus-
-parsed gap warrants review of the drift log and captured samples.
+parsed gap warrants review of the drift log and captured samples. Oversized
+lines produce a warning with the byte limit and are omitted from samples.
 
 Live records remain in IRC arrival order. Timestamp-bearing Twitch records can
 arrive non-monotonically even when their frames arrive in that order, and some

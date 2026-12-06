@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock, patch
@@ -476,16 +477,15 @@ def test_successful_capture_modes_have_additive_fifteen_frame_limit(
         ),
     ],
 )
-def test_live_diagnostics_control_frames_and_bounded_state(chunks, frames, controls):
+def test_live_diagnostics_count_only_complete_control_frames(chunks, frames, controls):
     diagnostics = irc_diagnostics._TwitchLiveDiagnostics()
-    for chunk in chunks:
-        diagnostics.record_received_data(chunk)
+    with pytest.raises(ConnectionError, match="Lost connection"):
+        list(_stream_messages(_FakeIRC([*chunks, None]), diagnostics))
     diagnostics.increment("not_a_supported_counter")
     assert diagnostics.summary["received_irc_chunk_count"] == len(chunks)
     assert diagnostics.summary["received_irc_frame_count"] == frames
     assert diagnostics.summary["benign_irc_control_frame_count"] == controls
     assert "not_a_supported_counter" not in diagnostics.summary
-    assert len(diagnostics._frame_prefix) <= irc_diagnostics._CONTROL_FRAME_PREFIX_LIMIT
     if frames == 3:
         assert diagnostics.summary["keepalive_ping_received_count"] == 1
         assert diagnostics.summary["keepalive_pong_received_count"] == 1
@@ -635,7 +635,7 @@ def test_twitch_chat_irc_registration_and_receive(irc_socket, split):
     ]
     irc.send_raw("PING")
     assert irc_socket.sendall.call_args.args == (b"PING\r\n",)
-    assert "".join(irc.recv(32) or "" for _ in chunks) == text
+    assert [irc.recv(32) for _ in chunks] == chunks
 
 
 def test_irc_stream_distinguishes_partial_utf8_from_socket_eof(irc_socket):
@@ -655,25 +655,84 @@ def test_irc_stream_distinguishes_partial_utf8_from_socket_eof(irc_socket):
         next(messages)
 
 
+@pytest.fixture
+def irc_framing_payload() -> bytes:
+    fixture = Path(__file__).parent / "fixtures/twitch/irc_transport_framing.json"
+    return json.loads(fixture.read_text(encoding="utf-8"))["raw"].encode()
+
+
+@pytest.mark.parametrize("split", [False, True], ids=["combined", "split"])
+def test_irc_stream_discards_only_the_oversized_line(
+    irc_socket, monkeypatch, irc_framing_payload, split
+):
+    first, ping, _ = irc_framing_payload.split(b"\r\n")
+    monkeypatch.setattr(irc_transport, "_MAX_IRC_FRAME_BYTES", len(first))
+    before = (
+        first.replace(b"id=next;", b"id=before;").replace(
+            b"The next frame survives.", b"Earlier line"
+        )
+        + b"\r\n"
+    )
+    overflow = b"x" * (len(first) + 1)
+    chunks = (
+        [before + overflow, first + b"\r", b"\n", first + b"\r", b"\n" + ping + b"\r\n"]
+        if split
+        else [before + overflow + first + b"\r\n" + irc_framing_payload]
+    )
+    irc_socket.recv.side_effect = [*chunks, b""]
+    irc = irc_transport.TwitchChatIRC()
+    diagnostics = irc_diagnostics._TwitchLiveDiagnostics()
+    messages = []
+    with pytest.raises(ConnectionError, match="Lost connection"):
+        messages.extend(_stream_messages(irc, diagnostics))
+
+    assert [item["message_id"] for item in messages] == ["before", "next"]
+    assert diagnostics.summary["received_irc_frame_count"] == 4
+    assert diagnostics.summary["parsed_irc_message_count"] == 2
+    assert diagnostics.summary["keepalive_pong_sent_count"] == 1
+
+
+def test_irc_stream_enforces_byte_limit_before_utf8_decoding(
+    irc_socket, monkeypatch, irc_framing_payload
+):
+    oversized = _privmsg("oversized", "😀" * 40)
+    limit = max(len(oversized) + 2, len(irc_framing_payload))
+    monkeypatch.setattr(irc_transport, "_MAX_IRC_FRAME_BYTES", limit)
+    assert len(oversized.encode()) > limit
+    irc_socket.recv.side_effect = [
+        (oversized + "\r\n").encode(),
+        irc_framing_payload,
+        b"",
+    ]
+    irc = irc_transport.TwitchChatIRC()
+    messages = []
+    with pytest.raises(ConnectionError, match="Lost connection"):
+        messages.extend(_stream_messages(irc))
+    assert [item["message_id"] for item in messages] == ["next"]
+
+
+def test_irc_stream_preserves_chat_already_read_when_pong_fails(
+    irc_socket, irc_framing_payload
+):
+    irc_socket.recv.side_effect = [irc_framing_payload, b""]
+    irc = irc_transport.TwitchChatIRC()
+    failure = OSError("broken pipe")
+    irc_socket.sendall.side_effect = failure
+    diagnostics = irc_diagnostics._TwitchLiveDiagnostics()
+    messages = _stream_messages(irc, diagnostics)
+
+    assert next(messages)["message_id"] == "next"
+    assert irc_socket.sendall.call_args.args == (b"PONG :tmi.twitch.tv\r\n",)
+    with pytest.raises(ConnectionError, match="sending PONG") as caught:
+        next(messages)
+    assert caught.value.__cause__ is failure
+    assert diagnostics.summary["keepalive_pong_sent_count"] == 0
+
+
 @pytest.mark.parametrize(
-    ("readbuffer", "expected"),
+    ("frame", "expected"),
     [
-        (
-            (
-                "PING :tmi.twitch.tv\r\n"
-                "PONG :tmi.twitch.tv\r\n"
-                ":tmi.twitch.tv CAP * ACK :twitch.tv/tags twitch.tv/commands\r\n"
-                ":tmi.twitch.tv 001 justinfan67420 :Welcome, GLHF!\r\n"
-                ":justinfan67420.tmi.twitch.tv 353 justinfan67420 "
-                "= #idubbbz :foo bar baz\r\n"
-                ":user!user@user.tmi.twitch.tv JOIN #idubbbz\r\n"
-                ":user!user@user.tmi.twitch.tv PART #idubbbz\r\n"
-            ),
-            True,
-        ),
-        ("PING :tmi.twitch.tv\r\nUNKNOWN\r\n", False),
         ("", True),
-        ("PING :tmi.twitch.tv\r\nPONG :tmi.twitch.tv\r\n", True),
         (irc_control("PONG tmi.twitch.tv :tmi.twitch.tv"), True),
         (irc_control("JOIN #example", "user!user@user.tmi.twitch.tv"), True),
         (irc_control("PART #example", "user!user@user.tmi.twitch.tv"), True),
@@ -687,10 +746,10 @@ def test_irc_stream_distinguishes_partial_utf8_from_socket_eof(irc_socket):
         (":notwitch.example PRIVMSG #example :hello\r\n", False),
     ],
 )
-def test_is_benign_unmatched_irc_buffer_classifies_expected_lines(
-    readbuffer, expected
-) -> None:
-    assert irc_transport._is_benign_unmatched_irc_buffer(readbuffer) is expected
+def test_is_benign_unmatched_irc_frame_classifies_expected_lines(frame, expected):
+    assert (
+        irc_diagnostics._is_benign_unmatched_irc_frame(frame.rstrip("\r\n")) is expected
+    )
 
 
 def test_should_send_keepalive_respects_interval() -> None:
@@ -718,50 +777,6 @@ def test_maybe_send_keepalive_updates_last_ping_only_when_due() -> None:
     assert diagnostics.summary["keepalive_ping_sent_count"] == 1
 
 
-@pytest.mark.parametrize(
-    "partial_tail", [False, True], ids=["no-delimiter", "partial-frame"]
-)
-def test_stream_recovers_after_buffer_overflow(monkeypatch, partial_tail):
-    frame = _privmsg("next", "survives") + "\r\n"
-    monkeypatch.setattr(irc_transport, "_READBUFFER_MAX_BYTES", len(frame))
-    if partial_tail:
-        discarded = _privmsg("drop", "discarded") + "\r\n"
-        chunks = [discarded + frame[:8], frame[8:]]
-    else:
-        chunks = ["x" * (len(frame) + 1), frame]
-    messages = _stream_messages(_FakeIRC([*chunks, None]))
-    assert next(messages)["message_id"] == "next"
-    with pytest.raises(ConnectionError, match="Lost connection"):
-        next(messages)
-
-
-def test_process_irc_buffer_keeps_partial_tail_without_final_newline() -> None:
-    full_line = _privmsg("1", "one")
-    partial = _privmsg("2", "par")
-    readbuffer_tail, matches, unmatched = irc_transport._consume_irc_buffer(
-        f"{full_line}\r\n{partial}",
-        irc_transport.MESSAGE_REGEX,
-    )
-
-    assert readbuffer_tail == partial
-    assert len(matches) == 1
-    assert matches[0].group(3) == "one"
-    assert unmatched is None
-
-
-def test_consume_irc_buffer_returns_unmatched_full_buffer_only_for_complete_lines() -> (
-    None
-):
-    remaining, matches, unmatched_full_buffer = irc_transport._consume_irc_buffer(
-        "UNKNOWN LINE\r\n",
-        irc_transport.MESSAGE_REGEX,
-    )
-
-    assert remaining == ""
-    assert matches == []
-    assert unmatched_full_buffer == "UNKNOWN LINE\r\n"
-
-
 def test_parse_irc_matches_returns_items_and_updated_count():
     payload = "\r\n".join([_privmsg("1", "one"), _privmsg("2", "two"), ""])
     diagnostics = irc_diagnostics._TwitchLiveDiagnostics()
@@ -776,26 +791,33 @@ def test_parse_irc_matches_returns_items_and_updated_count():
     assert diagnostics.summary["parsed_irc_message_count"] == 2
 
 
-def test_irc_buffer_separates_unknown_frames_from_matches_and_partial_tail():
+def test_irc_stream_separates_unknown_frames_from_matches_and_partial_tail():
     unknown = irc_control("421 justinfan CAP :Unknown command")
     chat = _privmsg("1", "text") + "\r\n"
     partial = ":tmi.twitch.tv RECONNECT\r"
-    tail, matches, unmatched = irc_transport._consume_irc_buffer(
-        unknown + chat + unknown + partial, irc_transport.MESSAGE_REGEX
-    )
-    assert tail == partial
-    assert [match[3] for match in matches] == ["text"]
-    assert unmatched == unknown + unknown
+    irc = _FakeIRC([unknown + chat + unknown + partial, None])
+    with patch.object(irc_transport, "capture_debug_sample") as capture:
+        messages = _stream_messages(irc)
+        assert next(messages)["message"] == "text"
+        with pytest.raises(ConnectionError, match="Lost connection"):
+            next(messages)
+    assert capture.call_args.args[1] == {"raw": unknown + unknown}
 
 
-def test_irc_buffer_does_not_treat_lone_linefeed_as_frame_boundary():
-    malformed = "unknown\n:tmi.twitch.tv RECONNECT\r\n"
-    tail, matches, unmatched = irc_transport._consume_irc_buffer(
-        malformed, irc_transport.MESSAGE_REGEX
-    )
-    assert not tail
-    assert not matches
-    assert unmatched == malformed
+@pytest.mark.parametrize("separator", [b"\n", b"\r\xff\n"])
+def test_irc_stream_requires_crlf_on_the_wire(irc_socket, separator):
+    irc_socket.recv.side_effect = [
+        b"PING :tmi.twitch.tv" + separator,
+        b":tmi.twitch.tv RECONNECT\r\n",
+        b"",
+    ]
+    irc = irc_transport.TwitchChatIRC()
+    diagnostics = irc_diagnostics._TwitchLiveDiagnostics()
+    with pytest.raises(ConnectionError, match="Lost connection"):
+        next(_stream_messages(irc, diagnostics))
+    assert diagnostics.summary["received_irc_frame_count"] == 1
+    assert diagnostics.summary["keepalive_ping_received_count"] == 0
+    assert diagnostics.summary["keepalive_pong_sent_count"] == 0
 
 
 class _FakeIRC:
@@ -805,12 +827,12 @@ class _FakeIRC:
         self.sent_before_recv: list[list[str]] = []
         self.send_error = send_error
 
-    def recv(self, _buffer_size: int) -> str | None:
+    def recv(self, _buffer_size: int) -> bytes | None:
         self.sent_before_recv.append(self.sent.copy())
         response = next(self.responses)
         if isinstance(response, Exception):
             raise response
-        return response
+        return response.encode() if response is not None else None
 
     def send_raw(self, message: str) -> None:
         if self.send_error is not None:

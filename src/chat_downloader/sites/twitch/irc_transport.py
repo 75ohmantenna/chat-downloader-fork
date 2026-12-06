@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import codecs
 import socket
 import time
 from contextlib import suppress
@@ -27,12 +26,13 @@ from .constants import (
     PONG_TEXT,
     TWITCH_DEBUG_SAMPLE_LIMIT,
 )
-from .irc_diagnostics import _is_benign_unmatched_irc_buffer
+from .irc_diagnostics import _is_benign_unmatched_irc_frame
+from .irc_framing import _IrcFramer
 from .parsing.messages import _parse_irc_item
 
 if TYPE_CHECKING:
     import re
-    from collections.abc import Generator
+    from collections.abc import Generator, Iterable
 
     from chat_downloader.models import ChatRequest
     from chat_downloader.redaction import BoundedSampleCapture
@@ -44,11 +44,10 @@ if TYPE_CHECKING:
     from .types import BadgeSet
 
 _PROGRESS_LOG_INTERVAL_MESSAGES = 250
-_READBUFFER_MAX_BYTES = 1 * 1024 * 1024  # 1 MiB
+_MAX_IRC_FRAME_BYTES = 1024 * 1024  # 1 MiB, excluding CRLF
 _PING_INTERVAL_SECONDS = 60
 _IDLE_WATCHDOG_SECONDS = 180
 _MIN_RECEIVE_TIMEOUT_SECONDS = 1.0
-_CRLF_LENGTH = 2
 
 
 def _create_irc_socket(
@@ -84,21 +83,32 @@ def _maybe_send_keepalive(
     return current_time
 
 
-def _consume_irc_buffer(
-    readbuffer: str,
-    pattern: re.Pattern[str],
-) -> tuple[str, list[re.Match[str]], str | None]:
-    """Return complete IRC matches plus unmatched complete frames to log."""
-    frames = readbuffer.split("\r\n")
-    remaining = frames.pop()
+def _match_irc_frames(
+    frames: Iterable[str | None],
+    diagnostics: _TwitchLiveDiagnostics,
+) -> tuple[list[re.Match[str]], int]:
+    """Observe completed lines, selecting parser matches and keepalive replies."""
     matches = []
     unmatched = []
+    completed_ping_count = 0
     for frame in frames:
-        if (match := pattern.fullmatch(frame)) is not None:
+        completed_ping_count += diagnostics.record_received_frame(frame)
+        if frame is None:
+            continue
+        if (match := MESSAGE_REGEX.fullmatch(frame)) is not None:
             matches.append(match)
         else:
-            unmatched.append(f"{frame}\r\n")
-    return remaining, matches, "".join(unmatched) or None
+            unmatched.append(frame)
+
+    if any(not _is_benign_unmatched_irc_frame(frame) for frame in unmatched):
+        raw = "\r\n".join(unmatched) + "\r\n"
+        capture_debug_sample(
+            "twitch-unknown-irc-shape",
+            {"raw": IrcDebugFrame(raw)},
+            sample_limit=TWITCH_DEBUG_SAMPLE_LIMIT,
+        )
+        log("debug", f'No matches found in "\n{raw.strip()}\n"')
+    return matches, completed_ping_count
 
 
 def _parse_irc_matches(
@@ -154,7 +164,6 @@ class TwitchChatIRC:
     ) -> None:
         """Open a socket and perform anonymous Twitch IRC setup."""
         self.socket = _create_irc_socket(connect_timeout, proxy_url)
-        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="ignore")
         self.current_channel: str | None = None
         self._shutdown_lock = Lock()
         self._closed = False
@@ -175,13 +184,9 @@ class TwitchChatIRC:
         """Send a raw IRC command without trailing CRLF, appending CRLF."""
         self.socket.sendall((string + "\r\n").encode("utf-8"))
 
-    def recv(self, buffer_size: int) -> str | None:
-        """Receive up to ``buffer_size`` bytes as incremental UTF-8 text.
-
-        Return None at socket EOF. A partial UTF-8 sequence may yield empty text.
-        """
-        data = self.socket.recv(buffer_size)
-        return self._decoder.decode(data) if data else None
+    def recv(self, buffer_size: int) -> bytes | None:
+        """Receive socket bytes, returning None at EOF."""
+        return self.socket.recv(buffer_size) or None
 
     def join_channel(self, channel_name: str) -> None:
         """Join unless already joined; channel may include a leading ``#``."""
@@ -227,17 +232,6 @@ class TwitchChatIRC:
                 transport.shutdown(socket.SHUT_RDWR)
 
 
-def _drain_readbuffer(readbuffer: str) -> str:
-    """Trim an oversized buffer to the last complete line."""
-    log(
-        "warning",
-        f"IRC read buffer exceeded {_READBUFFER_MAX_BYTES} "
-        "bytes; discarding to prevent unbounded growth.",
-    )
-    last_crlf = readbuffer.rfind("\r\n")
-    return readbuffer[last_crlf + _CRLF_LENGTH :] if last_crlf >= 0 else ""
-
-
 def _handle_ping(
     irc: TwitchChatIRC,
     completed_ping_count: int,
@@ -254,7 +248,7 @@ def _handle_ping(
             diagnostics.increment("keepalive_pong_sent_count")
 
 
-def _recv_irc(irc: TwitchChatIRC, buffer_size: int) -> str | None:
+def _recv_irc(irc: TwitchChatIRC, buffer_size: int) -> bytes | None:
     """Receive one chunk, mapping socket failures into reconnect errors."""
     try:
         return irc.recv(buffer_size)
@@ -285,14 +279,13 @@ def get_chat_messages_by_stream_id(
         from .irc_diagnostics import _TwitchLiveDiagnostics
 
         diagnostics = _TwitchLiveDiagnostics()
-    diagnostics.reset_transport_state()
     buffer_size = request.buffer_size
 
     last_receive_time = time.monotonic()
     last_ping_time = last_receive_time
     ping_every = _PING_INTERVAL_SECONDS
 
-    readbuffer = ""
+    framer = _IrcFramer(_MAX_IRC_FRAME_BYTES)
     message_count = 0
     while True:
         try:
@@ -301,36 +294,20 @@ def get_chat_messages_by_stream_id(
             if new_info is None:
                 msg = "Lost connection, reconnecting."
                 raise ConnectionError(msg)
-            completed_ping_count = diagnostics.record_received_data(new_info)
-
-            readbuffer += new_info
-
-            if len(readbuffer) > _READBUFFER_MAX_BYTES:
-                readbuffer = _drain_readbuffer(readbuffer)
-
-            readbuffer, matches, unmatched_full_buffer = _consume_irc_buffer(
-                readbuffer,
-                MESSAGE_REGEX,
+            diagnostics.increment("received_irc_chunk_count")
+            matches, completed_ping_count = _match_irc_frames(
+                framer.feed(new_info), diagnostics
             )
 
+            pong_error = None
             if completed_ping_count and not any(
                 match["reconnect"] or match[2] == "RECONNECT" for match in matches
             ):
-                _handle_ping(irc, completed_ping_count, diagnostics)
-
-            if (
-                unmatched_full_buffer is not None
-                and not _is_benign_unmatched_irc_buffer(unmatched_full_buffer)
-            ):
-                capture_debug_sample(
-                    "twitch-unknown-irc-shape",
-                    {"raw": IrcDebugFrame(unmatched_full_buffer)},
-                    sample_limit=TWITCH_DEBUG_SAMPLE_LIMIT,
-                )
-                log(
-                    "debug",
-                    f'No matches found in "\n{unmatched_full_buffer.strip()}\n"',
-                )
+                try:
+                    _handle_ping(irc, completed_ping_count, diagnostics)
+                except ConnectionError as error:
+                    # Deliver accepted frames from this read before reconnecting.
+                    pong_error = error
 
             if matches:
                 items, message_count = _parse_irc_matches(
@@ -342,6 +319,9 @@ def get_chat_messages_by_stream_id(
                     diagnostics,
                 )
                 yield from items
+
+            if pong_error is not None:
+                raise pong_error
 
             current_time = time.monotonic()
             last_receive_time = current_time

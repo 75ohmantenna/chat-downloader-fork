@@ -60,7 +60,7 @@ _BENIGN_CONTROL_COMMANDS = frozenset({"PING", "PONG", "JOIN", "PART", "CAP"}) | 
 
 def _irc_command(frame_prefix: str) -> str | None:
     """Return an IRC command from a bounded frame prefix."""
-    parts = frame_prefix.split()
+    parts = frame_prefix.split(maxsplit=3)
     if not parts:
         return None
     command_index = 1 if parts[0].startswith("@") else 0
@@ -86,7 +86,7 @@ def _is_benign_control_frame(frame_prefix: str) -> bool:
     command = _irc_command(frame_prefix)
     if command not in _BENIGN_CONTROL_COMMANDS:
         return False
-    return _is_benign_unmatched_irc_buffer(frame_prefix)
+    return _is_benign_unmatched_irc_frame(frame_prefix)
 
 
 class _TwitchLiveDiagnostics:
@@ -119,7 +119,6 @@ class _TwitchLiveDiagnostics:
             "filtered_message_count": 0,
             "live_emitted_count": 0,
         }
-        self.reset_transport_state()
         self._outage_started: float | None = None
 
     @contextmanager
@@ -152,11 +151,6 @@ class _TwitchLiveDiagnostics:
             self.record_duration("reconnect_outage", self._outage_started)
             self._outage_started = None
 
-    def reset_transport_state(self) -> None:
-        """Discard one connection's partial frame without clearing counters."""
-        self._frame_prefix = ""
-        self._previous_character_was_cr = False
-
     def increment(self, name: str) -> None:
         """Increment a known integer counter without growing the schema."""
         value = self.summary.get(name)
@@ -169,29 +163,20 @@ class _TwitchLiveDiagnostics:
         # The GraphQL optional-service-error allowlist currently has one field.
         self.increment("optional_metadata_primary_team_service_error_count")
 
-    def record_received_data(self, data: str) -> int:
-        """Count frames and return newly completed server PING commands."""
-        completed_ping_count = 0
-        self.increment("received_irc_chunk_count")
-        for character in data:
-            if character == "\n" and self._previous_character_was_cr:
-                self.increment("received_irc_frame_count")
-                control_command = _control_command(self._frame_prefix)
-                if _is_benign_control_frame(self._frame_prefix):
-                    self.increment("benign_irc_control_frame_count")
-                if control_command == "PING":
-                    self.increment("keepalive_ping_received_count")
-                    completed_ping_count += 1
-                elif control_command == "PONG":
-                    self.increment("keepalive_pong_received_count")
-                self._frame_prefix = ""
-                self._previous_character_was_cr = False
-                continue
-
-            if len(self._frame_prefix) < _CONTROL_FRAME_PREFIX_LIMIT:
-                self._frame_prefix += character
-            self._previous_character_was_cr = character == "\r"
-        return completed_ping_count
+    def record_received_frame(self, frame: str | None) -> bool:
+        """Count one completed physical line and identify server PINGs."""
+        self.increment("received_irc_frame_count")
+        if frame is None or "\r" in frame or "\n" in frame:
+            return False
+        prefix = frame[:_CONTROL_FRAME_PREFIX_LIMIT]
+        control_command = _control_command(prefix)
+        if _is_benign_control_frame(prefix):
+            self.increment("benign_irc_control_frame_count")
+        if control_command == "PING":
+            self.increment("keepalive_ping_received_count")
+        elif control_command == "PONG":
+            self.increment("keepalive_pong_received_count")
+        return control_command == "PING"
 
 
 def _bounded_event_component(value: str) -> str:
@@ -327,30 +312,18 @@ class _EventDiverseIrcFrameCapture:
             self._captured_event_keys.add(event_key)
 
 
-def _is_benign_unmatched_irc_buffer(readbuffer: str) -> bool:
-    """Return True for unmatched IRC traffic that is expected and noisy."""
-    lines = [line.strip() for line in readbuffer.splitlines() if line.strip()]
-    if not lines:
-        return True
-
-    for line in lines:
-        command = _irc_command(line)
-        if command in {"PING", "PONG", "JOIN", "PART"}:
-            continue
-        if "tmi.twitch.tv" not in line:
-            return False
-        if command in _BENIGN_NUMERIC_COMMANDS:
-            continue
-
-        parts = line.split()
-        if (
-            len(parts) >= 4
-            and command == "CAP"
-            and parts[2] == "*"
-            and parts[3] == "ACK"
-        ):
-            continue
-
+def _is_benign_unmatched_irc_frame(frame: str) -> bool:
+    """Return True for an empty line or recognized unmatched IRC traffic."""
+    if "\r" in frame or "\n" in frame:
         return False
-
-    return True
+    if not frame.strip():
+        return True
+    command = _irc_command(frame)
+    if command in {"PING", "PONG", "JOIN", "PART"}:
+        return True
+    if "tmi.twitch.tv" not in frame:
+        return False
+    if command in _BENIGN_NUMERIC_COMMANDS:
+        return True
+    parts = frame.split(maxsplit=4)
+    return command == "CAP" and len(parts) >= 4 and parts[2:4] == ["*", "ACK"]
