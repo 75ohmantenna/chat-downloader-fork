@@ -8,10 +8,32 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ## Unreleased
 
+### Security
+
+- Require cloudscraper 1.2.71 or newer within the supported major version so
+  older dependency resolutions avoid the vulnerable Js2Py dependency.
+
 ### Contributor workflow
 
 - Use Astral's ty for `make typecheck`, CI, and the pre-push hook. Type
   checking covers the Twitch and YouTube drift harnesses.
+- Update the uv version pinned by GitHub Actions to 0.13.13.
+
+### Fixes
+
+- Validate session and request timeouts consistently. Invalid values such as
+  booleans or integers outside the floating-point range raise `ValueError`.
+- Select matching rules from a custom `default` format when a selected preset
+  has no matching rule.
+- Close all owned Kick HTTP sessions when one backend raises during cleanup.
+- Check resolved capture destinations before opening writers and verify file
+  bytes against accepted writes when certifying captures.
+- Preserve Twitch IRC messages when a UTF-8 character is split across socket
+  reads or a keepalive response fails after the message arrives.
+- Preserve YouTube channel and playlist browse results by reading each page's
+  videos and continuation token together.
+- Resume Kick history backfill from primary chat progress when other live
+  feeds or REST snapshots continue during a disconnect.
 
 ## 2.7.3 — 2026-11-30
 

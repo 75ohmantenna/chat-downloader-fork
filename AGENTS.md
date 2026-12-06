@@ -60,13 +60,15 @@ are generated build output; do not hand-edit or commit them.
 - Use `utils/json_types` accessors for incoming provider JSON. Avoid `Any` for
   raw payloads; reserve `dict[str, Any]` for genuinely heterogeneous
   accumulators.
-- Split by cohesive behavior, not execution phase or line count. A helper that
-  requires its parent object and a broad protocol belongs on that class. Extract
-  pure reusable helpers; accompany an extracted helper cluster with a real
-  composition test.
-- Do not create import-only re-export barrels or forwarding methods. The
-  400-line ratchet is a smell signal, not a reason for temporal decomposition;
-  allowlist an unusually large cohesive module with a rationale.
+- Split by cohesive behavior. Keep helpers that need broad parent state on the
+  owning class. A pure helper or an independently testable state machine can
+  have one production caller. Cover the assembled path when extracting a helper
+  cluster.
+- Preserve documented public import paths, including compatibility re-exports.
+  Use direct imports for internal dependencies and avoid forwarding methods
+  that add no behavior.
+- Treat the 400-line ratchet as a prompt to review cohesion. Allowlist an
+  unusually large cohesive module with a rationale.
 
 ## Setup and commands
 

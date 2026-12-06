@@ -177,11 +177,14 @@ finished.
 | `headers` | `None` | Custom HTTP headers |
 | `cookies` | `None` | Path to a UTF-8 Netscape-format cookies file |
 | `proxy` | `None` | HTTP, HTTPS, or SOCKS proxy URL; `InvalidParameter` is raised for unknown schemes or a missing host. `None` permits standard environment proxies; `""` disables them. With `cookies`, any effective remote proxy raises `InvalidParameter`, while loopback proxies (`127.0.0.0/8`, `::1`, `localhost`) emit a warning. |
-| `connect_timeout` | `10.0` | TCP connect timeout in seconds; must be finite and positive (`ValueError` otherwise) |
-| `read_timeout` | `30.0` | HTTP read timeout in seconds; must be finite and positive (`ValueError` otherwise) |
+| `connect_timeout` | `10.0` | TCP connect timeout in seconds. Use a finite positive number. |
+| `read_timeout` | `30.0` | HTTP read timeout in seconds. Use a finite positive number. |
 | `request_profile` | `None` | Optional request-header preset (`youtube_web`, `youtube_android`, `youtube_ios`, `twitch_web`); any other value raises `ValueError` during configuration |
 | `auto_profile_fallback` | `True` | Auto-rotate YouTube request profiles after unknown broadcast status, generic initial playability, repeated incomplete continuation responses, or an initial live, upcoming, or replay chat `INVALID_ARGUMENT` rejection |
 | `twitch_client_id` | `None` | Optional Twitch Client-ID override for GraphQL and VOD comment requests |
+
+Both timeouts accept integers and floats. Booleans, other types, nonpositive
+values, NaN, infinity, and integers outside the float range raise `ValueError`.
 
 Helper:
 
@@ -372,7 +375,8 @@ unsupported, malformed, reconnect, Pusher-key recovery, Pusher/Centrifugo
 connection, public subscription, snapshot polling, synthetic-frame, and
 preload/live/backfill emission counters. They also retain bounded
 malformed-event-type counts, truncated backfill counts and uncovered time, and
-the last decoded or synthetic frame's receive timestamp. See the
+separate UTC receive timestamps for the last decoded WebSocket frame and the
+last synthetic frame from a changed REST snapshot. See the
 [Kick diagnostic schema](kick-integration-guide.md#live-diagnostics).
 
 Use the chat as a context-managed iterable of message dictionaries. If you

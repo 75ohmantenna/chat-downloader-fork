@@ -395,7 +395,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | Module-size gate | `tests/test_module_size_unit.py` — 400-line ceiling on all source modules (allowlist for intentional data tables and cohesive modules); fails on future bloat |
 | McCabe complexity | `ruff C9` rule, gate = 10; intrinsically branchy transport loops carry `# noqa: C901` with rationale |
 | 100% line coverage | `pyproject.toml [tool.coverage.report]`; enforced by `make coverage` / `make ci` |
-| Any-density ratchet | `tests/test_any_density_unit.py` — per-module baseline; lower as typing debt is paid; never raise |
+| Any-density ratchet | `tests/test_any_density_unit.py` counts whole-word `Any` occurrences in source files, including comments and strings. Modules without an explicit baseline have a cap of two. Keep each cap at its current value or lower it as typing debt is paid down. |
 
 Current targets: [`docs/maintenance-backlog.md`](maintenance-backlog.md).
 Durable rationale: [`docs/maintenance-decisions.md`](maintenance-decisions.md).
