@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
 
 from chat_downloader.errors import FormatFileNotFound, FormatNotFound
 from chat_downloader.formatting.format import ItemFormatter
+from chat_downloader.runtime.chat_pipeline import _configure_formatter
+from chat_downloader.sites.models import Chat
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -317,6 +320,52 @@ def test_format_fallback_selects_a_rule_from_custom_default(tmp_path: Path) -> N
     assert formatter.format(message, "special") == "hello"
     with pytest.raises(FormatNotFound, match="No valid format"):
         formatter.format({"message_type": "other"}, "special")
+
+
+def test_capture_formatter_reuses_only_the_matching_preset(tmp_path, monkeypatch):
+    formats = tmp_path / "formats.json"
+    formats.write_text(
+        json.dumps(
+            {
+                "choices": [
+                    {"matching": "text_message", "template": "text {message}"},
+                    {"matching": "paid_message", "template": "paid {message}"},
+                ],
+                "alternate": {"template": "other {message}"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    chat = Chat(iter(()))
+    chat.site = SimpleNamespace(
+        is_live_status=lambda status: status == "live",
+        resolve_live_format=lambda _name: "alternate",
+    )
+    resolve = ItemFormatter._resolve_format
+    resolutions = []
+
+    def counted(instance, candidates, message_type):
+        resolutions.append(message_type)
+        return resolve(instance, candidates, message_type)
+
+    monkeypatch.setattr(ItemFormatter, "_resolve_format", counted)
+    _configure_formatter(chat, str(formats), "choices")
+    first = {"message_type": "text_message", "message": "one"}
+    second = {**first, "message": "two"}
+    assert chat.format(first) == "text one"
+    assert chat.format(second) == "text two"
+    assert chat.format({**second, "message_type": "paid_message"}) == "paid two"
+    chat.status = "live"
+    assert chat.format(second) == "other two"
+    assert chat.format({**second, "message_type": []}) == "other two"
+    assert chat.format({**second, "message_type": "x" * 129}) == "other two"
+    assert resolutions == [
+        "text_message",
+        "paid_message",
+        "text_message",
+        [],
+        "x" * 129,
+    ]
 
 
 @pytest.mark.parametrize("parent", ["base", "missing"])

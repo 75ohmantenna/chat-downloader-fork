@@ -222,8 +222,11 @@ class ItemFormatter:
             selected = self._named_format(format_name)
 
         selected = self._resolve_format(selected, item.get(self.KEY_MESSAGE_TYPE))
+        return self._render(item, format_name, selected)
+
+    def _render(self, item: JSONDict, name: str, selected: dict[str, Any]) -> str:
         if not selected:
-            msg = f'No valid format found for "{format_name}"'
+            msg = f'No valid format found for "{name}"'
             raise FormatNotFound(msg)
 
         template = selected.get(self.KEY_TEMPLATE, self.DEFAULT_TEMPLATE)
