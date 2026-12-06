@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 from dataclasses import fields as dc_fields
 from typing import Any
@@ -13,7 +12,7 @@ from chat_downloader._timeout_defaults import (
     DEFAULT_CONNECT_TIMEOUT,
     DEFAULT_READ_TIMEOUT,
 )
-from chat_downloader.models._base import _cli_metadata
+from chat_downloader.models._base import _cli_metadata, _validate_finite_number
 from chat_downloader.request_profiles import REQUEST_PROFILES
 
 
@@ -88,9 +87,7 @@ class DownloaderConfig:
             ("connect_timeout", self.connect_timeout),
             ("read_timeout", self.read_timeout),
         ):
-            if not math.isfinite(value) or value <= 0:
-                msg = f"{name} must be a finite positive number, got {value!r}"
-                raise ValueError(msg)
+            _validate_finite_number(name, value, positive=True, allow_none=False)
         if self.request_profile is not None and (
             not isinstance(self.request_profile, str)
             or self.request_profile not in REQUEST_PROFILES

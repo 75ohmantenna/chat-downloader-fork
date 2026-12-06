@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field, replace
 from dataclasses import fields as dc_fields
 from typing import Any, Literal, Protocol, Self
@@ -14,6 +13,7 @@ from chat_downloader.models._base import (
     DEFAULT_MAX_ATTEMPTS,
     DEFAULT_MESSAGE_RECEIVE_TIMEOUT,
     _cli_metadata,
+    _validate_finite_number,
 )
 from chat_downloader.models._site_default import SiteDefault
 from chat_downloader.utils.filename_utils import validate_output_template
@@ -44,29 +44,6 @@ def _validate_positive_integer(
     if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
         suffix = " or None" if allow_none else ""
         msg = f"{name} must be a positive integer{suffix}, got {value!r}"
-        raise ValueError(msg)
-
-
-def _validate_finite_number(
-    name: str,
-    value: object,
-    *,
-    positive: bool,
-    allow_none: bool,
-) -> None:
-    """Validate a finite numeric request field."""
-    if value is None and allow_none:
-        return
-    invalid = (
-        not isinstance(value, (int, float))
-        or isinstance(value, bool)
-        or not math.isfinite(value)
-        or (positive and value <= 0)
-    )
-    if invalid:
-        qualifier = "finite positive number" if positive else "finite number"
-        suffix = " or None" if allow_none else ""
-        msg = f"{name} must be a {qualifier}{suffix}, got {value!r}"
         raise ValueError(msg)
 
 

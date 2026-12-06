@@ -288,7 +288,7 @@ def test_request_boundaries_allowed(name, value):
             ("max_attempts", [0, -5, 1.5, True]),
             ("buffer_size", [0, -1, 1.5, True]),
             ("retry_timeout", ["manual", True, float("nan")]),
-            ("timeout", ["forever"]),
+            ("timeout", ["forever", "10", 10**400]),
             ("inactivity_timeout", [True]),
             ("message_receive_timeout", ["slow"]),
             ("start_time", ["not-a-time", "1:not-a-number", True]),
@@ -308,8 +308,8 @@ def test_request_boundaries_allowed(name, value):
         (DownloaderConfig, name, values)
         for name, values in [
             ("request_profile", ["unknown", "YOUTUBE_WEB", 7]),
-            ("connect_timeout", [0.0, -1.0, float("nan"), float("inf")]),
-            ("read_timeout", [0.0, -5.0, float("nan"), float("inf")]),
+            ("connect_timeout", [0.0, -1.0, float("nan"), float("inf"), True, "10"]),
+            ("read_timeout", [0.0, -5.0, float("nan"), float("inf"), None, 10**400]),
         ]
     ],
 )
