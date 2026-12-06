@@ -212,6 +212,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | Module | Purpose |
 |--------|---------|
 | `_append_tail.py` | Bounded append inspection, encoding and newline checks, and descriptor-pinned repairs |
+| `_artifact_hash.py` | Streaming byte evidence for accepted writes and previously verified checkpoint prefixes |
 | `_secure_file.py` | Non-destructive regular-file acquisition, pinned directory/file identity checks, and exclusive private capture creation |
 | `capture_parity.py` | Internal provider-neutral streaming audit state machine for JSONL/TXT formatting, deduplication, physical-newline, input-identity, and content-safety parity checks |
 | `continuous_write.py` | `ContinuousWriter` factory; re-exports writer types |

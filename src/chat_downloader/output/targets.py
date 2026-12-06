@@ -23,6 +23,8 @@ from chat_downloader.utils.filename_utils import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from chat_downloader.output._artifact_hash import _ArtifactBytes
+
     type _OutputPathCheck = Callable[[list[Path]], None]
 
 
@@ -41,7 +43,7 @@ class _OutputArtifact:
     path: Path
     summary: _WriterSummary
     identity: tuple[int, int] | None
-    accepted_digest: str | None
+    accepted_bytes: _ArtifactBytes | None
 
 
 class ChatOutputWriter(Protocol):

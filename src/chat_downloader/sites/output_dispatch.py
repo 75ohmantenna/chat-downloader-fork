@@ -140,7 +140,9 @@ class _ChatOutputDispatcher:
                 Path(name),
                 self._writer_summary(writer),
                 writer._file_identity if isinstance(writer, ContinuousWriter) else None,
-                self._accepted_digests.get(id(writer)),
+                writer._accepted_bytes(self._accepted_digests.get(id(writer)))
+                if isinstance(writer, ContinuousWriter)
+                else None,
             )
             for writer, name in self._targets.named_writers(
                 title=self._chat.title, video_id=self._chat.id
@@ -166,7 +168,7 @@ class _ChatOutputDispatcher:
         existing: Collection[Path],
         formatted_keys: list[str] | None,
     ) -> None:
-        """Match paths to writers before enabling checkpoint tracking."""
+        """Match paths to writers and protect checkpoint output reservations."""
         targets = [
             (Path(name).absolute(), writer)
             for writer, name in self._targets.named_writers(
@@ -180,7 +182,6 @@ class _ChatOutputDispatcher:
             self._formatted_deduplicator.restore(formatted_keys)
         for path, writer in targets:
             if isinstance(writer, ContinuousWriter):
-                writer._checkpointed = True
                 writer._require_new_file = path not in existing
         self._checkpoint_paths = set(paths)
 
@@ -241,16 +242,12 @@ class _ChatOutputDispatcher:
             else:
                 writer.write(item, flush=True)
             self._records_written_by_writer[id(writer)] += 1
-        if self._checkpoint_paths:
-            # Keep the digest of each accepted prefix even if a later write
-            # advances the live hash before its record is rolled back.
-            self._accepted_digests = {
-                id(writer): digest.hexdigest()
-                for writer in self.writers
-                if isinstance(writer, ContinuousWriter)
-                and writer.writer is not None
-                and (digest := writer.writer._checkpoint_digest) is not None
-            }
+        # Snapshot only after every writer has accepted the record.
+        self._accepted_digests = {
+            id(writer): writer.writer._write_digest.hexdigest()
+            for writer in self.writers
+            if isinstance(writer, ContinuousWriter) and writer.writer is not None
+        }
 
     def _snapshot_records(self, snapshots: dict[int, tuple[int, int]]) -> None:
         """Hold independent descriptors so shutdown cannot redirect rollback."""

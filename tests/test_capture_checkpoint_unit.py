@@ -1106,8 +1106,8 @@ def test_verification_rejects_aliased_paths_without_writing(tmp_path, attached, 
     assert first.read_text() == "preserve"
 
 
-@pytest.mark.parametrize("corrupted", [False, True])
-def test_verifier_expands_lazy_paths_and_reports_text_mismatch(tmp_path, corrupted):
+@pytest.mark.parametrize("changed", [None, "bytes", "formatter"])
+def test_verifier_expands_lazy_paths_and_reports_text_mismatch(tmp_path, changed):
     from chat_downloader.errors import ChatDownloaderError
 
     chat = Chat(iter([message(1, 1)]), id="id", title="{literal}")
@@ -1124,8 +1124,11 @@ def test_verifier_expands_lazy_paths_and_reports_text_mismatch(tmp_path, corrupt
         ),
     )
     list(chat)
-    if corrupted:
+    if changed == "bytes":
         (tmp_path / "{literal}.txt").write_text("corrupted\n")
+    elif changed == "formatter":
+        chat.set_formatter(lambda _item: "changed formatter")
+    if changed is not None:
         with pytest.raises(ChatDownloaderError, match="parity"):
             verify_capture(chat)
     else:
@@ -1163,6 +1166,96 @@ def test_automatic_parity_rejects_replaced_capture_files(params, replacement):
     assert result.parity_status == "failed"
     assert result.failure_stage == "verification"
     assert result.error_message == "Output artifact identity changed after capture."
+
+
+@pytest.mark.parametrize("changed", ["truncated", "same-length"])
+@pytest.mark.parametrize("verify_output", [True, False], ids=["parity", "manifest"])
+def test_capture_rejects_matching_in_place_edits(
+    params, tmp_path, changed, verify_output
+):
+    params.pop("resume")
+    params["verify_output"] = verify_output
+    manifest = tmp_path / "run.json"
+    outputs = [Path(name) for name in params["output"]]
+
+    class Edited(Downloader):
+        def close(self):
+            for output in outputs:
+                with output.open("r+b") as stream:
+                    if changed == "truncated":
+                        stream.readline()
+                        stream.truncate()
+                    else:
+                        data = stream.read()
+                        edited = data.replace(b"Record 2", b"Edited 2")
+                        assert edited != data
+                        assert len(edited) == len(data)
+                        stream.seek(0)
+                        stream.write(edited)
+
+    result = execute_run(
+        Edited, **params, run_manifest=str(manifest), require_complete=True
+    )
+
+    assert result.message_count == len(Downloader.records)
+    assert not result.success
+    assert result.failure_stage == ("verification" if verify_output else "manifest")
+    assert "bytes differ" in result.error_message
+    if verify_output:
+        report = load_json(manifest)
+        assert not report["success"]
+        assert not report["replay_complete"]
+        assert all(output["sha256"] is None for output in report["outputs"])
+    else:
+        assert not manifest.exists()
+
+
+def test_automatic_parity_checks_accepted_bytes_of_a_resumed_prefix(params):
+    assert execute_run(Downloader, **params, max_messages=1).success
+    checkpoint = Path(params["resume"])
+    before = checkpoint.read_bytes()
+
+    class Edited(Downloader):
+        def close(self):
+            for name in params["output"]:
+                output = Path(name)
+                data = output.read_bytes()
+                output.write_bytes(data.replace(b"Record 1", b"Edited 1"))
+
+    result = execute_run(Edited, **params)
+
+    assert not result.success
+    assert result.parity_status == "failed"
+    assert "bytes differ" in result.error_message
+    assert checkpoint.read_bytes() == before
+
+
+def test_automatic_parity_rejects_resume_at_a_changed_append_offset(params):
+    assert execute_run(Downloader, **params, max_messages=1).success
+
+    class Extended(Downloader):
+        def get_chat(self, **kwargs):
+            chat = super().get_chat(**kwargs)
+            original = chat.chat
+
+            def source():
+                for name in params["output"]:
+                    path = Path(name)
+                    first_line = path.read_bytes().splitlines(keepends=True)[0]
+                    with path.open("ab") as output:
+                        output.write(first_line)
+                yield from original
+
+            chat.chat = source()
+            return chat
+
+    result = execute_run(Extended, **params)
+
+    assert not result.success
+    assert result.parity_status == "failed"
+    assert (
+        result.error_message == "Capture files changed after checkpoint verification."
+    )
 
 
 def test_automatic_parity_requires_identity_from_initialized_writer(tmp_path):

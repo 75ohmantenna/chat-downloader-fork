@@ -229,11 +229,12 @@ scan phase would make comparison completeness and first-mismatch positions
 implicit. Privacy-safe argument parsing and summary rendering remain in the
 separate `scripts/audit_capture_parity.py` command layer.
 
-Automatic verification supplies the file identities recorded during capture
-or checkpoint validation. The parity module checks those identities on the
-open descriptors and rechecks their paths at the end of comparison. It also
-requires unopened destinations with no checkpoint artifact to stay absent.
-The offline command audits the pair supplied by the caller.
+Automatic verification supplies recorded file identities, the writers'
+accepted-byte digests, and any verified checkpoint prefix. The parity module
+checks identities on the open descriptors, hashes the same bytes it compares,
+and rechecks paths at the end. Unopened destinations with no checkpoint
+artifact must stay absent. The offline command audits the pair supplied by
+the caller.
 
 **Revisit when:** input reading or semantic comparison gains an independent
 production consumer with a contract that removes shared alignment state.
@@ -300,8 +301,10 @@ another production caller or an eligibility defect demonstrates a useful seam.
 
 Checkpointed record consumption owns emission and replay-position observation
 as one operation. The output dispatcher restores file prefixes and its own
-successful-write counts and digests after a torn record. Checkpoint saving uses
-that accepted-write evidence to verify the files and publish the resume point.
+successful-write counts and digests after a torn record. Checkpoint saving,
+automatic parity, and manifest publication verify the same accepted-write
+evidence. For a non-checkpoint append, the digest covers the new records from
+the writer's activation offset.
 The runner counts only accepted records. Failed consumption ends the capture,
 so its formatted deduplication cache is not reused after rollback.
 Failed file recovery remains sticky even when accepted-record counts match;

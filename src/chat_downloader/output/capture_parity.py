@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING, Protocol, cast
 
 from chat_downloader._shared_defaults import DEFAULT_MAX_SEEN_MESSAGE_IDS
+from chat_downloader.output._artifact_hash import _ArtifactHash
 from chat_downloader.sites._message_dedup import _FormattedMessageDeduplicator
 from chat_downloader.utils._bounded_records import (
     iter_bounded_records,
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
+    from chat_downloader.output._artifact_hash import _ArtifactBytes
     from chat_downloader.utils.json_types import JSONDict
 
 _NEWLINE_LF = "lf"
@@ -233,11 +235,14 @@ def _observe_newline(
 def _read_txt_line(
     stream: IO[bytes],
     stats: AuditStats,
+    artifact_hash: _ArtifactHash | None,
 ) -> tuple[bool, bytes]:
     """Read, split, and UTF-8 validate one physical TXT line."""
     raw_line = read_bounded_record(stream)
     if not raw_line:
         return False, b""
+    if artifact_hash is not None:
+        artifact_hash.update(raw_line)
 
     stats.txt_lines += 1
     content, newline_style = _split_physical_line(raw_line)
@@ -309,17 +314,24 @@ def audit_capture(  # noqa: C901 - one streaming state machine validates both fi
     max_seen_message_ids: int = DEFAULT_MAX_SEEN_MESSAGE_IDS,
     dedup_reset_before_lines: tuple[int, ...] = (),
     expected_identities: Mapping[Path, _FileIdentity | None] | None = None,
+    expected_bytes: Mapping[Path, _ArtifactBytes] | None = None,
 ) -> AuditStats:
     """Stream bounded records, returning content-free parity statistics.
 
     Oversized physical records raise a content-free input error, closing both
     streams rather than decoding, truncating, or comparing a partial record.
     When provided, expected identities bind both input paths to one capture.
-    An identity of None requires an absent file.
+    An identity of None requires an absent file. Byte evidence is checked
+    against the same records used for parity.
     """
     stats = AuditStats()
     deduplicator = _FormattedMessageDeduplicator(max_seen_message_ids)
     next_reset_index = 0
+    hashes = {
+        path: _ArtifactHash(evidence)
+        for path, evidence in (expected_bytes or {}).items()
+    }
+    jsonl_hash, txt_hash = hashes.get(jsonl_path), hashes.get(txt_path)
 
     with ExitStack() as stack:
         (
@@ -337,6 +349,8 @@ def audit_capture(  # noqa: C901 - one streaming state machine validates both fi
         for jsonl_line, raw_line in enumerate(
             iter_bounded_records(jsonl_stream), start=1
         ):
+            if jsonl_hash is not None:
+                jsonl_hash.update(raw_line)
             stats.jsonl_lines += 1
             if (
                 next_reset_index < len(dedup_reset_before_lines)
@@ -398,7 +412,7 @@ def audit_capture(  # noqa: C901 - one streaming state machine validates both fi
                 continue
 
             expected_txt_line = stats.expected_txt_lines
-            actual_present, actual_content = _read_txt_line(txt_stream, stats)
+            actual_present, actual_content = _read_txt_line(txt_stream, stats, txt_hash)
             if not actual_present or actual_content != expected_line:
                 _record_mismatch(
                     stats,
@@ -409,7 +423,7 @@ def audit_capture(  # noqa: C901 - one streaming state machine validates both fi
 
         first_extra_txt_line: int | None = None
         while True:
-            txt_line_present, _ = _read_txt_line(txt_stream, stats)
+            txt_line_present, _ = _read_txt_line(txt_stream, stats, txt_hash)
             if not txt_line_present:
                 break
             if first_extra_txt_line is None:
@@ -472,5 +486,7 @@ def audit_capture(  # noqa: C901 - one streaming state machine validates both fi
                 except FileNotFoundError:
                     observed = None
                 _require_capture_identity(expected_identities[path], observed)
+        for artifact_hash in hashes.values():
+            artifact_hash.require_match()
 
     return stats

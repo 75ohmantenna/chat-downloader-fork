@@ -22,7 +22,6 @@ from chat_downloader.output._append_tail import (
 from chat_downloader.output._secure_file import _OutputFile
 
 if TYPE_CHECKING:
-    from _hashlib import HASH
     from collections.abc import Callable
     from typing import IO, BinaryIO
 
@@ -67,7 +66,8 @@ class ContinuousFileWriter(ABC):
         self._defer_initialization = _defer_initialization
         self._pending_file: BinaryIO | None = None
         self._activation: _FileActivation | None = None
-        self._checkpoint_digest: HASH | None = None
+        self._write_digest = hashlib.sha256()
+        self._write_start: int | None = None
         self._line_ending: str = os.linesep
 
     def _open_file(
@@ -104,6 +104,7 @@ class ContinuousFileWriter(ABC):
         ):  # pragma: no cover — only transferred writers activate
             return
         activation.apply(stream, self.file_name)
+        self._write_start = stream.tell()
         self.file = io.TextIOWrapper(
             stream, encoding="utf-8", newline=activation.newline
         )
@@ -159,17 +160,10 @@ class ContinuousFileWriter(ABC):
             finally:
                 self.file = None
 
-    def _track_checkpoint_writes(self) -> None:
-        """Collect a digest of this run's serialized capture records."""
-        self._checkpoint_digest = hashlib.sha256()
-
     def _write_line(self, file: IO[Any], line: str) -> None:
         """Write a line and mirror the stream's newline and UTF-8 encoding."""
         file.write(line)
-        if self._checkpoint_digest is not None:
-            self._checkpoint_digest.update(
-                line.replace("\n", self._line_ending).encode("utf-8")
-            )
+        self._write_digest.update(line.replace("\n", self._line_ending).encode("utf-8"))
 
     @abstractmethod
     def write(self, item: dict[str, Any] | str, *, flush: bool = False) -> None:

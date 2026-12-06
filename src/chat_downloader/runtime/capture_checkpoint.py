@@ -19,6 +19,7 @@ from chat_downloader.errors import ChatDownloaderError
 from chat_downloader.formatting import format as format_module
 from chat_downloader.metadata import __version__
 from chat_downloader.models import ChatRequest
+from chat_downloader.output._artifact_hash import _ArtifactContentError
 from chat_downloader.utils._source_close import _SourceClose
 from chat_downloader.utils.atomic_files import sync_directory
 from chat_downloader.utils.filename_utils import output_path_identity
@@ -28,11 +29,13 @@ from .capture_manifest import (
     is_completed_replay,
 )
 from .capture_replay_order import ordered_initial_preroll
-from .capture_verification import _artifact_signature, _open_artifact
+from .capture_verification import _artifact_signature, _capture_bytes, _open_artifact
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
 
+    from chat_downloader.output._artifact_hash import _ArtifactBytes
+    from chat_downloader.output.targets import _OutputArtifact
     from chat_downloader.sites.models import Chat
     from chat_downloader.utils.json_types import JSONDict
 
@@ -41,7 +44,6 @@ if TYPE_CHECKING:
 _BOUNDARY_LIMIT = 10_000
 # Allow substantial reset history beyond the roughly 1 MiB event boundary.
 _CHECKPOINT_SIZE_LIMIT = 16 * 1024 * 1024
-_EMPTY_SIGNATURE = hashlib.sha256().hexdigest()
 
 
 def _formatted_keys(value: object, total: int) -> list[str] | None:
@@ -82,12 +84,11 @@ def _file_state(
     path: Path,
     expected: tuple[int, int] | None = None,
     *,
-    prefix: _ArtifactSignature | None = None,
-    appended: str | None = None,
+    contents: _ArtifactBytes | None = None,
 ) -> _ArtifactSignature | None:
     """Read a regular artifact without following a substituted pathname."""
     try:
-        return _artifact_signature(path, expected, prefix=prefix, appended=appended)
+        return _artifact_signature(path, expected, contents=contents)
     except FileNotFoundError:
         return None
 
@@ -100,18 +101,19 @@ def _file_signature(path: Path) -> str | None:
 
 def _verified_file_state(
     path: Path,
-    writer_identity: tuple[int, int] | None,
+    artifact: _OutputArtifact,
     previous: _ArtifactSignature | None,
-    appended: str,
 ) -> _ArtifactSignature | None:
     """Require the opened artifact, or the unchanged verified resumed prefix."""
+    writer_identity = artifact.identity
     expected = writer_identity or (previous[0] if previous else None)
-    current = _file_state(
-        path,
-        expected,
-        prefix=previous if writer_identity is not None else None,
-        appended=appended if writer_identity is not None else None,
-    )
+    try:
+        current = _file_state(
+            path, expected, contents=_capture_bytes(artifact, previous)
+        )
+    except _ArtifactContentError as error:
+        msg = "Capture files changed after checkpoint verification."
+        raise ValueError(msg) from error
     if (
         (writer_identity is not None and current is None)
         or (writer_identity is None and current != previous)
@@ -512,12 +514,7 @@ class CaptureCheckpoint:
         outputs, seen_keys = dispatcher.checkpoint_writes(count)
         artifacts = {}
         for path, artifact in outputs.items():
-            state = _verified_file_state(
-                path,
-                artifact.identity,
-                self.artifacts.get(path),
-                artifact.accepted_digest or _EMPTY_SIGNATURE,
-            )
+            state = _verified_file_state(path, artifact, self.artifacts.get(path))
             if state is not None:
                 artifacts[path] = state
         checkpoint_identity = output_path_identity(self.path)

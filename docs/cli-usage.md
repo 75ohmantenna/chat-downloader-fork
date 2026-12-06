@@ -594,7 +594,8 @@ shutdown recovery points, not continuous crash journals.
 
 `--verify_output` checks exact formatting, semantic deduplication, UTF-8, and
 physical line endings after successful or interrupted retrieval, or a stdout
-pipe failure, when cleanup succeeds.
+pipe failure, when cleanup succeeds. It also checks the bytes against the
+writers' accepted records and any verified checkpoint prefix.
 It requires one JSONL and one TXT
 output after duplicate destinations are removed, including aliases and expanded
 output templates. Different formats must use distinct files. Extra distinct
@@ -672,10 +673,13 @@ one deadline observation after bounded shutdown, shared with provider inspection
 and the debug summary. An incomplete count is a lower bound even if a worker
 finishes later, and must not be treated as proof of zero pending records. These
 fields are available without `--logging debug`.
-It contains no chat messages, request headers, cookies, or input URL. Hashes cover
-whole files; writer counts cover the current run. Unopened pre-existing files
-are not hashed unless a resume checkpoint verified them. The manifest must be
-a new path distinct from outputs, checkpoint, and checkpoint lock. Use a new
+It contains no chat messages, request headers, cookies, or input URL. Hashes
+cover whole files, and writer counts cover the current run. Publication checks
+the accepted writes against the bytes it hashes. A failure report leaves the
+hash empty for an output whose bytes differ from the accepted writes.
+Unopened pre-existing files are not hashed unless a resume checkpoint verified
+them. The manifest must be a new path distinct from outputs, checkpoint, and
+checkpoint lock. Use a new
 manifest filename on every resume. Create its parent directory before running;
 the CLI reports a missing directory before starting capture. Failure to write
 the manifest fails the run.

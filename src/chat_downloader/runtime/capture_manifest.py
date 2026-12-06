@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from chat_downloader.metadata import __version__
+from chat_downloader.output._artifact_hash import _ArtifactContentError
 from chat_downloader.redaction import sanitize_for_log
 from chat_downloader.request_profiles import REQUEST_PROFILES
 from chat_downloader.sites.proxy import TLS_DIAGNOSTIC_CIPHERS, TLS_DIAGNOSTIC_VERSIONS
@@ -16,11 +17,12 @@ from chat_downloader.utils.atomic_files import atomic_text_file
 from chat_downloader.utils.filename_utils import output_path_identity
 from chat_downloader.utils.time_utils import ensure_seconds
 
-from .capture_verification import _artifact_signature
+from .capture_verification import _artifact_signature, _capture_bytes
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from chat_downloader.output.targets import _OutputArtifact
     from chat_downloader.sites.models import Chat
 
     from .capture_verification import _ArtifactSignature
@@ -204,6 +206,30 @@ def _effective_window(
     }
 
 
+def _manifest_artifact_digest(
+    artifact: _OutputArtifact,
+    previous: _ArtifactSignature | None,
+    *,
+    capture_succeeded: bool,
+) -> str | None:
+    """Certify matching bytes and retain failure reports without a false hash."""
+    if not artifact.summary["file_created"] and previous is None:
+        return None
+    expected = artifact.identity or (previous[0] if previous else None)
+    try:
+        observed = _artifact_signature(
+            artifact.path, expected, contents=_capture_bytes(artifact)
+        )
+    except _ArtifactContentError:
+        if capture_succeeded:
+            raise
+        return None
+    if previous is not None and observed != previous:
+        msg = "Manifest artifact changed after checkpoint verification."
+        raise ValueError(msg)
+    return observed[1]
+
+
 class RunManifest:
     """Validate artifact separation before capture; never replace an existing file."""
 
@@ -265,21 +291,14 @@ class RunManifest:
         self._check_output_paths([artifact.path for artifact in outputs])
         artifacts: list[dict[str, object]] = []
         for artifact in outputs:
-            path = artifact.path
-            signature = None
-            # Unopened files can predate this run: never certify them as output.
             previous = (
-                verified_artifacts.get(path.absolute())
+                verified_artifacts.get(artifact.path.absolute())
                 if verified_artifacts is not None
                 else None
             )
-            if artifact.summary["file_created"] or previous is not None:
-                expected = artifact.identity or (previous[0] if previous else None)
-                observed = _artifact_signature(path, expected)
-                if previous is not None and observed != previous:
-                    msg = "Manifest artifact changed after checkpoint verification."
-                    raise ValueError(msg)
-                signature = observed[1]
+            signature = _manifest_artifact_digest(
+                artifact, previous, capture_succeeded=result.success
+            )
             artifacts.append({**artifact.summary, "sha256": signature})
         recording_start = getattr(chat, "_recording_start_time", None)
         if recording_start is None:

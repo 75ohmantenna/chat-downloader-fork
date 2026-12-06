@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import ClassVar
 from unittest.mock import Mock
 
@@ -211,6 +212,11 @@ def test_interrupted_parity_retains_original_status_and_inspection(tmp_path, bro
     manifest = json.loads((tmp_path / "run.json").read_text())
     assert manifest["parity_status"] == result.parity_status
     assert manifest["termination_reason"] == "interrupted"
+    hashes = {
+        Path(item["file_name"]).suffix: item["sha256"] for item in manifest["outputs"]
+    }
+    assert hashes[".jsonl"] is not None
+    assert (hashes[".txt"] is None) is broken
 
 
 def test_interrupted_capture_with_cleanup_failure_does_not_verify(tmp_path):

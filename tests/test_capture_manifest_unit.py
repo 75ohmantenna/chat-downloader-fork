@@ -714,6 +714,80 @@ def test_manifest_does_not_certify_replaced_output(tmp_path, replacement):
     )
 
 
+@pytest.mark.parametrize("edited", [False, True], ids=["unchanged", "edited"])
+def test_manifest_checks_appended_bytes_after_consuming_a_partial_terminator(
+    tmp_path, edited
+):
+    output = tmp_path / "capture.txt"
+    output.write_bytes(b"previous\r\nunterminated\r")
+    manifest = tmp_path / "run.json"
+
+    class Appended(Downloader):
+        def close(self):
+            if edited:
+                data = output.read_bytes()
+                output.write_bytes(data.replace(b"Record 2", b"Edited 2"))
+
+    result = execute_run(
+        Appended,
+        output=str(output),
+        overwrite=False,
+        format="kick",
+        quiet=True,
+        run_manifest=str(manifest),
+    )
+
+    assert result.success is not edited
+    written = output.read_bytes()
+    assert written.startswith(b"previous\r\nunterminated\r\n")
+    if edited:
+        assert "bytes differ" in result.error_message
+        assert not manifest.exists()
+    else:
+        (output_info,) = load_json(manifest)["outputs"]
+        assert output_info["sha256"] == hashlib.sha256(written).hexdigest()
+
+
+def test_manifest_checks_bytes_again_after_parity(tmp_path, params, monkeypatch):
+    from chat_downloader.runtime.capture_verification import verify_capture
+
+    params.pop("resume")
+    manifest = tmp_path / "run.json"
+
+    def edit_after_verification(*args, **kwargs):
+        verify_capture(*args, **kwargs)
+        for name in params["output"]:
+            output = Path(name)
+            data = output.read_bytes()
+            output.write_bytes(data.replace(b"Record 2", b"Edited 2"))
+
+    monkeypatch.setattr(
+        "chat_downloader.runtime.runner.verify_capture", edit_after_verification
+    )
+    result = execute_run(Downloader, **params, run_manifest=str(manifest))
+
+    assert result.parity_status == "passed"
+    assert not result.success
+    assert result.failure_stage == "manifest"
+    assert "bytes differ" in result.error_message
+    assert not manifest.exists()
+
+
+def test_manifest_refuses_to_certify_an_output_without_byte_evidence(tmp_path):
+    output = tmp_path / "capture.jsonl"
+    output.write_text("{}\n")
+    manifest = RunManifest(str(tmp_path / "run.json"), None)
+    with Chat(iter(())) as chat:
+        chat.attach_writer(
+            SimpleNamespace(
+                file_name=str(output), is_initialised=lambda: True, close=lambda: None
+            )
+        )
+        with pytest.raises(ValueError, match="requires recorded byte evidence"):
+            manifest.write(chat, RunResult())
+    assert not manifest.path.exists()
+
+
 @pytest.mark.parametrize(
     "provenance",
     [

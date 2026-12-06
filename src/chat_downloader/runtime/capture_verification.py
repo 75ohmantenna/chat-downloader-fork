@@ -4,15 +4,20 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import sqlite3
 import stat
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from chat_downloader.errors import ChatDownloaderError
+from chat_downloader.output._artifact_hash import (
+    _ArtifactBytes,
+    _ArtifactContentError,
+    _ArtifactHash,
+)
 from chat_downloader.output.capture_parity import audit_capture
 from chat_downloader.utils.dict_utils import copy_containers
 from chat_downloader.utils.filename_utils import output_path_identity
@@ -60,37 +65,36 @@ def _artifact_signature(
     path: Path,
     expected: tuple[int, int] | None = None,
     *,
-    prefix: _ArtifactSignature | None = None,
-    appended: str | None = None,
+    contents: _ArtifactBytes | None = None,
 ) -> _ArtifactSignature:
-    """Hash an artifact and verify any previously committed prefix as we read."""
+    """Hash an artifact and validate its capture evidence as we read."""
     with _open_artifact(path, expected) as (source, opened):
-        digest = hashlib.sha256()
-        if prefix is not None:
-            remaining = prefix[2]
-            while remaining:
-                chunk = source.read(min(remaining, 262_144))
-                if not chunk:
-                    break
-                digest.update(chunk)
-                remaining -= len(chunk)
-            if remaining or digest.hexdigest() != prefix[1]:
-                msg = "Capture files changed after checkpoint verification."
-                raise ValueError(msg)
-        suffix = (
-            hashlib.sha256() if prefix is not None and appended is not None else None
-        )
+        artifact_hash = _ArtifactHash(contents)
         while chunk := source.read(262_144):
-            digest.update(chunk)
-            if suffix is not None:
-                suffix.update(chunk)
-        signature = digest.hexdigest()
-        if appended is not None and appended != (
-            suffix.hexdigest() if suffix is not None else signature
-        ):
-            msg = "Capture files changed after checkpoint verification."
+            artifact_hash.update(chunk)
+        return (
+            (opened.st_dev, opened.st_ino),
+            artifact_hash.require_match(),
+            source.tell(),
+        )
+
+
+def _capture_bytes(
+    artifact: _OutputArtifact, previous: _ArtifactSignature | None = None
+) -> _ArtifactBytes | None:
+    """Carry a verified checkpoint prefix into the writer's byte evidence."""
+    accepted = artifact.accepted_bytes
+    if accepted is None:
+        if artifact.summary["file_created"]:
+            msg = "Output certification requires recorded byte evidence."
             raise ValueError(msg)
-        return (opened.st_dev, opened.st_ino), signature, source.tell()
+        return _ArtifactBytes(0, previous[1]) if previous is not None else None
+    if previous is None:
+        return accepted
+    if accepted.offset != previous[2]:
+        msg = "Capture files changed after checkpoint verification."
+        raise ValueError(msg)
+    return replace(accepted, prefix_digest=previous[1])
 
 
 class _ChatFormatter:
@@ -143,6 +147,7 @@ def verify_capture(
     artifacts = _capture_pair(chat)
     previous_artifacts = previous_artifacts or {}
     expected_identities: dict[Path, tuple[int, int] | None] = {}
+    expected_bytes: dict[Path, _ArtifactBytes] = {}
     for artifact in artifacts.values():
         identity = artifact.identity
         previous = previous_artifacts.get(artifact.path.absolute())
@@ -155,15 +160,22 @@ def verify_capture(
             msg = "Output verification requires a recorded file identity."
             raise ChatDownloaderError(msg)
         expected_identities[artifact.path] = identity
-    stats = audit_capture(
-        artifacts[".jsonl"].path,
-        artifacts[".txt"].path,
-        formatter=_ChatFormatter(chat),
-        format_name="resolved",
-        dedup_reset_before_lines=resets,
-        max_seen_message_ids=chat._max_seen_message_ids,
-        expected_identities=expected_identities,
-    )
+        if (contents := _capture_bytes(artifact, previous)) is not None:
+            expected_bytes[artifact.path] = contents
+    try:
+        stats = audit_capture(
+            artifacts[".jsonl"].path,
+            artifacts[".txt"].path,
+            formatter=_ChatFormatter(chat),
+            format_name="resolved",
+            dedup_reset_before_lines=resets,
+            max_seen_message_ids=chat._max_seen_message_ids,
+            expected_identities=expected_identities,
+            expected_bytes=expected_bytes,
+        )
+    except _ArtifactContentError as error:
+        msg = f"JSONL/TXT output parity verification failed: {error}"
+        raise ChatDownloaderError(msg) from error
     if stats.failed or not stats.comparison_complete:
         msg = "JSONL/TXT output parity verification failed."
         raise ChatDownloaderError(msg)
