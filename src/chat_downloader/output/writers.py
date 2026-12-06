@@ -45,6 +45,11 @@ def _assert_utc_aware(item: Any) -> None:
             raise ValueError(msg)
 
 
+def _encode_jsonl_record(item: object, *, sort_keys: bool) -> str:
+    _assert_utc_aware(item)
+    return json.dumps(item, sort_keys=sort_keys, allow_nan=False) + "\n"
+
+
 class ContinuousFileWriter(ABC):
     """Abstract base for continuous file writers.
 
@@ -230,11 +235,7 @@ class JsonLinesContinuousWriter(ContinuousFileWriter):
 
     def _stage_first_record(self, item: object) -> None:
         """Encode the first capture record before activating any output."""
-        self._staged_line = self._encode_record(item)
-
-    def _encode_record(self, item: object) -> str:
-        _assert_utc_aware(item)
-        return json.dumps(item, sort_keys=self.sort_keys, allow_nan=False) + "\n"
+        self._staged_line = _encode_jsonl_record(item, sort_keys=self.sort_keys)
 
     def write(self, item: Any, *, flush: bool = False) -> None:
         """Write *item* as a single JSON line."""
@@ -242,7 +243,9 @@ class JsonLinesContinuousWriter(ContinuousFileWriter):
             msg = "File must be initialized before use"
             raise RuntimeError(msg)
         line, self._staged_line = self._staged_line, None
-        self._write_line(self.file, self._encode_record(item) if line is None else line)
+        if line is None:
+            line = _encode_jsonl_record(item, sort_keys=self.sort_keys)
+        self._write_line(self.file, line)
         self._persist_after_write()
         if flush:
             self.file.flush()

@@ -15,6 +15,7 @@ from chat_downloader.output.writers import (
     ContinuousFileWriter,
     JsonLinesContinuousWriter,
     TextContinuousWriter,
+    _encode_jsonl_record,
 )
 
 __all__ = [
@@ -189,7 +190,15 @@ class ContinuousWriter:
     def write(self, item: dict[str, Any] | str, *, flush: bool = False) -> None:
         """Write *item* using the underlying writer."""
         if self._writer is None:
+            line = (
+                _encode_jsonl_record(item, sort_keys=self.sort_keys)
+                if self.file_name is not None
+                and self._get_extension(self.file_name) == "jsonl"
+                else None
+            )
             self._initialize_if_needed()
+            if isinstance(self._writer, JsonLinesContinuousWriter):
+                self._writer._staged_line = line
 
         writer = self._writer
         if writer is None:

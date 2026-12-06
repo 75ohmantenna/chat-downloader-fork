@@ -69,6 +69,20 @@ def test_unconfigured_writer_cannot_commit_other_capture_files(tmp_path):
     assert not unconfigured.is_initialised()
 
 
+def test_direct_lazy_jsonl_write_preserves_existing_file_on_invalid_first_record(
+    tmp_path,
+):
+    output = tmp_path / "capture.jsonl"
+    output.write_bytes(b'{"existing":true}\n')
+    with ContinuousWriter(str(output), lazy_initialise=True, sort_keys=False) as writer:
+        with pytest.raises(ValueError, match="Out of range float"):
+            writer.write({"message": float("nan")})
+        assert output.read_bytes() == b'{"existing":true}\n'
+        assert not writer.is_initialised()
+        writer.write({"z": 3, "a": 1})
+    assert output.read_text() == '{"z": 3, "a": 1}\n'
+
+
 def test_mixed_eager_and_lazy_writers_preserve_existing_literal_paths(tmp_path):
     first = tmp_path / "prior-{id}.jsonl"
     second = tmp_path / "second.jsonl"
