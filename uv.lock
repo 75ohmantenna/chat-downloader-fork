@@ -270,7 +270,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "certifi", specifier = ">=2026.11.20" },
-    { name = "cloudscraper", specifier = ">=1.2.0,<2.0.0" },
+    { name = "cloudscraper", specifier = ">=1.2.71,<2.0.0" },
     { name = "colorlog", specifier = ">=6.7.0,<7.0.0" },
     { name = "curl-cffi", specifier = ">=0.17.1b1" },
     { name = "pysocks", specifier = ">=1.7.1" },

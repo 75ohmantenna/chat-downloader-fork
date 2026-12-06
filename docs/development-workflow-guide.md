@@ -438,16 +438,23 @@ uv run pytest -v -rs -m network --run-network
 
 `make ci` runs `lock-check`, `lint`, `spell`, `fmt-check`, `typecheck`,
 `coverage`, and `smoke`. GitHub Actions invokes this exact target after
-`uv sync --locked`. CI pins uv to `0.13.10` and `astral-sh/setup-uv` to
+`uv sync --locked`. CI pins uv to `0.13.13` and `astral-sh/setup-uv` to
 `v10.3.3` by full commit SHA. Checkout `v7.0.1` and setup-python `v7.1.0` are
 also pinned by full commit SHA. Python setup checks for the latest patch in
 each supported minor series. Installation and validation pass the selected
 interpreter path through `UV_PYTHON`, so the local `.python-version` cannot
 override the CI matrix or the scheduled job's Python version. Use the same uv
 version locally when validating tooling changes; standalone installations can
-run `uv self update 0.13.10`.
+run `uv self update 0.13.13`.
 
 ## Dependency refreshes
+
+Preview compatible updates with `uv lock --upgrade --dry-run`. Run
+`uv audit --locked` as a separate network check for known dependency
+vulnerabilities and adverse package statuses. The audit command is experimental.
+When reviewing the minimum versions published in the wheel, resolve the runtime
+requirements with `--resolution lowest-direct` in a temporary project and audit
+that lockfile too.
 
 Run `uv lock --upgrade` to refresh dependencies within the version constraints
 in `pyproject.toml`, then `uv sync --locked` and `make ci`. Review the resolved
@@ -455,8 +462,10 @@ versions and release notes, especially for networking libraries. Commit the
 generated `uv.lock` when intentionally updating dependencies. Wheel installers
 use the requirements in `pyproject.toml`, not this lockfile. Raise minimum
 versions there when a fix must reach installed users. The current security
-floors are requests 2.34.2, certifi 2026.11.20, urllib3 2.8.0, and curl-cffi
-0.17.1b1. The `[build-system]` requirements pin setuptools to 84.2.1. The urllib3
+floors are requests 2.34.2, certifi 2026.11.20, urllib3 2.8.0, cloudscraper
+1.2.71, and curl-cffi 0.17.1b1. The cloudscraper floor excludes earlier releases
+that can install Js2Py affected by CVE-2024-28397. The `[build-system]`
+requirements pin setuptools to 84.2.1. The urllib3
 floor covers HTTPS proxy TLS and streamed response security fixes. The certifi
 floor includes the November root removals. The curl-cffi prerelease floor
 includes the fix for CVE-2026-124851 in Zstandard 1.6.0. The offline Kick
