@@ -605,12 +605,11 @@ backend's 12-sample group limit and one-sample-per-label limit are shared per
 process and output directory, so a later run may retain fewer samples. An exact
 prior payload can reuse its deterministic path; a different payload for that
 event key is rejected even if group slots remain. This mode also requires the
-shared capture flag and debug logging. It also has independent three-frame
-quotas for emote-bearing text and replies. When both Twitch modes are enabled,
-their limits are additive: at most 21 clean-traffic raw-frame samples, with one
-frame potentially appearing in multiple quotas. Capture occurs before live
-deduplication and output filtering; separate drift samples can add files and
-overlap unknown fallback frames.
+shared capture flag and debug logging. It also has independent quotas for
+emote-bearing text and replies. Capture occurs before live deduplication and
+output filtering. See the
+[Twitch sampling limits](twitch-integration-guide.md#clean-run-raw-frame-sampling)
+for the combined quota and drift samples.
 
 Set `CHAT_DOWNLOADER_CAPTURE_KICK_FRAMES=1` to capture up to three successfully
 parsed raw Kick WebSocket frames per normalized event type across reconnects.

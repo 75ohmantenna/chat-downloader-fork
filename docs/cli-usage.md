@@ -420,11 +420,10 @@ Debug and automation:
   capture-path logs.
   Backend group and per-label quotas are shared per process and output
   directory, so later runs can retain fewer or reuse only an exact prior
-  payload. The event mode also has independent three-frame quotas for
-  emote-bearing text and replies. If both Twitch modes are enabled, the ceiling
-  is 21 clean-traffic raw-frame samples, and one frame can appear in multiple
-  quotas. Capture precedes live deduplication and output filtering; drift
-  samples can be additional.
+  payload. The event mode also has independent quotas for emote-bearing text
+  and replies. Capture precedes live deduplication and output filtering. See
+  the [Twitch sampling limits](twitch-integration-guide.md#clean-run-raw-frame-sampling)
+  for the combined quota and drift samples.
 - With both that setting and `CHAT_DOWNLOADER_CAPTURE_KICK_FRAMES=1`, Kick also
   captures the first three successfully parsed samples per normalized event
   type and source for clean-run schema review. WebSocket frames and public REST

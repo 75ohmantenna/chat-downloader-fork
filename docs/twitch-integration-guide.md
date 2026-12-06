@@ -446,6 +446,8 @@ These are structural offline checks; no network access is required.
 
 ## Capture and Fix Parser Drift
 
+### Clean-run raw-frame sampling
+
 For a bounded clean-run inspection of ordinary IRC traffic, enable
 `CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES=1`,
 `CHAT_DOWNLOADER_CAPTURE_TWITCH_IRC_FRAMES=1`, and debug logging. The first
@@ -499,9 +501,14 @@ each shape. The shared backend caps these labels at three files each and their
 group at six, with the same process/output-directory scope and sanitization as
 other captures.
 
-Together, the first-three and event-diverse modes capture at most
-21 clean-traffic raw-frame samples: three first-arrival samples, 12 event-key
-samples, and six text-shape samples. Quotas can retain the same frame, so
+| Mode or quota | Maximum samples per run |
+| --- | --- |
+| First-three mode | 3 |
+| Event-diverse event keys | 12 |
+| Text shapes | 6 |
+| Both modes combined | 21 |
+
+Quotas can retain the same frame, so
 review all captured public chat data before sharing it. Drift samples for
 unknown types, tags, actions, and shapes use their own limits and are not part
 of this clean-traffic maximum. Both raw modes run after parsing but before live
@@ -509,6 +516,8 @@ message deduplication and type or group filtering, so they can retain
 duplicates or records excluded from normal JSONL/TXT output. An unknown frame
 can also appear in both its drift sample and the event mode's raw-action
 fallback.
+
+### Drift samples and fixture promotion
 
 When a live IRC message or GraphQL response contains an unknown type, tag, or
 shape, the runtime emits a drift diagnostic and saves a sanitized snapshot when

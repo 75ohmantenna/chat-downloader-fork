@@ -223,22 +223,23 @@ def test_twitch_guide_documents_exact_live_diagnostic_fields() -> None:
     assert documented == list(_TwitchLiveDiagnostics().summary)
 
 
-def test_twitch_capture_guides_document_code_derived_clean_traffic_limit() -> None:
-    """Keep duplicated user-facing capture limits aligned with implementation."""
-    expected = (
-        _SUCCESSFUL_FRAME_CAPTURE_LIMIT
-        + _EVENT_FRAME_CAPTURE_LIMIT
-        + 2 * _TEXT_SHAPE_CAPTURE_LIMIT
+def test_twitch_guide_documents_code_derived_sampling_limits() -> None:
+    """Keep the canonical sampling table aligned with the capture budgets."""
+    section = _section(
+        TWITCH_REFERENCE.read_text(encoding="utf-8"), "### Clean-run raw-frame sampling"
     )
-    phrase = f"{expected} clean-traffic raw-frame samples"
-
-    for reference in (
-        CLI_REFERENCE,
-        API_REFERENCE,
-        TWITCH_REFERENCE,
-        ROOT / "docs" / "development-workflow-guide.md",
-    ):
-        assert phrase in reference.read_text(encoding="utf-8"), reference.name
+    rows = re.findall(r"^\|([^|]+)\|\s*(\d+)\s*\|", section, re.MULTILINE)
+    limits = {name.strip(): int(limit) for name, limit in rows}
+    assert len(limits) == len(rows), "duplicate sampling quota"
+    shapes = 2 * _TEXT_SHAPE_CAPTURE_LIMIT
+    assert limits == {
+        "First-three mode": _SUCCESSFUL_FRAME_CAPTURE_LIMIT,
+        "Event-diverse event keys": _EVENT_FRAME_CAPTURE_LIMIT,
+        "Text shapes": shapes,
+        "Both modes combined": _SUCCESSFUL_FRAME_CAPTURE_LIMIT
+        + _EVENT_FRAME_CAPTURE_LIMIT
+        + shapes,
+    }
 
 
 def test_cli_reference_mentions_only_real_cli_flags() -> None:
