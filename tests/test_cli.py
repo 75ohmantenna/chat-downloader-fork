@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import io
 import logging
 import socket
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stderr
 from unittest.mock import patch
 
 import pytest
@@ -177,6 +178,31 @@ def test_logging_controls(flags, level, disabled) -> None:
     assert "logging" not in kwargs
     assert kwargs["quiet"] is ("--quiet" in flags)
     assert kwargs["pause_on_debug"] is ("--testing" in flags)
+
+
+def test_cli_logging_follows_redirects_and_does_not_emit_child_warnings_when_muted():
+    child = logging.getLogger("urllib3.connectionpool")
+    state = [(logger.handlers[:], logger.level, logger.disabled) for logger in loggers]
+
+    def emit(**_options):
+        child.warning("synthetic connection warning")
+        return RunResult(success=True)
+
+    enabled, muted, next_stream = io.StringIO(), io.StringIO(), io.StringIO()
+    with patch("chat_downloader.cli.run", emit):
+        with redirect_stderr(enabled):
+            main([URL, "--logging", "warning"])
+        with redirect_stderr(muted):
+            main([URL, "--logging", "none"])
+        with redirect_stderr(next_stream):
+            main([URL, "--logging", "warning"])
+
+    assert enabled.getvalue().count("synthetic connection warning") == 1
+    assert muted.getvalue() == ""
+    assert next_stream.getvalue().count("synthetic connection warning") == 1
+    assert [
+        (logger.handlers, logger.level, logger.disabled) for logger in loggers
+    ] == state
 
 
 @pytest.mark.parametrize("flag", ["pause_on_debug", "exit_on_debug"])

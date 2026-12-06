@@ -39,9 +39,7 @@ def restore_loggers():
         )
         for logger in dbg.loggers
     ]
-    handlers = {dbg.handler}
-    for logger in dbg.loggers:
-        handlers.update(logger.handlers)
+    handlers = {handler for logger in dbg.loggers for handler in logger.handlers}
     handler_state = [
         (handler, list(handler.filters), handler.level, handler.formatter)
         for handler in handlers

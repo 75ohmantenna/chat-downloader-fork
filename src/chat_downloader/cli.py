@@ -116,6 +116,7 @@ def _run_cli(cli_args: Sequence[str] | None) -> None:
         disable_logger()
     else:
         set_log_level(args.logging)
+        install_cli_log_handler(args.logging)
 
     args_dict = vars(args).copy()
     for cli_only in ("logging", "testing", "verbose"):
@@ -139,7 +140,6 @@ def main(cli_args: Sequence[str] | None = None) -> None:
                 restore.callback(logger.setLevel, logger.level)
                 restore.callback(setattr, logger, "disabled", logger.disabled)
             _install_cli_signal_handlers(restore)
-            install_cli_log_handler()
             try:
                 _run_cli(cli_args)
             finally:

@@ -57,18 +57,18 @@ def test_disable_logger_suppresses_output(caplog):
 
 
 def test_console_handlers_install_only_when_cli_requests_them():
-    assert dbg.handler not in dbg.logger.handlers
-    assert dbg.handler not in logging.getLogger("urllib3").handlers
-    dbg.install_cli_log_handler()
-    dbg.install_cli_log_handler()
-    assert dbg.logger.handlers.count(dbg.handler) == 1
-    assert logging.getLogger("urllib3").handlers.count(dbg.handler) == 1
+    prior = [logger.handlers[:] for logger in dbg.loggers]
+    handler = dbg.install_cli_log_handler()
+    assert [logger.handlers for logger in dbg.loggers] == [
+        [*handlers, handler] for handlers in prior
+    ]
 
 
 def test_cli_log_timestamp_uses_utc_clock_time():
     record = logging.LogRecord("test", logging.DEBUG, "", 0, "message", (), None)
     record.created = 1577841675.0
-    assert dbg.handler.format(record) == ("[2020-01-01 01:21:15 UTC] [DEBUG] message")
+    handler = dbg.install_cli_log_handler()
+    assert handler.format(record) == ("[2020-01-01 01:21:15 UTC] [DEBUG] message")
 
 
 @pytest.mark.parametrize(

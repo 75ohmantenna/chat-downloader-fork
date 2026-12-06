@@ -715,8 +715,10 @@ def test_preflight_does_not_cache_directory_safety(sample_dir):
     assert list(sample_dir.iterdir()) == []
 
 
-def test_logging_fixture_restores_logger_and_shared_handler_configuration():
-    logger, handler = dbg.logger, dbg.handler
+def test_logging_fixture_restores_logger_and_handler_configuration():
+    logger = dbg.logger
+    handler = logging.NullHandler()
+    logger.addHandler(handler)
     logger_state = (
         logger.handlers[:],
         logger.filters[:],
@@ -742,3 +744,4 @@ def test_logging_fixture_restores_logger_and_shared_handler_configuration():
         logger.propagate,
     ) == logger_state
     assert (handler.filters, handler.level, handler.formatter) == handler_state
+    logger.removeHandler(handler)

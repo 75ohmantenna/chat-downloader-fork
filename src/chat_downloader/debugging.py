@@ -11,7 +11,7 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from enum import Enum
-from typing import TYPE_CHECKING, Any, TextIO, cast
+from typing import TYPE_CHECKING, Any, TextIO
 
 from .metadata import __program__ as logger_name
 from .redaction import render_for_log, sanitize_for_log
@@ -183,12 +183,20 @@ class _SafeLogFilter(logging.Filter):
         return True
 
 
-handler = logging.StreamHandler()
-if supports_colour(handler.stream):
-    import colorlog
+logger = logging.getLogger(logger_name)
+logger.addHandler(logging.NullHandler())
+logger.addFilter(_SafeLogFilter())
 
-    handler.setFormatter(
-        colorlog.ColoredFormatter(
+loggers = [logging.getLogger(name) for name in (logger_name, "urllib3")]
+
+
+def install_cli_log_handler(level: str = "NOTSET") -> logging.Handler:
+    """Attach a fresh console handler bound to this invocation's stderr."""
+    handler = logging.StreamHandler()
+    if supports_colour(handler.stream):
+        import colorlog
+
+        formatter: logging.Formatter = colorlog.ColoredFormatter(
             "[%(asctime)s UTC] [%(log_color)s%(levelname)s%(reset)s] %(message)s",
             datefmt="%Y-%m-%d %H:%M:%S",
             stream=handler.stream,
@@ -199,33 +207,19 @@ if supports_colour(handler.stream):
                 "ERROR": "red",
                 "CRITICAL": "bold_red",
             },
-        ),
-    )
-
-else:  # fallback support
-    handler.setFormatter(
-        logging.Formatter(
+        )
+    else:
+        formatter = logging.Formatter(
             "[%(asctime)s UTC] [%(levelname)s] %(message)s",
             datefmt="%Y-%m-%d %H:%M:%S",
         )
-    )
-
-cast("logging.Formatter", handler.formatter).converter = time.gmtime
-
-handler.addFilter(_SafeLogFilter())
-
-logger = logging.getLogger(logger_name)
-logger.addHandler(logging.NullHandler())
-logger.addFilter(_SafeLogFilter())
-
-loggers = [logging.getLogger(name) for name in (logger_name, "urllib3")]
-
-
-def install_cli_log_handler() -> None:
-    """Attach the console handler when the CLI owns logging configuration."""
+    formatter.converter = time.gmtime
+    handler.setFormatter(formatter)
+    handler.setLevel(level.upper())
+    handler.addFilter(_SafeLogFilter())
     for configured_logger in loggers:
-        if handler not in configured_logger.handlers:
-            configured_logger.addHandler(handler)
+        configured_logger.addHandler(handler)
+    return handler
 
 
 def set_log_level(level: str) -> None:

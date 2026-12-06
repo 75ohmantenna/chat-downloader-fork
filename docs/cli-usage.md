@@ -399,6 +399,8 @@ Debug and automation:
   permitted redirects, ending before HTML or JSON parsing.
   Log color follows stderr's terminal capability independently of stdout.
   Redirected stderr stays plain text so offline inspectors can read its summaries.
+  Each CLI invocation uses its current stderr. `--logging none` disables its
+  console diagnostics, including warnings from the HTTP transport.
 - With `CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES=1`, Kick captures bounded,
   sanitized samples for unknown or malformed REST/Pusher payloads; see the
   Kick integration guide for storage and review guidance.
