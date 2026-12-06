@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import gzip
 import re
+import sys
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -10,6 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 import requests
+from cloudscraper import CloudScraper
 from curl_cffi import Curl
 
 from chat_downloader.sites.kick import http_session
@@ -69,6 +71,19 @@ def test_curl_cffi_uses_moving_chrome_alias_without_overriding_identity() -> Non
         assert "User-Agent" not in session.headers
     finally:
         session.close()
+
+
+@pytest.mark.parametrize("fallback", [CloudScraper, requests.Session])
+def test_real_fallback_when_kick_http_backend_is_unavailable(monkeypatch, fallback):
+    monkeypatch.setitem(sys.modules, "curl_cffi", None)
+    if fallback is requests.Session:
+        monkeypatch.setitem(sys.modules, "cloudscraper", None)
+
+    with closing(http_session.create_kick_session(trust_env=False)) as session:
+        assert type(session) is fallback
+        assert session.headers["Accept"] == "application/json, text/plain, */*"
+        assert session.headers["Referer"] == "https://kick.com/"
+        assert session.trust_env is False
 
 
 def test_loaded_curl_backend_uses_patched_native_libraries() -> None:

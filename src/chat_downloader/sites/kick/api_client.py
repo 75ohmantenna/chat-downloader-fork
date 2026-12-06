@@ -280,7 +280,7 @@ class KickApiClient:
         return self._session
 
     def close(self) -> None:
-        """Close the owned HTTP sessions exactly once."""
+        """Attempt every owned session close, preserving the first unexpected error."""
         if self._closed:
             return
         self._closed = True
@@ -290,11 +290,17 @@ class KickApiClient:
                 alternate is not item for item in sessions
             ):
                 sessions.append(alternate)
+        first_error: Exception | None = None
         for session in sessions:
             try:
                 session.close()
             except (OSError, RuntimeError) as error:
                 logger.debug("Error closing Kick API session: %s", error)
+            except Exception as error:  # noqa: BLE001 — finish all owned cleanup
+                if first_error is None:
+                    first_error = error
+        if first_error is not None:
+            raise first_error
 
 
 def _classify_response(

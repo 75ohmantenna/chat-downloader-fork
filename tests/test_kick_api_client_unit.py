@@ -241,6 +241,21 @@ def test_close_is_idempotent_and_use_after_close_fails(caplog, broken):
         client.fetch_channel("examplechannel")
 
 
+def test_close_attempts_all_kick_sessions_after_unexpected_backend_error():
+    primary, mobile, web = (FakeKickSession() for _ in range(3))
+    primary.close = Mock(side_effect=ValueError("primary close failed"))
+    mobile.close = Mock(side_effect=TypeError("mobile close failed"))
+    client = KickApiClient(session=primary, mobile_session=mobile, web_session=web)
+
+    with pytest.raises(ValueError, match="primary close failed"):
+        client.close()
+
+    client.close()
+    primary.close.assert_called_once_with()
+    mobile.close.assert_called_once_with()
+    assert web.close_calls == 1
+
+
 @pytest.mark.parametrize(
     ("method", "args", "response", "error", "match"),
     [

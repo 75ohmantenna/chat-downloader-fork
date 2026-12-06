@@ -43,7 +43,7 @@ def create_kick_session(
     return cast("_KickSession", session)
 
 
-def _try_curl_cffi() -> Any | None:  # pragma: no cover
+def _try_curl_cffi() -> Any | None:
     """Try a curl-cffi session with its current Chrome TLS fingerprint."""
     try:
         from curl_cffi import requests as curl_requests
@@ -57,7 +57,7 @@ def _try_curl_cffi() -> Any | None:  # pragma: no cover
         return session
 
 
-def _try_cloudscraper() -> Any | None:  # pragma: no cover
+def _try_cloudscraper() -> Any | None:
     """Try a cloudscraper session for simpler JavaScript challenges."""
     try:
         import cloudscraper
@@ -71,7 +71,7 @@ def _try_cloudscraper() -> Any | None:  # pragma: no cover
         return session
 
 
-def _make_plain_session() -> requests.Session:  # pragma: no cover
+def _make_plain_session() -> requests.Session:
     """Create the final plain-requests fallback."""
     session = requests.Session()
     session.headers.update(_plain_browser_headers())
