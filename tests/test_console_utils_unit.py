@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import sys
 from types import SimpleNamespace
 
@@ -33,6 +34,15 @@ def test_safe_print_writes_to_text_stream() -> None:
     assert out.getvalue() == "a-b!"
 
 
+@pytest.mark.parametrize("newline", [None, "\n", "\r\n"])
+def test_safe_print_preserves_the_destination_newline_policy(newline) -> None:
+    buffer = io.BytesIO()
+    out = io.TextIOWrapper(buffer, encoding="ascii", newline=newline)
+    console_utils.safe_print("猫", out=out, flush=True)
+    expected = os.linesep if newline is None else newline
+    assert buffer.getvalue() == (r"\u732b" + expected).encode("ascii")
+
+
 @pytest.mark.parametrize(
     ("encoding", "expected"),
     [
@@ -46,7 +56,7 @@ def test_safe_print_preserves_unencodable_characters(
     encoding, expected, errors
 ) -> None:
     buffer = io.BytesIO()
-    out = io.TextIOWrapper(buffer, encoding=encoding, errors=errors)
+    out = io.TextIOWrapper(buffer, encoding=encoding, errors=errors, newline="\n")
     console_utils.safe_print("Aé漢😀B", out=out, flush=True)
     assert buffer.getvalue() == expected
 
@@ -54,7 +64,7 @@ def test_safe_print_preserves_unencodable_characters(
 @pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16", "iso2022_jp"])
 def test_safe_print_preserves_encoder_state_with_other_text_writes(encoding) -> None:
     buffer = io.BytesIO()
-    out = io.TextIOWrapper(buffer, encoding=encoding)
+    out = io.TextIOWrapper(buffer, encoding=encoding, newline="\n")
     out.write("first\n")
     console_utils.safe_print("日本語", out=out)
     out.write("middle\n")
@@ -64,7 +74,7 @@ def test_safe_print_preserves_encoder_state_with_other_text_writes(encoding) -> 
 
 def test_safe_print_escapes_before_advancing_a_stateful_encoder() -> None:
     buffer = io.BytesIO()
-    out = io.TextIOWrapper(buffer, encoding="iso2022_jp")
+    out = io.TextIOWrapper(buffer, encoding="iso2022_jp", newline="\n")
     console_utils.safe_print("日本😀", out=out)
     console_utils.safe_print("語", out=out, flush=True)
     assert buffer.getvalue().decode("iso2022_jp") == "日本\\U0001f600\n語\n"
@@ -73,7 +83,7 @@ def test_safe_print_escapes_before_advancing_a_stateful_encoder() -> None:
 @pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])
 def test_safe_print_first_unencodable_record_keeps_stream_signature(encoding) -> None:
     buffer = io.BytesIO()
-    out = io.TextIOWrapper(buffer, encoding=encoding)
+    out = io.TextIOWrapper(buffer, encoding=encoding, newline="\n")
     console_utils.safe_print("\ud800", out=out, flush=True)
     assert buffer.getvalue() == "\\ud800\n".encode(encoding)
 
@@ -81,7 +91,7 @@ def test_safe_print_first_unencodable_record_keeps_stream_signature(encoding) ->
 @pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])
 def test_safe_print_explicit_encoding_preserves_repeated_records(encoding) -> None:
     buffer = io.BytesIO()
-    out = io.TextIOWrapper(buffer, encoding="ascii")
+    out = io.TextIOWrapper(buffer, encoding="ascii", newline="\n")
     console_utils.safe_print("one", out=out, encoding=encoding)
     console_utils.safe_print("two", out=out, encoding=encoding, flush=True)
     assert buffer.getvalue().decode(encoding) == "one\ntwo\n"
@@ -89,7 +99,7 @@ def test_safe_print_explicit_encoding_preserves_repeated_records(encoding) -> No
 
 def test_safe_print_escapes_without_changing_destination_error_policy() -> None:
     buffer = io.BytesIO()
-    out = io.TextIOWrapper(buffer, encoding="ascii", errors="strict")
+    out = io.TextIOWrapper(buffer, encoding="ascii", errors="strict", newline="\n")
     console_utils.safe_print("猫", out=out, flush=True)
     assert buffer.getvalue() == b"\\u732b\n"
     with pytest.raises(UnicodeEncodeError):
