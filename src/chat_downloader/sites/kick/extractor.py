@@ -26,6 +26,7 @@ from .api_client import KickApiClient
 from .clip_service import get_clip_chat as build_clip_chat
 from .constants import VALID_URLS
 from .errors import KickCountryBlocked, KickError
+from .live_counters import MANIFEST_FIELDS
 from .live_service import get_chat_by_channel as build_channel_chat
 from .replay_service import get_vod_chat as build_vod_chat
 
@@ -42,6 +43,7 @@ class KickChatDownloader(BaseChatDownloader):
     """Download unauthenticated Kick live, VOD, or clip chat (URLs above)."""
 
     _NAME = "kick.com"
+    _MANIFEST_FIELDS = MANIFEST_FIELDS
 
     _SITE_DEFAULT_PARAMS: ClassVar[dict[str, str]] = {
         "format": "kick",

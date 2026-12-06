@@ -11,10 +11,13 @@ from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from chat_downloader.request_profiles import REQUEST_PROFILES
+from chat_downloader.sites._manifest_fields import ManifestFields
 from chat_downloader.utils.capture_reader import read_capture_lines
 from chat_downloader.utils.json_types import get_dict, get_str
 
 from .constants_message import _MESSAGE_TYPES, REPLAY_NOTICE_TIMESTAMP_SOURCE
+from .message_pipeline import NonEmissionReason
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -22,7 +25,7 @@ if TYPE_CHECKING:
 # Known UI controls are emitted by the all-types filter but are deliberately
 # excluded from selectable message groups.
 _KNOWN_TYPES = frozenset(_MESSAGE_TYPES) - {"all"} | {"tooltip", "remove_banner"}
-_PROFILES = {"youtube_web", "youtube_android", "youtube_ios", "twitch_web"}
+_PROFILES = set(REQUEST_PROFILES)
 _VIEWS = {"Top chat", "Live chat", "Top chat replay", "Live chat replay"}
 _INVALID_SUMMARY = "invalid_run_summary"
 _COUNTERS = (
@@ -38,6 +41,31 @@ _COUNTERS = (
     "network_error_count",
     "json_error_count",
     "parse_error",
+)
+
+MANIFEST_FIELDS = ManifestFields(
+    counters=(
+        *_COUNTERS,
+        "poll_count",
+        "processed_action_count",
+        "emitted_message_count",
+        "channel_overlap_suppressed_count",
+        "replay_timestamp_missing_count",
+        "replay_zero_offset_without_timestamp_count",
+        "replay_repeated_page_count",
+        "initial_replay_recovery_attempt_count",
+        "initial_replay_recovery_success_count",
+        "initial_live_recovery_attempt_count",
+        "initial_live_recovery_success_count",
+    ),
+    labels={
+        "initial_request_profile": _PROFILES,
+        "active_request_profile": _PROFILES,
+        "chat_view": _VIEWS,
+    },
+    grouped_counters={
+        "non_emission_counts": tuple(reason.value for reason in NonEmissionReason)
+    },
 )
 
 

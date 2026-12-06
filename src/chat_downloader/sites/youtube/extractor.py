@@ -8,6 +8,7 @@ from typing import Any, ClassVar
 
 from chat_downloader.sites.base import BaseChatDownloader
 
+from .capture_inspection import MANIFEST_FIELDS
 from .chat_streams import YouTubeChatStreamsMixin
 from .chat_users_retrieval import YouTubeChatUsersRetrievalMixin
 from .chat_users_router import YouTubeChatUsersRouterMixin
@@ -65,6 +66,7 @@ class YouTubeChatDownloader(
         return has_login_info and bool(yt_sapisid or yt_1psapisid or yt_3psapisid)
 
     _NAME = "youtube.com"
+    _MANIFEST_FIELDS = MANIFEST_FIELDS
 
     # Ongoing/recently-ended broadcast statuses (see playability classification).
     _LIVE_STATUSES: ClassVar[frozenset[str]] = frozenset({"live", "post_live"})

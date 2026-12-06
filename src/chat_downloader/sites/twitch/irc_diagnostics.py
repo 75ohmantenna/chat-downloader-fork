@@ -16,6 +16,8 @@ from chat_downloader.redaction import (
     capture_debug_sample,
     sanitize_for_log,
 )
+from chat_downloader.sites._manifest_fields import ManifestFields
+from chat_downloader.sites.proxy import TLS_DIAGNOSTIC_CIPHERS, TLS_DIAGNOSTIC_VERSIONS
 
 from .constants import (
     ACTION_TYPE_REMAPPING,
@@ -89,36 +91,45 @@ def _is_benign_control_frame(frame_prefix: str) -> bool:
     return _is_benign_unmatched_irc_frame(frame_prefix)
 
 
+MANIFEST_FIELDS = ManifestFields(
+    counters=(
+        "optional_metadata_degradation_count",
+        "optional_metadata_primary_team_service_error_count",
+        "connection_setup_duration_ms",
+        "connection_setup_max_duration_ms",
+        "reconnect_outage_duration_ms",
+        "reconnect_outage_max_duration_ms",
+        "connection_attempt_count",
+        "connection_success_count",
+        "connection_setup_failure_count",
+        "reconnect_count",
+        "server_reconnect_requested_count",
+        "received_irc_chunk_count",
+        "received_irc_frame_count",
+        "benign_irc_control_frame_count",
+        "parsed_irc_message_count",
+        "receive_timeout_count",
+        "idle_watchdog_expiration_count",
+        "keepalive_ping_sent_count",
+        "keepalive_ping_received_count",
+        "keepalive_pong_sent_count",
+        "keepalive_pong_received_count",
+        "duplicate_message_suppressed_count",
+        "filtered_message_count",
+        "live_emitted_count",
+    ),
+    labels={
+        "irc_tls_version": TLS_DIAGNOSTIC_VERSIONS,
+        "irc_tls_cipher": TLS_DIAGNOSTIC_CIPHERS,
+    },
+)
+
+
 class _TwitchLiveDiagnostics:
     """Fixed-schema counters for one Twitch live IRC run."""
 
     def __init__(self) -> None:
-        self.summary: dict[str, object] = {
-            "optional_metadata_degradation_count": 0,
-            "optional_metadata_primary_team_service_error_count": 0,
-            "connection_setup_duration_ms": 0,
-            "connection_setup_max_duration_ms": 0,
-            "reconnect_outage_duration_ms": 0,
-            "reconnect_outage_max_duration_ms": 0,
-            "connection_attempt_count": 0,
-            "connection_success_count": 0,
-            "connection_setup_failure_count": 0,
-            "reconnect_count": 0,
-            "server_reconnect_requested_count": 0,
-            "received_irc_chunk_count": 0,
-            "received_irc_frame_count": 0,
-            "benign_irc_control_frame_count": 0,
-            "parsed_irc_message_count": 0,
-            "receive_timeout_count": 0,
-            "idle_watchdog_expiration_count": 0,
-            "keepalive_ping_sent_count": 0,
-            "keepalive_ping_received_count": 0,
-            "keepalive_pong_sent_count": 0,
-            "keepalive_pong_received_count": 0,
-            "duplicate_message_suppressed_count": 0,
-            "filtered_message_count": 0,
-            "live_emitted_count": 0,
-        }
+        self.summary: dict[str, object] = dict.fromkeys(MANIFEST_FIELDS.counters, 0)
         self._outage_started: float | None = None
 
     @contextmanager

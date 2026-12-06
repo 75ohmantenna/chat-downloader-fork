@@ -26,10 +26,20 @@ from .chat_pipeline import configure_chat
 
 if TYPE_CHECKING:
     import re
+    from collections.abc import Mapping
 
     from chat_downloader.models import ChatRequest
     from chat_downloader.sites.base import BaseChatDownloader
     from chat_downloader.sites.models import Chat
+
+
+def select_manifest_diagnostics(state: Mapping[str, object]) -> dict[str, object]:
+    """Apply registered provider schemas even when capture setup returned no chat."""
+    return {
+        key: value
+        for site in get_all_sites()
+        for key, value in site._MANIFEST_FIELDS.select(state).items()
+    }
 
 
 class _SiteSessionOwner(Protocol):

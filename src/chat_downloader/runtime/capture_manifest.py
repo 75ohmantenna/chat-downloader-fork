@@ -11,13 +11,12 @@ from typing import TYPE_CHECKING
 from chat_downloader.metadata import __version__
 from chat_downloader.output._artifact_hash import _ArtifactContentError
 from chat_downloader.redaction import sanitize_for_log
-from chat_downloader.request_profiles import REQUEST_PROFILES
-from chat_downloader.sites.proxy import TLS_DIAGNOSTIC_CIPHERS, TLS_DIAGNOSTIC_VERSIONS
 from chat_downloader.utils.atomic_files import atomic_text_file
 from chat_downloader.utils.filename_utils import output_path_identity
 from chat_downloader.utils.time_utils import ensure_seconds
 
 from .capture_verification import _artifact_signature, _capture_bytes
+from .site_dispatch import select_manifest_diagnostics
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -64,122 +63,6 @@ def has_record_loss(state: Mapping[str, object]) -> bool:
             "prior_record_loss",
         )
     )
-
-
-def _manifest_diagnostics(state: Mapping[str, object]) -> dict[str, object]:
-    """Select bounded capture counters without retaining arbitrary adapter data."""
-    counters: dict[str, object] = {
-        key: state[key]
-        for key in (
-            "poll_count",
-            "processed_action_count",
-            "emitted_message_count",
-            "channel_overlap_suppressed_count",
-            "parse_error",
-            "continuation_request_count",
-            "continuation_retry_count",
-            "http_error_count",
-            "network_error_count",
-            "json_error_count",
-            "bootstrap_request_count",
-            "bootstrap_http_error_count",
-            "bootstrap_network_error_count",
-            "bootstrap_fallback_count",
-            "bootstrap_profile_switch_count",
-            "continuation_profile_switch_count",
-            "replay_timestamp_missing_count",
-            "replay_zero_offset_without_timestamp_count",
-            "replay_repeated_page_count",
-            "initial_replay_recovery_attempt_count",
-            "initial_replay_recovery_success_count",
-            "initial_live_recovery_attempt_count",
-            "initial_live_recovery_success_count",
-            "websocket_frame_count",
-            "control_frame_count",
-            "parsed_event_count",
-            "unsupported_event_count",
-            "unknown_message_type_count",
-            "malformed_event_count",
-            "invalid_websocket_frame_count",
-            "websocket_reconnect_count",
-            "pusher_error_count",
-            "pusher_key_recovery_count",
-            "pusher_connection_count",
-            "centrifugo_connection_count",
-            "public_state_poll_count",
-            "public_state_poll_failure_count",
-            "public_subscription_count",
-            "synthetic_frame_count",
-            "last_websocket_frame_timestamp",
-            "last_rest_snapshot_timestamp",
-            "preloaded_emitted_count",
-            "startup_backfill_emitted_count",
-            "history_recovery_failure_count",
-            "live_emitted_count",
-            "optional_metadata_degradation_count",
-            "optional_metadata_primary_team_service_error_count",
-            "connection_setup_duration_ms",
-            "connection_setup_max_duration_ms",
-            "reconnect_outage_duration_ms",
-            "reconnect_outage_max_duration_ms",
-            "connection_attempt_count",
-            "connection_success_count",
-            "connection_setup_failure_count",
-            "reconnect_count",
-            "server_reconnect_requested_count",
-            "received_irc_chunk_count",
-            "received_irc_frame_count",
-            "benign_irc_control_frame_count",
-            "parsed_irc_message_count",
-            "receive_timeout_count",
-            "idle_watchdog_expiration_count",
-            "keepalive_ping_sent_count",
-            "keepalive_ping_received_count",
-            "keepalive_pong_sent_count",
-            "keepalive_pong_received_count",
-            "duplicate_message_suppressed_count",
-            "filtered_message_count",
-            "reconnect_backfill_emitted_count",
-            "reconnect_backfill_truncated_count",
-            "reconnect_backfill_truncated_microseconds",
-        )
-        if type(value := state.get(key)) is int and value >= 0
-    }
-    for key in ("initial_request_profile", "active_request_profile"):
-        value = state.get(key)
-        if isinstance(value, str) and value in REQUEST_PROFILES:
-            counters[key] = value
-    for key, allowed in (
-        ("irc_tls_version", TLS_DIAGNOSTIC_VERSIONS),
-        ("irc_tls_cipher", TLS_DIAGNOSTIC_CIPHERS),
-    ):
-        value = state.get(key)
-        if isinstance(value, str) and value in allowed:
-            counters[key] = value
-    view = state.get("chat_view")
-    if isinstance(view, str) and view in {
-        "Top chat",
-        "Live chat",
-        "Top chat replay",
-        "Live chat replay",
-    }:
-        counters["chat_view"] = view
-    reasons = state.get("non_emission_counts")
-    if isinstance(reasons, dict):
-        counters["non_emission_counts"] = {
-            key: reasons[key]
-            for key in (
-                "known ignored/control actions",
-                "known ignored renderers",
-                "unparsed actions",
-                "invalid messages",
-                "message type/group filtered",
-                "time-range filtered",
-                "time-range stop",
-            )
-            if type(value := reasons.get(key)) is int and value >= 0
-        }
-    return counters
 
 
 def _time_window(parameters: Mapping[str, object]) -> dict[str, float | None]:
@@ -326,7 +209,9 @@ class RunManifest:
             ),
             "message_type_counts": result.message_type_counts,
             "elapsed_seconds": result.elapsed_seconds,
-            "provider_diagnostics": _manifest_diagnostics(result.provider_diagnostics),
+            "provider_diagnostics": select_manifest_diagnostics(
+                result.provider_diagnostics
+            ),
             "prefetched_after_deadline_count": result.prefetched_after_deadline_count,
             "deadline_prefetch_count_complete": result.deadline_prefetch_count_complete,
             "recording": {

@@ -18,6 +18,7 @@ from chat_downloader.models import (
     get_field_default,
 )
 
+from ._manifest_fields import ManifestFields
 from .retry import retry as perform_retry
 from .session import ChatDownloaderSession, CookieSpec
 
@@ -132,6 +133,7 @@ class BaseChatDownloader:
     _cookie_rotation_warned: bool
 
     _NAME: str | None = None
+    _MANIFEST_FIELDS = ManifestFields()
 
     # Status values that mark an ongoing or recently-ended live broadcast.
     # Sites that distinguish live from replay override this; the base default is

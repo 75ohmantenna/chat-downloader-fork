@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from chat_downloader.sites._manifest_fields import ManifestFields
+
 # Keep the published counter order. None marks counters required in every summary.
 LIVE_COUNTER_DEFAULTS: dict[str, int | None] = {
     "websocket_frame_count": None,
@@ -30,3 +32,11 @@ LIVE_COUNTER_DEFAULTS: dict[str, int | None] = {
     "reconnect_backfill_truncated_count": 0,
     "reconnect_backfill_truncated_microseconds": 0,
 }
+
+MANIFEST_FIELDS = ManifestFields(
+    counters=(
+        *LIVE_COUNTER_DEFAULTS,
+        "last_websocket_frame_timestamp",
+        "last_rest_snapshot_timestamp",
+    )
+)

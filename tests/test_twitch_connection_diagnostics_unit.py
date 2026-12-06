@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from chat_downloader.runtime.capture_manifest import _manifest_diagnostics
+from chat_downloader.runtime.site_dispatch import select_manifest_diagnostics
 from chat_downloader.sites.proxy import SSLTransport, tls_socket_diagnostics
 from chat_downloader.sites.twitch import irc_diagnostics, irc_transport, live_service
 from tests.test_twitch_live_service_unit import _downloader, _live, _request
@@ -154,12 +154,14 @@ def test_manifest_filters_connection_diagnostics():
         "optional_metadata_primary_team_service_error_count": 1,
         "private_peer": "PRIVATE",
     }
-    assert _manifest_diagnostics(state) == {
+    assert select_manifest_diagnostics(state) == {
         key: value
         for key, value in state.items()
         if key not in {"private_peer", "reconnect_outage_duration_ms"}
     }
     assert (
-        _manifest_diagnostics({"irc_tls_version": "PRIVATE", "irc_tls_cipher": []})
+        select_manifest_diagnostics(
+            {"irc_tls_version": "PRIVATE", "irc_tls_cipher": []}
+        )
         == {}
     )

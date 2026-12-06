@@ -265,6 +265,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `proxy.py` | Shared proxy resolution and TLS tunneling for live transports |
 | `retry.py` | Shared retry and debug-only bounded reconnect back-off orchestration |
 | `filters.py` | Canonical message-type/group validation, wildcard selection, and per-message time filtering |
+| `_manifest_fields.py` | Provider schemas that validate content-free counters and labels for run manifests |
 | `models.py` | `Chat` (result model: metadata, iteration, close facade), `Image`; compatibility re-export of `models.SiteDefault`. Output and deduplication are delegated to `_ChatOutputDispatcher` |
 | `output_dispatch.py` | `configure_outputs` and `_ChatOutputDispatcher` own lazy output configuration, collective writer setup, grouped raw/formatted dispatch, artifact observations, accepted-write evidence and rollback, and shutdown |
 | `remap.py` | `Remapper`: field-rename and transform machinery |
