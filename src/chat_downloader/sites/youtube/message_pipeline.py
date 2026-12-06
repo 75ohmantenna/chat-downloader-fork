@@ -154,7 +154,7 @@ def _check_time_filter(
 
 
 def process_pipeline_action(
-    action: dict[str, Any],
+    action: JSONDict,
     offset: float,
     msg_filter: MessageFilter,
     time_filter: TimeRangeFilter | None,

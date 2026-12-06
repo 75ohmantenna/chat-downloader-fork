@@ -107,8 +107,9 @@ narrowing accessors such as `get_str`, `get_int`, `get_dict`, `get_list`, and
 `dict[str, Any]` when a `TypedDict` would require a large optional-field schema
 or fight incremental construction.
 
-The test caps textual occurrences of `Any` in each source module. Lower the
-cap when related typing work removes occurrences.
+The test caps references to the imported `Any` type in each source module.
+It includes qualified and aliased imports and quoted type expressions. Lower
+the cap when related typing work removes references.
 
 **Revisit when:** a stable output schema or a low-boilerplate typed accumulator
 can replace an existing heterogeneous boundary.
