@@ -38,7 +38,7 @@ from chat_downloader.utils.interrupts import defer_interrupts
 from .capture_checkpoint import CaptureCheckpoint, checkpoint_lock
 from .capture_manifest import RunManifest, replay_complete, validate_complete_request
 from .capture_verification import (
-    capture_paths,
+    bind_verification,
     inspect_provider_capture,
     validate_verification,
     verify_capture,
@@ -469,7 +469,7 @@ def _execute_run(  # noqa: C901 — one capture error/finalization lifecycle
         if run_config.require_complete:
             validate_complete_request(chat)
         if run_config.verify_output:
-            capture_paths(chat)
+            bind_verification(chat)
             verification_bound = True
         if checkpoint is not None:
             checkpoint.bind(chat)

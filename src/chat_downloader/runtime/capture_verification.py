@@ -21,8 +21,8 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
     from typing import BinaryIO
 
+    from chat_downloader.output.targets import _OutputArtifact
     from chat_downloader.sites.models import Chat
-    from chat_downloader.sites.output_dispatch import _OutputArtifact
     from chat_downloader.utils.json_types import JSONDict
 
     from .runner import RunResult
@@ -105,6 +105,19 @@ def _require_verification_pair(paths: list[Path]) -> None:
     if len(paths) != 2 or {path.suffix.lower() for path in paths} != {".jsonl", ".txt"}:
         msg = "Output verification requires one JSONL and one TXT file."
         raise ValueError(msg)
+    first, second = paths
+    if output_path_identity(first) == output_path_identity(second):
+        msg = "Output verification requires distinct files."
+        raise ValueError(msg)
+
+
+def bind_verification(chat: Chat) -> None:
+    """Require a pair once the chat's destinations are known."""
+    dispatcher = chat._output_dispatcher
+    if dispatcher is None:
+        _require_verification_pair([])
+    else:
+        dispatcher.add_output_path_check(_require_verification_pair)
 
 
 def _capture_pair(chat: Chat) -> dict[str, _OutputArtifact]:
@@ -112,12 +125,6 @@ def _capture_pair(chat: Chat) -> dict[str, _OutputArtifact]:
     outputs = dispatcher.output_artifacts() if dispatcher is not None else []
     paths = [artifact.path for artifact in outputs]
     _require_verification_pair(paths)
-    first, second = paths
-    if first.resolve() == second.resolve() or (
-        first.exists() and second.exists() and first.samefile(second)
-    ):
-        msg = "Output verification requires distinct files."
-        raise ValueError(msg)
     return {artifact.path.suffix.lower(): artifact for artifact in outputs}
 
 
@@ -163,23 +170,11 @@ def verify_capture(
 
 
 def validate_verification(parameters: dict[str, Any], *, resume: bool) -> None:
-    """Reject invalid pairs before lazy outputs can open or truncate anything."""
+    """Check requested formats and append authorization before building a chat."""
     outputs = parameters.get("output")
     names = outputs if isinstance(outputs, list) else [outputs] if outputs else []
-    unique = {
-        (output_path_identity(path), path.suffix.lower()): path
-        for name in names
-        for path in (Path(name),)
-    }
-    paths = list(unique.values())
-    # Different templates may expand to the same destination. Defer their
-    # cardinality check until metadata is available, before any writer opens.
-    templated = any("{" in name for name in names)
-    if not templated or {path.suffix.lower() for path in paths} != {".jsonl", ".txt"}:
-        _require_verification_pair(paths)
-    identities = [output_path_identity(path) for path in paths]
-    if len(set(identities)) != len(identities):
-        msg = "Output verification requires distinct files."
+    if {Path(name).suffix.lower() for name in names} != {".jsonl", ".txt"}:
+        msg = "Output verification requires one JSONL and one TXT file."
         raise ValueError(msg)
     if parameters.get("overwrite") is False and not resume:
         msg = "Append verification requires a resume checkpoint."

@@ -5,8 +5,10 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
+from pathlib import Path
 from string import Formatter
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
 from chat_downloader.debugging import log
 from chat_downloader.errors import InvalidParameter
@@ -19,7 +21,27 @@ from chat_downloader.utils.filename_utils import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
+
+    type _OutputPathCheck = Callable[[list[Path]], None]
+
+
+class _WriterSummary(TypedDict):
+    """Debug-facing creation state and record count for one output."""
+
+    file_name: str
+    file_created: bool
+    records_written: int
+
+
+@dataclass(frozen=True, slots=True)
+class _OutputArtifact:
+    """One selected path and the evidence from its own writer."""
+
+    path: Path
+    summary: _WriterSummary
+    identity: tuple[int, int] | None
+    accepted_digest: str | None
 
 
 class ChatOutputWriter(Protocol):
@@ -76,21 +98,39 @@ def _expand_output_file_name(
     return path
 
 
-def _register_output_path(
-    file_name: str,
-    identity: tuple[object, ...],
-    seen: dict[tuple[object, ...], str],
-) -> bool:
-    """Register one captured identity for both alias grouping and policy."""
-    suffix = file_name.rsplit(".", 1)[-1].lower()
-    if identity in seen:
-        if seen[identity] != suffix:
+def _select_writers(
+    targets: list[tuple[ChatOutputWriter, str]],
+    identities: dict[int, tuple[object, ...]],
+    *,
+    warn_on_duplicate: bool,
+) -> list[tuple[ChatOutputWriter, str]]:
+    """Keep the first writer for each identity and reject cross-format aliases."""
+    seen: dict[tuple[object, ...], str] = {}
+    selected = []
+    for writer, path in targets:
+        identity = identities[id(writer)]
+        suffix = path.rsplit(".", 1)[-1].lower()
+        previous_suffix = seen.get(identity)
+        if previous_suffix is None:
+            seen[identity] = suffix
+        elif previous_suffix != suffix:
             msg = "Different output formats require distinct files."
             raise ValueError(msg)
-        log("warning", f"Duplicate output path '{file_name}' — skipping.")
-        return False
-    seen[identity] = suffix
-    return True
+        elif warn_on_duplicate:
+            log("warning", f"Duplicate output path '{path}' — skipping.")
+        if writer.is_initialised() or previous_suffix is None:
+            selected.append((writer, path))
+    return selected
+
+
+def _unresolved_fields(
+    title: str | None, video_id: str | None, *, metadata_pending: bool
+) -> set[str]:
+    return {
+        field
+        for field, value in (("title", title), ("id", video_id))
+        if metadata_pending or value is None
+    }
 
 
 class _OutputTargets:
@@ -101,6 +141,7 @@ class _OutputTargets:
         self._attached: set[int] = set()
         self._resolved: set[int] = set()
         self._generated: set[int] = set()
+        self._path_checks: list[_OutputPathCheck] = []
 
     def attach(self, writer: ChatOutputWriter) -> bool:
         """Retain each writer object once, including already opened writers."""
@@ -139,26 +180,45 @@ class _OutputTargets:
                 name = _expand_output_file_name(name, title=title, video_id=video_id)
             yield writer, name
 
+    def add_path_check(
+        self,
+        check: _OutputPathCheck,
+        *,
+        title: str | None,
+        video_id: str | None,
+        metadata_pending: bool,
+        allow_partial: bool,
+    ) -> None:
+        """Check known names now when possible and all names before activation."""
+        unresolved = _unresolved_fields(
+            title, video_id, metadata_pending=metadata_pending
+        )
+        settled = [
+            (writer, name)
+            for writer, name in self.named_writers(title=title, video_id=video_id)
+            if self._fields(writer).isdisjoint(unresolved)
+        ]
+        if allow_partial or len(settled) == len(self.writers):
+            identities = {
+                id(writer): output_path_identity(name) for writer, name in settled
+            }
+            selected = _select_writers(settled, identities, warn_on_duplicate=False)
+            check([Path(name) for _, name in selected])
+        self._path_checks.append(check)
+
     def _identities(
         self,
         targets: list[tuple[ChatOutputWriter, str]],
         *,
-        title: str | None,
-        video_id: str | None,
-        provisional: bool,
-        metadata_pending: bool,
+        unresolved: set[str],
     ) -> dict[int, tuple[object, ...]]:
         """Snapshot identity and provenance together for alias selection."""
         identities: dict[int, tuple[object, ...]] = {}
         for writer, path in targets:
             fields = self._fields(writer)
-            unresolved = provisional and (
-                ("title" in fields and (title is None or metadata_pending))
-                or ("id" in fields and (video_id is None or metadata_pending))
-            )
             identities[id(writer)] = (
                 ("template", self.name(writer))
-                if unresolved
+                if not fields.isdisjoint(unresolved)
                 else output_path_identity(path)
             )
             if (
@@ -187,20 +247,14 @@ class _OutputTargets:
         if all(writer.is_initialised() for writer in self.writers):
             return
         targets = list(self.named_writers(title=title, video_id=video_id))
-        identities = self._identities(
-            targets,
-            title=title,
-            video_id=video_id,
-            provisional=provisional,
-            metadata_pending=metadata_pending,
+        unresolved = (
+            _unresolved_fields(title, video_id, metadata_pending=metadata_pending)
+            if provisional
+            else set()
         )
+        identities = self._identities(targets, unresolved=unresolved)
         generated = {identities[key] for key in self._generated if key in identities}
-        seen: dict[tuple[object, ...], str] = {}
-        selected = []
-        for writer, path in targets:
-            unique = _register_output_path(path, identities[id(writer)], seen)
-            if writer.is_initialised() or unique:
-                selected.append((writer, path))
+        selected = _select_writers(targets, identities, warn_on_duplicate=True)
         if not provisional:
             for writer, path in targets:
                 if not writer.is_initialised() and isinstance(writer, ContinuousWriter):
@@ -212,3 +266,7 @@ class _OutputTargets:
                 self._resolved.add(id(writer))
             if isinstance(writer, ContinuousWriter):
                 writer._require_new_file |= identities[id(writer)] in generated
+        if not provisional and self._path_checks:
+            paths = [Path(path) for _, path in selected]
+            for check in self._path_checks:
+                check(paths)

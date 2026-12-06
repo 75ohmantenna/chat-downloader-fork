@@ -690,9 +690,9 @@ POSIX manifests also use a private staging directory and pinned directory
 descriptors to protect the source from replacement by other users with write
 access to the destination parent. Windows retains atomic publication in ordinary
 owned directories, without this hostile shared-directory namespace protection.
-For lazy channel discovery, hashes use the filenames resolved when writers
-open, after video metadata becomes available. A late manifest/output collision
-fails manifest writing and preserves the captured output.
+With lazy channel discovery, the run checks the resolved filenames before any
+writer opens. A collision with the manifest path stops capture before any chat
+is written. Manifest hashes use the same resolved filenames after shutdown.
 
 ```bash
 chat_downloader "https://kick.com/examplechannel/videos/<uuid>" \

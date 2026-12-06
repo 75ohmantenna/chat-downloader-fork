@@ -6,15 +6,18 @@ from __future__ import annotations
 
 import os
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol, TypedDict
+from typing import TYPE_CHECKING, Any, Protocol
 
 from chat_downloader._shared_defaults import DEFAULT_MAX_SEEN_MESSAGE_IDS
 from chat_downloader.debugging import log
 from chat_downloader.errors import ChatDownloaderError
 from chat_downloader.output.continuous_write import ContinuousWriter
-from chat_downloader.output.targets import ChatOutputWriter, _OutputTargets
+from chat_downloader.output.targets import (
+    ChatOutputWriter,
+    _OutputArtifact,
+    _OutputTargets,
+)
 from chat_downloader.output.writers import TextContinuousWriter
 
 from ._message_dedup import _FormattedMessageDeduplicator
@@ -22,6 +25,7 @@ from ._message_dedup import _FormattedMessageDeduplicator
 if TYPE_CHECKING:
     from collections.abc import Collection, Generator
 
+    from chat_downloader.output.targets import _OutputPathCheck, _WriterSummary
     from chat_downloader.output.writers import ContinuousFileWriter
     from chat_downloader.sites.models import Chat
     from chat_downloader.utils.json_types import JSONDict
@@ -32,28 +36,11 @@ class _ChatHost(Protocol):
 
     title: str | None
     id: str | None
+    _metadata_pending: bool
 
     def format(self, item: dict[str, Any]) -> str:
         """Render one chat item with the currently configured formatter."""
         ...  # pragma: no cover — structural typing declaration
-
-
-class _WriterSummary(TypedDict):
-    """Debug-facing creation state and record count for one output."""
-
-    file_name: str
-    file_created: bool
-    records_written: int
-
-
-@dataclass(frozen=True, slots=True)
-class _OutputArtifact:
-    """One selected path and the evidence from its own writer."""
-
-    path: Path
-    summary: _WriterSummary
-    identity: tuple[int, int] | None
-    accepted_digest: str | None
 
 
 class _ChatOutputDispatcher:
@@ -159,6 +146,18 @@ class _ChatOutputDispatcher:
                 title=self._chat.title, video_id=self._chat.id
             )
         ]
+
+    def add_output_path_check(
+        self, check: _OutputPathCheck, *, allow_partial: bool = False
+    ) -> None:
+        """Bind a run-level constraint to this chat's output selection."""
+        self._targets.add_path_check(
+            check,
+            title=self._chat.title,
+            video_id=self._chat.id,
+            metadata_pending=self._chat._metadata_pending,
+            allow_partial=allow_partial,
+        )
 
     def prepare_checkpoint(
         self,

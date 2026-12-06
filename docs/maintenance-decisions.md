@@ -211,8 +211,10 @@ by name, so writer attachment order can differ from checkpoint request order.
 
 Channel discovery marks its initial metadata as provisional. Distinct templates
 remain attached until real video metadata is available; the dispatcher checks
-the entire resolved set before opening lazy writers. Already resolved targets
-are still deduplicated during setup so verification sees the effective pair.
+the entire resolved set before opening lazy writers. Verification checks the
+selected JSONL/TXT pair after alias selection. The manifest checks its path
+against settled destinations at binding and the full selection at activation.
+Report publication rechecks separation against the observed artifacts.
 
 **Revisit when:** output targets grow beyond local files or a writer backend
 provides a stronger destination-identity contract.

@@ -64,6 +64,18 @@ def _params(tmp_path, **changes):
     }
 
 
+@pytest.fixture
+def channel_url(monkeypatch):
+    monkeypatch.setattr(
+        YouTubeChatDownloader,
+        "get_user_videos",
+        lambda *_args, **_kwargs: iter(
+            [{"video_id": "abcdefghijk", "video_type": "LIVE", "title": "Fixture"}]
+        ),
+    )
+    return "https://www.youtube.com/@fixture"
+
+
 @pytest.mark.parametrize("route", ["watch?v=abcdefghijk", "clip/fixture"])
 def test_video_and_clip_verification_include_content_free_inspection(
     tmp_path, youtube, route
@@ -251,26 +263,98 @@ def test_lazy_channel_manifest_hashes_resolved_output_names(
         )
 
 
-def test_late_manifest_collision_preserves_capture(tmp_path, youtube, monkeypatch):
+def test_late_manifest_collision_prevents_capture(tmp_path, youtube, channel_url):
     youtube.append(_text(1))
-    monkeypatch.setattr(
-        YouTubeChatDownloader,
-        "get_user_videos",
-        lambda *_args, **_kwargs: iter(
-            [{"video_id": "abcdefghijk", "video_type": "LIVE", "title": "Fixture"}]
-        ),
-    )
+    existing = tmp_path / "chat.txt"
+    existing.write_text("preserve", encoding="utf-8")
+    manifest = tmp_path / "abcdefghijk.jsonl"
     result = run(
         **_params(
             tmp_path,
-            url="https://www.youtube.com/@fixture",
-            output=[str(tmp_path / "{id}.jsonl"), str(tmp_path / "{id}.txt")],
-            run_manifest=str(tmp_path / "abcdefghijk.jsonl"),
+            url=channel_url,
+            output=[str(existing), str(tmp_path / "{id}.jsonl")],
+            run_manifest=str(manifest),
         ),
         max_messages=1,
     )
     assert not result.success
+    assert result.failure_stage == "capture"
     assert "Run manifest must be distinct from chat outputs" in result.error_message
-    rows = (tmp_path / "abcdefghijk.jsonl").read_text().splitlines()
-    assert len(rows) == 1
-    assert json.loads(rows[0])["message_type"] == "text_message"
+    assert result.message_count == 0
+    assert not manifest.exists()
+    assert existing.read_text(encoding="utf-8") == "preserve"
+
+
+@pytest.mark.parametrize("converges", [True, False])
+def test_channel_verification_checks_final_output_pair(
+    tmp_path, youtube, channel_url, converges
+):
+    youtube.append(_text(1))
+    text = tmp_path / "chat.txt"
+    explicit = tmp_path / ("abcdefghijk.jsonl" if converges else "distinct.jsonl")
+    if not converges:
+        text.write_text("preserve", encoding="utf-8")
+    result = run(
+        **_params(
+            tmp_path,
+            url=channel_url,
+            output=[str(text), str(tmp_path / "{id}.jsonl"), str(explicit)],
+        ),
+        max_messages=1,
+    )
+    if converges:
+        assert result.success
+        assert result.parity_status == "passed"
+        assert result.message_count == 1
+        outputs = json.loads((tmp_path / "run.json").read_text())["outputs"]
+        assert {entry["file_name"] for entry in outputs} == {str(text), str(explicit)}
+    else:
+        assert not result.success
+        assert result.failure_stage == "capture"
+        assert result.message_count == 0
+        assert "requires one JSONL and one TXT file" in result.error_message
+        assert text.read_text(encoding="utf-8") == "preserve"
+        assert not explicit.exists()
+        assert not (tmp_path / "abcdefghijk.jsonl").exists()
+
+
+def test_provisional_channel_name_does_not_reserve_manifest(
+    tmp_path, youtube, channel_url
+):
+    youtube.append(_text(1))
+    manifest = tmp_path / "fixture.jsonl"
+    result = run(
+        **_params(
+            tmp_path,
+            url=channel_url,
+            output=[str(tmp_path / "{id}.jsonl"), str(tmp_path / "chat.txt")],
+            run_manifest=str(manifest),
+        ),
+        max_messages=1,
+    )
+    assert result.success
+    assert json.loads(manifest.read_text())["outputs"][0]["file_name"].endswith(
+        "abcdefghijk.jsonl"
+    )
+
+
+def test_channel_verification_ignores_aliases_at_literal_template_paths(
+    tmp_path, youtube, channel_url
+):
+    youtube.append(_text(1))
+    raw, text = (tmp_path / name for name in ("{id}.jsonl", "{id}.txt"))
+    raw.write_text("preserve", encoding="utf-8")
+    text.hardlink_to(raw)
+
+    result = run(
+        **_params(tmp_path, url=channel_url, output=[str(raw), str(text)]),
+        max_messages=1,
+    )
+
+    assert result.success
+    assert result.parity_status == "passed"
+    assert (
+        raw.read_text(encoding="utf-8")
+        == text.read_text(encoding="utf-8")
+        == "preserve"
+    )

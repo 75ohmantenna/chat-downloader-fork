@@ -91,6 +91,27 @@ def downloader():
     return make
 
 
+def test_verification_requires_the_downloader_to_attach_outputs(downloader, tmp_path):
+    def source():
+        pytest.fail("Verification should reject missing writers before iteration.")
+        yield {}
+
+    result = execute_run(
+        downloader(Chat(source())),
+        quiet=True,
+        verify_output=True,
+        output=[str(tmp_path / "chat.jsonl"), str(tmp_path / "chat.txt")],
+    )
+
+    assert not result.success
+    assert result.failure_stage == "bootstrap"
+    assert result.parity_status == "not_run"
+    assert (
+        result.error_message
+        == "Output verification requires one JSONL and one TXT file."
+    )
+
+
 @pytest.fixture
 def logged(monkeypatch):
     entries = []

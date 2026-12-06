@@ -13,6 +13,7 @@ from chat_downloader.redaction import sanitize_for_log
 from chat_downloader.request_profiles import REQUEST_PROFILES
 from chat_downloader.sites.proxy import TLS_DIAGNOSTIC_CIPHERS, TLS_DIAGNOSTIC_VERSIONS
 from chat_downloader.utils.atomic_files import atomic_text_file
+from chat_downloader.utils.filename_utils import output_path_identity
 from chat_downloader.utils.time_utils import ensure_seconds
 
 from .capture_verification import _artifact_signature
@@ -234,16 +235,19 @@ class RunManifest:
         self.selected_window = _time_window(self._parameters)
 
     def bind(self, chat: Chat) -> None:
-        """Resolve lazy names before any output writer can open its file."""
-        self.valid = False
+        """Reserve the manifest destination when output paths are selected."""
         dispatcher = chat._output_dispatcher
-        outputs = dispatcher.output_artifacts() if dispatcher is not None else []
-        destination = self.path.resolve()
-        if any(artifact.path.resolve() == destination for artifact in outputs):
+        if dispatcher is not None:
+            dispatcher.add_output_path_check(
+                self._check_output_paths, allow_partial=True
+            )
+
+    def _check_output_paths(self, paths: list[Path]) -> None:
+        destination = output_path_identity(self.path)
+        if any(output_path_identity(path) == destination for path in paths):
+            self.valid = False
             msg = "Run manifest must be distinct from chat outputs."
             raise ValueError(msg)
-
-        self.valid = True
 
     def write(
         self,
@@ -257,12 +261,8 @@ class RunManifest:
             msg = "Run manifest output paths were not validated."
             raise ValueError(msg)
         dispatcher = getattr(chat, "_output_dispatcher", None)
-        # Lazy channel discovery can change metadata after preflight. Opened
-        # writers retain the actual path, including literal braces in titles.
         outputs = dispatcher.output_artifacts() if dispatcher is not None else []
-        if any(artifact.path.resolve() == self.path.resolve() for artifact in outputs):
-            msg = "Run manifest must be distinct from chat outputs."
-            raise ValueError(msg)
+        self._check_output_paths([artifact.path for artifact in outputs])
         artifacts: list[dict[str, object]] = []
         for artifact in outputs:
             path = artifact.path
