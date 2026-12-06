@@ -5,9 +5,8 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 from string import Formatter
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from chat_downloader.debugging import log
 from chat_downloader.errors import InvalidParameter
@@ -18,6 +17,9 @@ from chat_downloader.utils.filename_utils import (
     sanitize_filename_component,
     validate_output_template,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 class ChatOutputWriter(Protocol):
@@ -127,23 +129,19 @@ class _OutputTargets:
             if field is not None
         }
 
-    def _names(self, title: str | None, video_id: str | None) -> list[str]:
-        return [
-            self.name(writer)
-            if writer.is_initialised() or id(writer) in self._resolved
-            else _expand_output_file_name(
-                self.name(writer), title=title, video_id=video_id
-            )
-            for writer in self.writers
-        ]
-
-    def paths(self, *, title: str | None, video_id: str | None) -> list[Path]:
-        """Observe names without freezing metadata or re-expanding final paths."""
-        return [Path(name) for name in self._names(title, video_id)]
+    def named_writers(
+        self, *, title: str | None, video_id: str | None
+    ) -> Iterator[tuple[ChatOutputWriter, str]]:
+        """Observe each writer's name without freezing provisional metadata."""
+        for writer in self.writers:
+            name = self.name(writer)
+            if not writer.is_initialised() and id(writer) not in self._resolved:
+                name = _expand_output_file_name(name, title=title, video_id=video_id)
+            yield writer, name
 
     def _identities(
         self,
-        paths: list[str],
+        targets: list[tuple[ChatOutputWriter, str]],
         *,
         title: str | None,
         video_id: str | None,
@@ -152,7 +150,7 @@ class _OutputTargets:
     ) -> dict[int, tuple[object, ...]]:
         """Snapshot identity and provenance together for alias selection."""
         identities: dict[int, tuple[object, ...]] = {}
-        for writer, path in zip(self.writers, paths, strict=True):
+        for writer, path in targets:
             fields = self._fields(writer)
             unresolved = provisional and (
                 ("title" in fields and (title is None or metadata_pending))
@@ -188,9 +186,9 @@ class _OutputTargets:
         """Select aliases now, committing names and preflight only when final."""
         if all(writer.is_initialised() for writer in self.writers):
             return
-        paths = self._names(title, video_id)
+        targets = list(self.named_writers(title=title, video_id=video_id))
         identities = self._identities(
-            paths,
+            targets,
             title=title,
             video_id=video_id,
             provisional=provisional,
@@ -199,12 +197,12 @@ class _OutputTargets:
         generated = {identities[key] for key in self._generated if key in identities}
         seen: dict[tuple[object, ...], str] = {}
         selected = []
-        for writer, path in zip(self.writers, paths, strict=True):
+        for writer, path in targets:
             unique = _register_output_path(path, identities[id(writer)], seen)
             if writer.is_initialised() or unique:
                 selected.append((writer, path))
         if not provisional:
-            for writer, path in zip(self.writers, paths, strict=True):
+            for writer, path in targets:
                 if not writer.is_initialised() and isinstance(writer, ContinuousWriter):
                     _check_output_path(path, exclusive=id(writer) in self._generated)
         self.writers[:] = [writer for writer, _path in selected]

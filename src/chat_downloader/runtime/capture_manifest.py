@@ -237,9 +237,9 @@ class RunManifest:
         """Resolve lazy names before any output writer can open its file."""
         self.valid = False
         dispatcher = chat._output_dispatcher
-        outputs = dispatcher.output_paths() if dispatcher is not None else []
+        outputs = dispatcher.output_artifacts() if dispatcher is not None else []
         destination = self.path.resolve()
-        if any(path.resolve() == destination for path in outputs):
+        if any(artifact.path.resolve() == destination for artifact in outputs):
             msg = "Run manifest must be distinct from chat outputs."
             raise ValueError(msg)
 
@@ -257,17 +257,15 @@ class RunManifest:
             msg = "Run manifest output paths were not validated."
             raise ValueError(msg)
         dispatcher = getattr(chat, "_output_dispatcher", None)
-        writers = dispatcher.writer_summaries if dispatcher else []
         # Lazy channel discovery can change metadata after preflight. Opened
         # writers retain the actual path, including literal braces in titles.
-        outputs = dispatcher.output_paths() if dispatcher is not None else []
-        if any(path.resolve() == self.path.resolve() for path in outputs):
+        outputs = dispatcher.output_artifacts() if dispatcher is not None else []
+        if any(artifact.path.resolve() == self.path.resolve() for artifact in outputs):
             msg = "Run manifest must be distinct from chat outputs."
             raise ValueError(msg)
         artifacts: list[dict[str, object]] = []
-        for path, writer, output_writer in zip(
-            outputs, writers, dispatcher.writers if dispatcher else (), strict=True
-        ):
+        for artifact in outputs:
+            path = artifact.path
             signature = None
             # Unopened files can predate this run: never certify them as output.
             previous = (
@@ -275,15 +273,14 @@ class RunManifest:
                 if verified_artifacts is not None
                 else None
             )
-            if writer["file_created"] or previous is not None:
-                writer_identity = getattr(output_writer, "_file_identity", None)
-                expected = writer_identity or (previous[0] if previous else None)
+            if artifact.summary["file_created"] or previous is not None:
+                expected = artifact.identity or (previous[0] if previous else None)
                 observed = _artifact_signature(path, expected)
                 if previous is not None and observed != previous:
                     msg = "Manifest artifact changed after checkpoint verification."
                     raise ValueError(msg)
                 signature = observed[1]
-            artifacts.append({**writer, "sha256": signature})
+            artifacts.append({**artifact.summary, "sha256": signature})
         recording_start = getattr(chat, "_recording_start_time", None)
         if recording_start is None:
             recording_start = getattr(chat, "start_time", None)

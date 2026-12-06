@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from contextlib import contextmanager
@@ -129,6 +130,73 @@ def test_resume_preserves_same_timestamp_messages_and_verifies_both_runs(
             "Resume checkpoint enforces max_messages=2 after overlap suppression.",
         )
     ]
+
+
+def test_resume_matches_reordered_writers_to_checkpoint_paths(tmp_path, params):
+    class Reordered(Downloader):
+        def get_chat(self, **kwargs):
+            return super().get_chat(**{**kwargs, "output": kwargs["output"][::-1]})
+
+    first = execute_run(Downloader, **params, max_messages=1)
+    manifest = tmp_path / "manifest.json"
+    resumed = execute_run(Reordered, **params, run_manifest=str(manifest))
+
+    assert first.success
+    assert resumed.success
+    assert resumed.parity_status == "passed"
+    outputs = [Path(name) for name in params["output"]]
+    hashes = {
+        str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in outputs
+    }
+    checkpoint = load_json(tmp_path / "checkpoint.json")
+    assert checkpoint["total"] == 4
+    assert checkpoint["artifacts"] == [hashes[str(path)] for path in outputs]
+    assert {
+        entry["file_name"]: entry["sha256"] for entry in load_json(manifest)["outputs"]
+    } == hashes
+
+
+def test_checkpoint_rejects_different_attached_paths_before_writing(tmp_path, params):
+    unexpected = tmp_path / "unexpected.jsonl"
+
+    class Redirected(Downloader):
+        def get_chat(self, **kwargs):
+            return super().get_chat(
+                **{**kwargs, "output": [str(unexpected), kwargs["output"][1]]}
+            )
+
+    result = execute_run(Redirected, **params)
+
+    assert not result.success
+    assert result.failure_stage == "bootstrap"
+    assert (
+        result.error_message
+        == "Resume output paths do not match the checkpoint request."
+    )
+    assert not unexpected.exists()
+    assert not any(Path(name).exists() for name in params["output"])
+    assert not Path(params["resume"]).exists()
+
+
+def test_checkpoint_rejects_paths_changed_after_binding(tmp_path, params):
+    unexpected = tmp_path / "unexpected.jsonl"
+
+    class Renamed(Downloader):
+        def get_chat(self, **kwargs):
+            self.chat = super().get_chat(**kwargs)
+            return self.chat
+
+        def close(self):
+            self.chat._output_dispatcher.writers[0].file_name = str(unexpected)
+
+    params["verify_output"] = False
+    result = execute_run(Renamed, **params)
+
+    assert not result.success
+    assert result.error_message == "Resume output paths changed during capture."
+    assert not Path(params["resume"]).exists()
+    assert not unexpected.exists()
+    assert all(Path(name).exists() for name in params["output"])
 
 
 def test_resume_orders_initial_zero_notice_after_negative_preroll(

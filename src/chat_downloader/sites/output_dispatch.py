@@ -6,10 +6,13 @@ from __future__ import annotations
 
 import os
 from contextlib import contextmanager, suppress
+from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
 from chat_downloader._shared_defaults import DEFAULT_MAX_SEEN_MESSAGE_IDS
 from chat_downloader.debugging import log
+from chat_downloader.errors import ChatDownloaderError
 from chat_downloader.output.continuous_write import ContinuousWriter
 from chat_downloader.output.targets import ChatOutputWriter, _OutputTargets
 from chat_downloader.output.writers import TextContinuousWriter
@@ -17,8 +20,7 @@ from chat_downloader.output.writers import TextContinuousWriter
 from ._message_dedup import _FormattedMessageDeduplicator
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
-    from pathlib import Path
+    from collections.abc import Collection, Generator
 
     from chat_downloader.output.writers import ContinuousFileWriter
     from chat_downloader.sites.models import Chat
@@ -44,6 +46,16 @@ class _WriterSummary(TypedDict):
     records_written: int
 
 
+@dataclass(frozen=True, slots=True)
+class _OutputArtifact:
+    """One selected path and the evidence from its own writer."""
+
+    path: Path
+    summary: _WriterSummary
+    identity: tuple[int, int] | None
+    accepted_digest: str | None
+
+
 class _ChatOutputDispatcher:
     """Initialize writers, dispatch records, track writes, and close outputs.
 
@@ -62,6 +74,8 @@ class _ChatOutputDispatcher:
         self._initialised_writer_ids: set[int] = set()
         self._records_written_by_writer: dict[int, int] = {}
         self._record_snapshots: dict[int, tuple[int, int]] | None = None
+        self._checkpoint_paths: set[Path] = set()
+        self._accepted_digests: dict[int, str] = {}
         self._formatted_duplicates_suppressed = 0
         self._write_error_count: int = 0
         self._record_recovery_failed = False
@@ -132,9 +146,44 @@ class _ChatOutputDispatcher:
                     concrete_writers.append(concrete)
         return concrete_writers
 
-    def output_paths(self) -> list[Path]:
-        """Observe selected output paths without opening files or freezing metadata."""
-        return self._targets.paths(title=self._chat.title, video_id=self._chat.id)
+    def output_artifacts(self) -> list[_OutputArtifact]:
+        """Observe selected outputs without opening files or freezing metadata."""
+        return [
+            _OutputArtifact(
+                Path(name),
+                self._writer_summary(writer),
+                writer._file_identity if isinstance(writer, ContinuousWriter) else None,
+                self._accepted_digests.get(id(writer)),
+            )
+            for writer, name in self._targets.named_writers(
+                title=self._chat.title, video_id=self._chat.id
+            )
+        ]
+
+    def prepare_checkpoint(
+        self,
+        paths: Collection[Path],
+        *,
+        existing: Collection[Path],
+        formatted_keys: list[str] | None,
+    ) -> None:
+        """Match paths to writers before enabling checkpoint tracking."""
+        targets = [
+            (Path(name).absolute(), writer)
+            for writer, name in self._targets.named_writers(
+                title=self._chat.title, video_id=self._chat.id
+            )
+        ]
+        if len(targets) != len(paths) or {path for path, _ in targets} != set(paths):
+            msg = "Resume output paths do not match the checkpoint request."
+            raise ValueError(msg)
+        if formatted_keys:
+            self._formatted_deduplicator.restore(formatted_keys)
+        for path, writer in targets:
+            if isinstance(writer, ContinuousWriter):
+                writer._checkpointed = True
+                writer._require_new_file = path not in existing
+        self._checkpoint_paths = set(paths)
 
     def attach_writer(self, writer: ChatOutputWriter) -> None:
         """Attach a writer to the chat, ignoring repeated object attachment."""
@@ -180,21 +229,29 @@ class _ChatOutputDispatcher:
         if emit_formatted is False:
             self._formatted_duplicates_suppressed += 1
         for writer in self.writers:
-            if writer.output_mode != "formatted":
-                writer.write(item, flush=True)
-                self._records_written_by_writer[id(writer)] += 1
-                continue
-
-            if emit_formatted is None:
-                emit_formatted = self._formatted_deduplicator.should_emit(item)
+            if writer.output_mode == "formatted":
+                if emit_formatted is None:
+                    emit_formatted = self._formatted_deduplicator.should_emit(item)
+                    if not emit_formatted:
+                        self._formatted_duplicates_suppressed += 1
                 if not emit_formatted:
-                    self._formatted_duplicates_suppressed += 1
-            if not emit_formatted:
-                continue
-            if formatted_item is None:
-                formatted_item = self._chat.format(item)
-            writer.write(formatted_item, flush=True)
+                    continue
+                if formatted_item is None:
+                    formatted_item = self._chat.format(item)
+                writer.write(formatted_item, flush=True)
+            else:
+                writer.write(item, flush=True)
             self._records_written_by_writer[id(writer)] += 1
+        if self._checkpoint_paths:
+            # Keep the digest of each accepted prefix even if a later write
+            # advances the live hash before its record is rolled back.
+            self._accepted_digests = {
+                id(writer): digest.hexdigest()
+                for writer in self.writers
+                if isinstance(writer, ContinuousWriter)
+                and writer.writer is not None
+                and (digest := writer.writer._checkpoint_digest) is not None
+            }
 
     def _snapshot_records(self, snapshots: dict[int, tuple[int, int]]) -> None:
         """Hold independent descriptors so shutdown cannot redirect rollback."""
@@ -212,11 +269,12 @@ class _ChatOutputDispatcher:
 
     @contextmanager
     def record_transaction(self) -> Generator[None, None, None]:
-        """Restore descriptor-pinned prefixes and counts after a torn emission."""
+        """Restore descriptor-pinned prefixes and evidence after a torn emission."""
         snapshots: dict[int, tuple[int, int]] = {}
         self._record_snapshots = snapshots
         counts = dict(self._records_written_by_writer)
         duplicates = self._formatted_duplicates_suppressed
+        digests = self._accepted_digests
         try:
             self._snapshot_records(snapshots)
             with self._formatted_deduplicator.record_transaction():
@@ -233,6 +291,7 @@ class _ChatOutputDispatcher:
                 raise
             self._records_written_by_writer = counts
             self._formatted_duplicates_suppressed = duplicates
+            self._accepted_digests = digests
             raise
         finally:
             for descriptor, _size in snapshots.values():
@@ -274,29 +333,43 @@ class _ChatOutputDispatcher:
         """Return provider items omitted from all formatted file outputs."""
         return self._formatted_duplicates_suppressed
 
-    def counts_match(self, raw_count: int) -> bool:
-        """Require successful recovery and each writer's expected record count."""
-        return not self._record_recovery_failed and all(
-            self._records_written_by_writer[id(writer)]
-            == (
-                raw_count - self._formatted_duplicates_suppressed
-                if writer.output_mode == "formatted"
-                else raw_count
+    def checkpoint_writes(
+        self, count: int
+    ) -> tuple[dict[Path, _OutputArtifact], list[str]]:
+        """Return writer evidence for the checkpoint's accepted records."""
+        formatted_count = count - self._formatted_duplicates_suppressed
+        if (
+            self._write_error_count
+            or self._record_recovery_failed
+            or any(
+                self._records_written_by_writer[id(writer)]
+                != (formatted_count if writer.output_mode == "formatted" else count)
+                for writer in self.writers
             )
-            for writer in self.writers
-        )
+        ):
+            msg = "Checkpoint not saved: output records disagree."
+            raise ChatDownloaderError(msg)
+        outputs = self.output_artifacts()
+        by_path = {artifact.path.absolute(): artifact for artifact in outputs}
+        if (
+            len(outputs) != len(self._checkpoint_paths)
+            or by_path.keys() != self._checkpoint_paths
+        ):
+            msg = "Resume output paths changed during capture."
+            raise ValueError(msg)
+        return by_path, self._formatted_deduplicator.seen_keys
+
+    def _writer_summary(self, writer: ChatOutputWriter) -> _WriterSummary:
+        return {
+            "file_name": self._targets.name(writer),
+            "file_created": writer.is_initialised(),
+            "records_written": self._records_written_by_writer[id(writer)],
+        }
 
     @property
     def writer_summaries(self) -> list[_WriterSummary]:
         """Return successful record counts for attached output writers."""
-        return [
-            {
-                "file_name": self._targets.name(writer),
-                "file_created": writer.is_initialised(),
-                "records_written": self._records_written_by_writer[id(writer)],
-            }
-            for writer in self.writers
-        ]
+        return [self._writer_summary(writer) for writer in self.writers]
 
 
 def configure_outputs(

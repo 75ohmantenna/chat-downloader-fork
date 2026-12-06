@@ -19,7 +19,6 @@ from chat_downloader.errors import ChatDownloaderError
 from chat_downloader.formatting import format as format_module
 from chat_downloader.metadata import __version__
 from chat_downloader.models import ChatRequest
-from chat_downloader.output.continuous_write import ContinuousWriter
 from chat_downloader.utils._source_close import _SourceClose
 from chat_downloader.utils.atomic_files import sync_directory
 from chat_downloader.utils.filename_utils import output_path_identity
@@ -131,16 +130,6 @@ def _output_directories(path: Path) -> Generator[Path, None, None]:
             break
 
 
-def _written_signature(writer: object) -> str:
-    """Return the observed digest at the current record transaction boundary."""
-    digest = (
-        writer.writer._checkpoint_digest
-        if isinstance(writer, ContinuousWriter) and writer.writer is not None
-        else None
-    )
-    return digest.hexdigest() if digest is not None else _EMPTY_SIGNATURE
-
-
 def _builtin_format_signature() -> str:
     """Hash the format definitions actually loaded by the text formatter."""
     try:
@@ -250,7 +239,6 @@ class CaptureCheckpoint:
         self._output_directories = {
             path: tuple(_output_directories(path)) for path in self.outputs
         }
-        self._written_signatures: dict[Path, str] = {}
         identities = [output_path_identity(path) for path in [self.path, *self.outputs]]
         if len(set(identities)) != len(identities):
             msg = "Checkpoint and output paths must be distinct."
@@ -394,12 +382,11 @@ class CaptureCheckpoint:
         chat.diagnostics["prior_record_loss"] = self.record_loss
         dispatcher = chat._output_dispatcher
         if dispatcher is not None:
-            if self.formatted_keys:
-                dispatcher._formatted_deduplicator.restore(self.formatted_keys)
-            for path, writer in zip(self.outputs, dispatcher.writers, strict=True):
-                if isinstance(writer, ContinuousWriter):
-                    writer._checkpointed = True
-                    writer._require_new_file = path not in self.artifacts
+            dispatcher.prepare_checkpoint(
+                self.outputs,
+                existing=self.artifacts,
+                formatted_keys=self.formatted_keys,
+            )
         source = chat.chat
 
         def remaining() -> Generator[JSONDict, None, None]:
@@ -495,12 +482,6 @@ class CaptureCheckpoint:
                     identity, previous_count = event, events[event]
                 self._observe(item_offset, event)
                 counter.message_count += 1
-                self._written_signatures = {
-                    path: _written_signature(writer)
-                    for path, writer in zip(
-                        self.outputs, dispatcher.writers, strict=True
-                    )
-                }
             except BaseException:
                 if identity is not None:
                     if previous_count:
@@ -525,20 +506,17 @@ class CaptureCheckpoint:
         if self.ordering_failed:
             return
         dispatcher = chat._output_dispatcher
-        if (
-            dispatcher is None
-            or chat.write_error_count
-            or not dispatcher.counts_match(count)
-        ):
+        if dispatcher is None:
             msg = "Checkpoint not saved: output records disagree."
             raise ChatDownloaderError(msg)
+        outputs, seen_keys = dispatcher.checkpoint_writes(count)
         artifacts = {}
-        for path, writer in zip(self.outputs, dispatcher.writers, strict=True):
+        for path, artifact in outputs.items():
             state = _verified_file_state(
                 path,
-                getattr(writer, "_file_identity", None),
+                artifact.identity,
                 self.artifacts.get(path),
-                self._written_signatures.get(path, _EMPTY_SIGNATURE),
+                artifact.accepted_digest or _EMPTY_SIGNATURE,
             )
             if state is not None:
                 artifacts[path] = state
@@ -557,11 +535,7 @@ class CaptureCheckpoint:
             sync_directory(directory)
         resets = list(self.reset_positions(count))
         total = self.total + count
-        formatted_keys = (
-            dispatcher._formatted_deduplicator.seen_keys
-            if count or self.formatted_keys is not None
-            else None
-        )
+        formatted_keys = seen_keys if count or self.formatted_keys is not None else None
         record_loss = has_record_loss(chat.diagnostics)
         _atomic_json(
             self.path,

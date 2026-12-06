@@ -261,7 +261,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `retry.py` | Shared retry and debug-only bounded reconnect back-off orchestration |
 | `filters.py` | Canonical message-type/group validation, wildcard selection, and per-message time filtering |
 | `models.py` | `Chat` (result model: metadata, iteration, close facade), `Image`; compatibility re-export of `models.SiteDefault`. Output and deduplication are delegated to `_ChatOutputDispatcher` |
-| `output_dispatch.py` | `configure_outputs` and `_ChatOutputDispatcher`: lazy output configuration, collective writer setup, grouped raw/formatted dispatch, record rollback with owned ledgers, completed-record and suppression counts, and shutdown |
+| `output_dispatch.py` | `configure_outputs` and `_ChatOutputDispatcher` own lazy output configuration, collective writer setup, grouped raw/formatted dispatch, artifact observations, accepted-write evidence and rollback, and shutdown |
 | `remap.py` | `Remapper`: field-rename and transform machinery |
 | `_message_dedup.py` | Paid/ticker semantic deduplication for formatted sinks, plus bounded fingerprint-only latest-state compaction used exclusively by stdout |
 | `_seen_cache.py` | `_SeenMessageCache`: bounded FIFO deduplication cache |

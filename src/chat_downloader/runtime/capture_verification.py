@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from typing import BinaryIO
 
     from chat_downloader.sites.models import Chat
+    from chat_downloader.sites.output_dispatch import _OutputArtifact
     from chat_downloader.utils.json_types import JSONDict
 
     from .runner import RunResult
@@ -100,48 +101,45 @@ class _ChatFormatter:
         return self.chat.format(item)
 
 
-def _verification_pair(paths: list[Path]) -> dict[str, Path]:
-    by_suffix = {path.suffix.lower(): path for path in paths}
-    if len(paths) != 2 or set(by_suffix) != {".jsonl", ".txt"}:
+def _require_verification_pair(paths: list[Path]) -> None:
+    if len(paths) != 2 or {path.suffix.lower() for path in paths} != {".jsonl", ".txt"}:
         msg = "Output verification requires one JSONL and one TXT file."
         raise ValueError(msg)
-    return by_suffix
 
 
-def capture_paths(chat: Chat) -> dict[str, Path]:
-    """Resolve a distinct pair before output starts and after it closes."""
+def _capture_pair(chat: Chat) -> dict[str, _OutputArtifact]:
     dispatcher = chat._output_dispatcher
-    paths = dispatcher.output_paths() if dispatcher is not None else []
-    by_suffix = _verification_pair(paths)
+    outputs = dispatcher.output_artifacts() if dispatcher is not None else []
+    paths = [artifact.path for artifact in outputs]
+    _require_verification_pair(paths)
     first, second = paths
     if first.resolve() == second.resolve() or (
         first.exists() and second.exists() and first.samefile(second)
     ):
         msg = "Output verification requires distinct files."
         raise ValueError(msg)
-    return by_suffix
+    return {artifact.path.suffix.lower(): artifact for artifact in outputs}
+
+
+def capture_paths(chat: Chat) -> dict[str, Path]:
+    """Resolve a distinct pair before output starts and after it closes."""
+    return {suffix: artifact.path for suffix, artifact in _capture_pair(chat).items()}
 
 
 def verify_capture(
     chat: Chat, *, resets: tuple[int, ...] = (), allow_existing: bool = False
 ) -> None:
     """Audit the closed pair, including append-run deduplication boundaries."""
-    by_suffix = capture_paths(chat)
-    dispatcher = chat._output_dispatcher
-    if (
-        not allow_existing
-        and dispatcher is not None
-        and any(
-            not item["file_created"]
-            and by_suffix[Path(item["file_name"]).suffix.lower()].exists()
-            for item in dispatcher.writer_summaries
-        )
+    artifacts = _capture_pair(chat)
+    if not allow_existing and any(
+        not artifact.summary["file_created"] and artifact.path.exists()
+        for artifact in artifacts.values()
     ):
         msg = "Existing output artifacts were not produced by this run."
         raise ChatDownloaderError(msg)
     stats = audit_capture(
-        by_suffix[".jsonl"],
-        by_suffix[".txt"],
+        artifacts[".jsonl"].path,
+        artifacts[".txt"].path,
         formatter=_ChatFormatter(chat),
         format_name="resolved",
         dedup_reset_before_lines=resets,
@@ -166,7 +164,7 @@ def validate_verification(parameters: dict[str, Any], *, resume: bool) -> None:
     # cardinality check until metadata is available, before any writer opens.
     templated = any("{" in name for name in names)
     if not templated or {path.suffix.lower() for path in paths} != {".jsonl", ".txt"}:
-        _verification_pair(paths)
+        _require_verification_pair(paths)
     identities = [output_path_identity(path) for path in paths]
     if len(set(identities)) != len(identities):
         msg = "Output verification requires distinct files."
@@ -183,16 +181,13 @@ def inspect_provider_capture(
     if chat._capture_inspector is None:
         return None
     try:
-        path = capture_paths(chat)[".jsonl"]
-        dispatcher = chat._output_dispatcher
-        created = dispatcher is not None and any(
-            item["file_created"] and Path(item["file_name"]).suffix.lower() == ".jsonl"
-            for item in dispatcher.writer_summaries
-        )
+        artifact = _capture_pair(chat)[".jsonl"]
         count = result.prefetched_after_deadline_count
         complete = result.deadline_prefetch_count_complete
         report = chat._capture_inspector(
-            path if created or allow_existing else None,
+            artifact.path
+            if artifact.summary["file_created"] or allow_existing
+            else None,
             {
                 "success": result.success,
                 "message_count": result.message_count,

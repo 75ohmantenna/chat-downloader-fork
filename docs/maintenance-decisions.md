@@ -192,9 +192,11 @@ use validated descriptors, never pathname reopens.
 The private output-target collection owns template provenance, alias selection,
 and filename observation. Runtime configuration uses that selection before
 attachment; dispatch uses the same policy when metadata is final. Manifest and
-verification readers observe target-owned paths without freezing templates or
-re-expanding finalized names, including after writer initialization fails.
-Already opened writers retain their literal filenames.
+verification readers observe each selected path together with its writer's
+creation state, record count, and file identity. Observing an output preserves
+provisional templates and treats finalized names as literal, including after
+writer initialization fails. Checkpoints match requested paths to those outputs
+by name, so writer attachment order can differ from checkpoint request order.
 
 Channel discovery marks its initial metadata as provisional. Distinct templates
 remain attached until real video metadata is available; the dispatcher checks
@@ -279,10 +281,10 @@ another production caller or an eligibility defect demonstrates a useful seam.
 
 Checkpointed record consumption owns emission and replay-position observation
 as one operation. The output dispatcher restores file prefixes and its own
-successful-write ledger after a torn record; checkpoints never copy or replace
-that private ledger. The runner counts only accepted records and does not
-coordinate the rollback recipe. Failed consumption ends the capture, so its
-formatted deduplication cache is not reused after rollback.
+successful-write counts and digests after a torn record. Checkpoint saving uses
+that accepted-write evidence to verify the files and publish the resume point.
+The runner counts only accepted records. Failed consumption ends the capture,
+so its formatted deduplication cache is not reused after rollback.
 Failed file recovery remains sticky even when accepted-record counts match;
 it must prevent saving a checkpoint that certifies a torn output pair.
 
