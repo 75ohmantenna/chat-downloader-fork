@@ -744,6 +744,31 @@ def test_interrupted_write_lock_closes_its_descriptor(tmp_path, monkeypatch):
         os.fstat(lock_fd)
 
 
+def test_generated_file_is_preserved_if_another_writer_takes_ownership(
+    tmp_path, monkeypatch
+):
+    output = tmp_path / "capture.jsonl"
+    lock = _secure_file._lock_descriptor
+    competing_writer = None
+
+    def arrive_before_generated_lock(descriptor):
+        nonlocal competing_writer
+        monkeypatch.setattr(_secure_file, "_lock_descriptor", lock)
+        competing_writer = ContinuousWriter(str(output), overwrite=False)
+        lock(descriptor)
+
+    monkeypatch.setattr(_secure_file, "_lock_descriptor", arrive_before_generated_lock)
+    try:
+        with pytest.raises(OSError, match="exclusive capture write access"):
+            _secure_file._OutputFile(str(output), append=False, exclusive=True)
+        assert output.exists()
+        competing_writer.write({"message": "capture remains linked"})
+        assert json.loads(output.read_text()) == {"message": "capture remains linked"}
+    finally:
+        if competing_writer is not None:
+            competing_writer.close()
+
+
 def test_late_text_output_does_not_render_duplicates_during_activation(tmp_path):
     first, second = tmp_path / "first.txt", tmp_path / "second.txt"
     paid_message = {"message_id": "paid", "message_type": "paid_message"}

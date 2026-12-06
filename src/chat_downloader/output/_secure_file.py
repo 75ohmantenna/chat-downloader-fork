@@ -172,9 +172,9 @@ class _OutputFile:
                 self.path, self.directory_fd, append=append, exclusive=exclusive
             )
             self.info = os.fstat(descriptor)
-            self._reserved = exclusive
             _validate_regular(self.info, before)
             self.write_lock = _OutputWriteLock(descriptor, self.path)
+            self._reserved = exclusive
             self.stream = os.fdopen(descriptor, "r+b")
             descriptor = -1
             self.validate()
@@ -251,10 +251,10 @@ class _OutputFile:
                 stream, self.stream = self.stream, None
                 stream.close()
         finally:
+            if discard and self.directory_fd is None:
+                self.discard_empty_reservation()
             if self.write_lock is not None:
                 lock, self.write_lock = self.write_lock, None
                 lock.release()
-            if discard and self.directory_fd is None:
-                self.discard_empty_reservation()
             with suppress(OSError):
                 self._close_directory()
