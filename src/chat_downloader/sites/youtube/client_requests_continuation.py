@@ -154,7 +154,6 @@ def _get_continuation_info(
             return json_response
 
     # Unreachable: all loop paths either return, raise, or continue.
-    # Explicit raise satisfies static analysis (mypy return-type check).
     msg = (
         f"Retries exhausted after {max_attempts} attempt(s). "
         f"Endpoint: {continuation_url}"

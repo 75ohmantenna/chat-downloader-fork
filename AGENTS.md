@@ -95,7 +95,7 @@ then builds and smoke-tests the package.
 Minimum verification:
 
 - Documentation-only: `make spell` plus relevant documentation contract tests.
-- Source or test: focused tests while iterating, then lint, format, mypy,
+- Source or test: focused tests while iterating, then lint, format, ty,
   `lint-imports`, and the offline suite.
 - Parser, retry, output, runtime, or public API: add a regression test; promote a
   curated fixture before changing parser behavior.

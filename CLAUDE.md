@@ -10,5 +10,5 @@ to check prose against the implementation.
 
 This section overrides the global `~/.claude/CLAUDE.md` preferred commands.
 Use the project's `uv` environment for development tools; do not invoke a
-system- or pipx-installed `ruff`, `mypy`, or `pytest`. Run `uv sync` if the
+system- or pipx-installed `ruff`, `ty`, or `pytest`. Run `uv sync` if the
 environment is absent, then use the commands in `AGENTS.md` or the `Makefile`.

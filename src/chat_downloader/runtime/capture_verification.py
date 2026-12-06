@@ -18,7 +18,7 @@ from chat_downloader.utils.dict_utils import copy_containers
 from chat_downloader.utils.filename_utils import output_path_identity
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
     from typing import BinaryIO
 
     from chat_downloader.sites.models import Chat
@@ -33,7 +33,7 @@ type _ArtifactSignature = tuple[tuple[int, int], str, int]
 @contextmanager
 def _open_artifact(
     path: Path, expected: tuple[int, int] | None = None
-) -> Iterator[tuple[BinaryIO, os.stat_result]]:
+) -> Generator[tuple[BinaryIO, os.stat_result]]:
     """Open a regular artifact and reject aliases or substituted paths."""
     before = path.lstat()
     if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:

@@ -12,7 +12,7 @@ the sanitized opt-in sample mechanism before being skipped.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from chat_downloader.debugging import logger
 from chat_downloader.errors import ParsingError
@@ -304,7 +304,8 @@ def dispatch_event(  # noqa: C901 — protocol, dispatch, and malformed-event ac
             "App\\Events\\StreamHostedEvent",
             "App\\Events\\ChatroomClearEvent",
         }:
-            message.setdefault("metadata", {})["kick_event"] = {
+            metadata = cast("dict[str, object]", message.setdefault("metadata", {}))
+            metadata["kick_event"] = {
                 "event_name": event_name,
                 "channel": frame.get("channel"),
                 "data": raw_payload,

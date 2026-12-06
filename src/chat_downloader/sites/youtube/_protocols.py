@@ -4,8 +4,7 @@
 
 These protocols describe the duck-typed interfaces that YouTube module
 helper functions depend on, avoiding circular imports with the concrete
-``YouTubeChatDownloader`` class while giving mypy something concrete to
-check against.
+``YouTubeChatDownloader`` class while retaining static type checking.
 """
 
 from __future__ import annotations

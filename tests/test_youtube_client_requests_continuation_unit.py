@@ -78,7 +78,7 @@ def test_contains_challenge_text(text: object, expected: bool) -> None:
     ],
 )
 def test_is_retryable_status(code: object, expected: bool) -> None:
-    assert _is_retryable_status(code) == expected  # type: ignore[arg-type]
+    assert _is_retryable_status(code) == expected
 
 
 @pytest.mark.parametrize("exc_cls", [RetriesExceeded, ValueError])

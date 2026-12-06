@@ -409,9 +409,7 @@ def test_base_downloader_cookie_and_profile_interface(monkeypatch) -> None:
     downloader.clear_cookies()
     assert downloader.get_cookie_value("sid") is None
     with pytest.raises(TypeError):
-        downloader.set_cookie_value(  # type: ignore[call-arg]
-            ".example.com", "sid", "abc", httponly=True
-        )
+        downloader.set_cookie_value(".example.com", "sid", "abc", httponly=True)
 
 
 def test_base_downloader_misc_helpers(monkeypatch) -> None:

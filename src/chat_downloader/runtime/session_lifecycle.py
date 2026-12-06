@@ -89,7 +89,7 @@ class _SiteSessionPool:
     ) -> BaseChatDownloader:
         """Create or reuse a site downloader session."""
         if not issubclass(chat_downloader_class, BaseChatDownloader):
-            msg = (  # type: ignore[unreachable]
+            msg = (
                 "Unable to create session, class must extend BaseChatDownloader. "
                 f"Class given: {chat_downloader_class}"
             )

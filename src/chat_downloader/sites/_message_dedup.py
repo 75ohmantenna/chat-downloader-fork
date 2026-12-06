@@ -17,7 +17,7 @@ from chat_downloader.debugging import log
 from ._seen_cache import _SeenMessageCache
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
 # Paid events can appear once in the chat stream and again in the ticker. Raw
 # outputs retain both provider events; formatted outputs present one semantic
@@ -59,7 +59,7 @@ class _FormattedMessageDeduplicator:
         self._seen_message_cache.message_ids = OrderedDict.fromkeys(keys)
 
     @contextmanager
-    def record_transaction(self) -> Iterator[None]:
+    def record_transaction(self) -> Generator[None]:
         """Register this record's formatted key only after it is accepted."""
         self._defer_registration = True
         try:

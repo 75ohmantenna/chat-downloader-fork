@@ -28,11 +28,6 @@ coverage.xml
 *.cover
 htmlcov/
 
-# Type checking
-.mypy_cache/
-.dmypy.json
-dmypy.json
-
 # Linting
 .ruff_cache/
 

@@ -21,7 +21,8 @@ class _SourceClose:
         self,
         get_source: Callable[[], object],
         *,
-        invoke: Callable[[Callable[[], object]], object] = call,
+        # operator.call accepts a zero-argument callable with no forwarded args.
+        invoke: Callable[[Callable[[], object]], object] = call,  # ty: ignore[invalid-parameter-default]
     ) -> None:
         """Look up the current source's optional close method and invoke it."""
         if self.started:

@@ -21,7 +21,7 @@ from chat_downloader.utils.timed_generator import (
 
 if TYPE_CHECKING:
     import socket
-    from collections.abc import Iterator
+    from collections.abc import Generator
     from typing import BinaryIO
 
     from _typeshed import WriteableBuffer
@@ -73,7 +73,7 @@ def current_budget() -> _RequestBudget:
 
 
 @contextmanager
-def request_budget(timeout: object) -> Iterator[None]:
+def request_budget(timeout: object) -> Generator[None]:
     """Share one completion deadline across session hooks and redirect requests."""
     current = _REQUEST_BUDGET.get(None)
     if current is not None:

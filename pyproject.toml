@@ -43,7 +43,7 @@ dependencies = [
 dev = [
     "codespell>=2.4,<3.0",
     "ruff>=0.15,<1.0",
-    "mypy>=2.3,<3.0",
+    "ty>=1.2,<2.0",
     "pytest>=9.0,<10.0",
     "pytest-timeout>=2.4,<3.0",
     "coverage>=7.0,<8.0",
@@ -76,6 +76,29 @@ include = ["chat_downloader", "chat_downloader.*"]
 
 [tool.setuptools.package-data]
 chat_downloader = ["formatting/*.json", "py.typed"]
+
+[tool.ty.analysis]
+# Logging uses colorama when it is installed.
+allowed-unresolved-imports = ["colorama"]
+respect-type-ignore-comments = false
+
+[tool.ty.environment]
+python-platform = "all"
+
+[tool.ty.src]
+include = [
+    "src",
+    "scripts",
+    "tests/fixtures",
+    "tests/test_twitch_drift_harness_unit.py",
+    "tests/test_youtube_drift_harness_unit.py",
+]
+
+[tool.ty.rules]
+blanket-ignore-comment = "error"
+dynamic-function-decorator-return = "error"
+missing-type-argument = "error"
+possibly-unresolved-reference = "warn"
 
 [tool.ruff]
 line-length = 88
@@ -112,6 +135,7 @@ select = [
     "PLW",  # pylint warnings
     "ARG",  # flake8-unused-arguments
     "A",    # flake8-builtins
+    "ANN",  # flake8-annotations
     "RSE",  # flake8-raise: unnecessary-paren-on-raise-exception
     "PGH",  # pygrep-hooks: blanket noqa/type-ignore must cite a code
     "ISC",  # flake8-implicit-str-concat
@@ -123,6 +147,7 @@ select = [
     "FBT",  # flake8-boolean-trap
 ]
 ignore = [
+    "ANN401", # explicit Any remains available for heterogeneous data
     "D206",   # docstring-tab-indentation
     "D300",   # triple-single-quotes
     "TRY003", # raise-vanilla-args: inline exception messages are more readable; EM already governs message hygiene
@@ -133,6 +158,8 @@ ignore = [
 max-complexity = 10
 
 [tool.ruff.lint.per-file-ignores]
+# Require annotations in the same files that ty checks.
+"!{src/**,scripts/**,tests/fixtures/**,tests/test_twitch_drift_harness_unit.py,tests/test_youtube_drift_harness_unit.py}" = ["ANN"]
 "tests/**/*.py" = [
     "C9",    # complexity (tests are exempt)
     "D1",    # missing-docstring

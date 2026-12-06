@@ -8,6 +8,11 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ## Unreleased
 
+### Contributor workflow
+
+- Use Astral's ty for `make typecheck`, CI, and the pre-push hook. Type
+  checking covers the Twitch and YouTube drift harnesses.
+
 ## 2.7.3 — 2026-11-30
 
 ### Security

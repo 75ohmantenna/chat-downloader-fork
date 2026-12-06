@@ -175,7 +175,8 @@ def _configure_manager(manager: PoolManager) -> None:
     bounded = {scheme: _bounded_pool(pool) for scheme, pool in pools.items()}
     if any(bounded[scheme] is not pool for scheme, pool in pools.items()):
         manager.clear()
-        manager.pool_classes_by_scheme = bounded
+        # The deadline subclasses preserve each original pool's base class.
+        manager.pool_classes_by_scheme = bounded  # ty: ignore[invalid-assignment]
 
 
 class _BoundedAdapter(HTTPAdapter):
@@ -385,4 +386,4 @@ def configure_bounded_session(
                 _ACTIVE_SESSION.reset(token)
 
     # This is one owned instance; the original Requests lifecycle remains intact.
-    session.send = send  # type: ignore[method-assign]
+    session.send = send

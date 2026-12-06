@@ -18,7 +18,7 @@ from .timed_generator import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Generator
 
 SP = " "
 CR = "\r"
@@ -31,7 +31,7 @@ _INPUT_LOCK = threading.RLock()
 
 
 @contextlib.contextmanager
-def _input_owner(timeout: float | None) -> Iterator[float | None]:
+def _input_owner(timeout: float | None) -> Generator[float | None]:
     """Own stdin across adaptation, reading and cleanup, with bounded acquisition."""
     _check_polling_cancelled()
     started = None
@@ -104,9 +104,9 @@ try:
             _check_polling_cancelled()
             # msvcrt.kbhit/getwche are Windows-only;
             # absent from non-Windows type stubs.
-            if msvcrt.kbhit():  # type: ignore[attr-defined]
+            if msvcrt.kbhit():
                 _check_polling_cancelled()
-                c = msvcrt.getwche()  # type: ignore[attr-defined]
+                c = msvcrt.getwche()
                 _check_polling_cancelled()
                 if c in (CR, LF):
                     echo(CRLF)

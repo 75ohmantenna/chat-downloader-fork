@@ -30,7 +30,7 @@ def test_seen_message_cache_warns_on_invalid_limit(
 ) -> None:
     """Invalid limits fall back to the default and emit a warning."""
     with caplog.at_level(logging.WARNING):
-        cache = _SeenMessageCache(limit=bad_limit)  # type: ignore[arg-type]
+        cache = _SeenMessageCache(limit=bad_limit)
 
     assert cache.limit == DEFAULT_MAX_SEEN_MESSAGE_IDS
     warnings = [
@@ -64,7 +64,7 @@ def test_seen_message_cache_accepts_fractional_via_int_cast(
 ) -> None:
     """Floats are coerced via int(); 1.5 becomes 1, no warning."""
     with caplog.at_level(logging.WARNING):
-        cache = _SeenMessageCache(limit=1.5)  # type: ignore[arg-type]
+        cache = _SeenMessageCache(limit=1.5)
     assert cache.limit == 1
     assert not any("ignoring invalid limit" in r.message for r in caplog.records)
 

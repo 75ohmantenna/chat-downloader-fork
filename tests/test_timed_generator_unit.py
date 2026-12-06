@@ -584,9 +584,7 @@ def test_queue_termination_closes_and_uses_matching_callback(case, kind):
         tg._timeout_expired.clear()
         tg._timeout_deadline = 1.0
     elif case in ("late", "empty"):
-        tg._timeout_reason = (  # type: ignore[method-assign]
-            lambda at_time=None: kind if case == "late" else None
-        )
+        tg._timeout_reason = lambda at_time=None: kind if case == "late" else None
     if case == "late":
         tg._record_prefetched_item()
     with pytest.raises(StopIteration):
@@ -635,7 +633,7 @@ def test_deadline_prefetch_and_consumer_terminal_decision(items):
 
     # Keep the consumer between dequeue and terminal decision while the worker
     # either publishes its second prefetch or finishes the single-item source.
-    tg._handle_item_result = delayed_handle  # type: ignore[method-assign]
+    tg._handle_item_result = delayed_handle
     consumer = threading.Thread(target=lambda: next(tg, None))
     consumer.start()
     assert handling_item.wait(timeout=1)

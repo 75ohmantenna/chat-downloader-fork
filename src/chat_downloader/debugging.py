@@ -18,7 +18,7 @@ from .redaction import render_for_log, sanitize_for_log
 from .utils.console_utils import pause
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
 
 class TestingException(Exception):
@@ -52,7 +52,7 @@ def set_testing_mode(new_mode: TestingModes) -> None:
 
 
 @contextmanager
-def scoped_testing_mode(mode: TestingModes) -> Iterator[None]:
+def scoped_testing_mode(mode: TestingModes) -> Generator[None]:
     """Apply a testing mode for the lifetime of an operation."""
     token = _TESTING_MODE.set(mode)
     try:
@@ -136,15 +136,9 @@ def supports_colour(stream: TextIO | None = None) -> bool:
         except ImportError:
             return False
         else:
-            # winreg members are absent from non-Windows type stubs.
-            reg_key = winreg.OpenKey(  # type: ignore[attr-defined]
-                winreg.HKEY_CURRENT_USER,  # type: ignore[attr-defined]
-                "Console",
-            )
+            reg_key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Console")
             try:
-                reg_key_value, _ = winreg.QueryValueEx(  # type: ignore[attr-defined]
-                    reg_key, "VirtualTerminalLevel"
-                )
+                reg_key_value, _ = winreg.QueryValueEx(reg_key, "VirtualTerminalLevel")
             except FileNotFoundError:
                 return False
             else:

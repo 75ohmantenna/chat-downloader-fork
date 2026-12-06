@@ -13,7 +13,7 @@ from typing import Protocol, cast
 from urllib.parse import unquote, urlparse
 
 import requests
-import socks  # type: ignore[import-untyped]  # PySocks ships without type stubs
+import socks
 from requests.exceptions import ProxyError as RequestsProxyError
 from requests.exceptions import RequestException
 from urllib3.exceptions import MaxRetryError
@@ -84,10 +84,10 @@ def tls_socket_diagnostics(transport: object) -> dict[str, object]:
 class _ProxySocket(Protocol):
     """Socket operations used by the Twitch and Kick live transports."""
 
-    def sendall(self, data: bytes) -> None: ...
-    def recv(self, buffer_size: int) -> bytes: ...
-    def settimeout(self, timeout: float | None) -> None: ...
-    def shutdown(self, how: int) -> None: ...
+    def sendall(self, data: bytes, /) -> None: ...
+    def recv(self, buffer_size: int, /) -> bytes: ...
+    def settimeout(self, timeout: float | None, /) -> None: ...
+    def shutdown(self, how: int, /) -> None: ...
     def close(self) -> None: ...
 
 
@@ -157,7 +157,7 @@ def _open_http_tunnel(
             raw_socket = cast(
                 "_ProxySocket",
                 SSLTransport(
-                    cast("socket.socket", raw_socket),
+                    raw_socket,
                     ssl.create_default_context(),
                     server_hostname=config.host,
                 ),
@@ -259,7 +259,8 @@ def open_proxied_tls_socket(
             return cast(
                 "_ProxySocket",
                 SSLTransport(
-                    tunnel,  # type: ignore[arg-type]  # SSLTransport supports TLS-in-TLS
+                    # urllib3 supports wrapping an existing SSLTransport here.
+                    tunnel,  # ty: ignore[invalid-argument-type]
                     context,
                     server_hostname=target_host,
                 ),

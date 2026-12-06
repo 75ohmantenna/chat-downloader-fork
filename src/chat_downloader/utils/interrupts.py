@@ -9,7 +9,7 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Generator
 
 _DEFERRED: ContextVar[bool] = ContextVar("deferred_interrupt", default=False)
 _PENDING: ContextVar[bool] = ContextVar("pending_interrupt", default=False)
@@ -33,7 +33,7 @@ def raise_or_defer_interrupt() -> None:
 @contextmanager
 def defer_interrupts(
     *, on_interrupt: Callable[[], None] | None = None
-) -> Iterator[None]:
+) -> Generator[None]:
     """Finish an owned boundary before acting on a requested CLI interrupt.
 
     Nested boundaries share one pending interrupt. An unrelated failure keeps
@@ -73,7 +73,7 @@ def defer_interrupts(
 
 
 @contextmanager
-def interruptible() -> Iterator[None]:
+def interruptible() -> Generator[None]:
     """Allow immediate cancellation while fetching the next provider record."""
     token = _DEFERRED.set(False)
     try:

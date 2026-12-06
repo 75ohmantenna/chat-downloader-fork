@@ -22,7 +22,7 @@ from .retry import retry as perform_retry
 from .session import ChatDownloaderSession, CookieSpec
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Mapping
+    from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 
     import requests
 
@@ -75,7 +75,7 @@ def request_diagnostics_scope(
     capture: CaptureDiagnostics | None = None,
     *,
     handoff: bool = False,
-) -> Iterator[CaptureDiagnostics]:
+) -> Generator[CaptureDiagnostics]:
     """Bind synchronous setup and let dispatch delegate to a provider entry."""
     scope = _request_diagnostics_scope.get()
     if capture is None and scope is not None and scope.handoff:
@@ -92,7 +92,7 @@ def request_diagnostics_scope(
 
 
 @contextmanager
-def handled_chat_request(request: ChatRequest) -> Iterator[None]:
+def handled_chat_request(request: ChatRequest) -> Generator[None]:
     """Identify a request whose generic options are handled by an outer call."""
     token = _handled_chat_request.set(request)
     try:

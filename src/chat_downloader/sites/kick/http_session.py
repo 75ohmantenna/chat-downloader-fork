@@ -60,7 +60,7 @@ def _try_curl_cffi() -> Any | None:  # pragma: no cover
 def _try_cloudscraper() -> Any | None:  # pragma: no cover
     """Try a cloudscraper session for simpler JavaScript challenges."""
     try:
-        import cloudscraper  # type: ignore[import-untyped]
+        import cloudscraper
 
         session = cloudscraper.create_scraper()
         session.headers.update(_api_headers())

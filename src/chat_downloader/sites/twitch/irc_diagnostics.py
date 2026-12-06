@@ -24,7 +24,7 @@ from .constants import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Generator, Mapping
 
 _EVENT_FRAME_CAPTURE_ENV = "CHAT_DOWNLOADER_CAPTURE_TWITCH_IRC_EVENT_FRAMES"
 _EVENT_FRAME_CAPTURE_LIMIT = 12
@@ -123,7 +123,7 @@ class _TwitchLiveDiagnostics:
         self._outage_started: float | None = None
 
     @contextmanager
-    def measure_connection_setup(self) -> Iterator[None]:
+    def measure_connection_setup(self) -> Generator[None]:
         """Measure only connection work, excluding cleanup and retry waits."""
         started = monotonic()
         try:

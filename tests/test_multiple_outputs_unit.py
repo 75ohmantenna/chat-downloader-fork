@@ -147,7 +147,7 @@ def test_write_error_count_tracks_close_failures(tmp_path: pathlib.Path) -> None
         msg = "write error"
         raise OSError(msg)
 
-    writer.close = _failing_close  # type: ignore[method-assign]
+    writer.close = _failing_close
     chat.attach_writer(writer)
     list(chat)  # consume
     chat.close()

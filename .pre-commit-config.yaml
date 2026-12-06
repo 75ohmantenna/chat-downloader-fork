@@ -22,10 +22,10 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
-      - id: mypy
-        name: mypy (type check)
+      - id: ty
+        name: ty (type check)
         language: system
-        entry: uv run --locked mypy .
+        entry: uv run --locked ty check
         pass_filenames: false
         stages: [pre-push]
 

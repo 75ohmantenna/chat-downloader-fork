@@ -139,9 +139,7 @@ class KickApiClient:
         messages = get_list(data, "messages")
         pinned_message = get_dict(data, "pinned_message") or None
         return PreloadedChatState(
-            messages=cast(
-                "JSONList", [item for item in messages if isinstance(item, dict)]
-            ),
+            messages=[item for item in messages if isinstance(item, dict)],
             pinned_message=pinned_message,
         )
 

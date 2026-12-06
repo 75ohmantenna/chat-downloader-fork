@@ -12,7 +12,7 @@ from threading import Event, Thread
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-import cloudscraper  # type: ignore[import-untyped]
+import cloudscraper
 import pytest
 import requests
 from curl_cffi import CurlECode

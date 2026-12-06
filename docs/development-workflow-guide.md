@@ -17,7 +17,7 @@ support and AI-assistance disclosures.
 - Ruff checks `src/chat_downloader`, `tests`, and `scripts` in local hooks and
   Makefile commands.
 - Spelling: codespell over every Git-tracked file and filename.
-- Type checking: mypy, configured in `mypy.ini`.
+- Astral's ty checks types using the configuration in `pyproject.toml`.
 - Import boundaries: import-linter, configured in `pyproject.toml`.
 - CLI/API parameter definitions: `src/chat_downloader/models/`.
 
@@ -40,7 +40,7 @@ uv sync
 ```
 
 The pre-commit stage runs Ruff lint and format checks plus codespell over every
-tracked file. The pre-push stage runs mypy and rejects fork-history commit
+tracked file. The pre-push stage runs ty and rejects fork-history commit
 messages that could notify an upstream issue tracker. Avoid bare issue-number
 syntax in commit subjects and bodies; describe the local change without an
 issue reference instead. Hooks use `uv run --locked` so they match the
@@ -383,12 +383,14 @@ Static checks:
 uv run --locked ruff check src/chat_downloader tests scripts
 uv run --locked ruff format --check src/chat_downloader tests scripts
 git ls-files -z | xargs -0 uv run --locked codespell
-uv run --locked mypy .
+uv run --locked ty check
 uv run --locked lint-imports
 ```
 
-Strict type checking excludes ignored local `testing/` scratch scripts, along
-with build artifacts and tests outside the maintained fixture/drift harnesses.
+ty checks `src/`, `scripts/`, `tests/fixtures/`, and the Twitch and YouTube drift
+harnesses. It takes the target Python version from `project.requires-python`
+and analyzes platform-specific code across platforms. Ruff requires function
+annotations in the same files.
 
 Documentation and release contracts:
 
@@ -426,7 +428,7 @@ uv run pytest -v -rs -m network --run-network
 | `make lint` | Run Ruff and import-linter |
 | `make spell` | Run codespell over every tracked file and filename |
 | `make fmt` / `make fmt-check` | Apply or check Ruff formatting |
-| `make typecheck` | Run mypy |
+| `make typecheck` | Run ty |
 | `make coverage` | Run the offline suite with 100% line coverage enforced |
 | `make build` | Build the wheel and source distribution |
 | `make smoke` | Build and install the wheel in an isolated environment, check the CLI version and typing marker, and render a message with a bundled format |

@@ -12,7 +12,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Protocol, cast
 
 import requests
-import socks  # type: ignore[import-untyped]  # PySocks ships without type stubs
+import socks
 from urllib3.contrib.socks import SOCKSConnection
 from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
 
@@ -85,7 +85,7 @@ def _remaining(idle_deadline: float | None) -> float:
 class _DeadlineSOCKSSocket(_SOCKSSocket):
     # Binary negotiation streams wrap SocketIO in DeadlineReader rather than
     # preserving socket.makefile's concrete wrapper-specific overload returns.
-    def makefile(  # type: ignore[override]
+    def makefile(  # ty: ignore[incompatible-method-override]
         self,
         mode: str = "r",
         buffering: int = -1,
@@ -162,7 +162,8 @@ class SOCKSProxyConnectTimeout(ConnectTimeoutError):
 class SOCKSDeadlineMixin(SOCKSConnection):
     """Compose before an existing SOCKS connection without global patching."""
 
-    def _new_conn(self) -> socket.socket:
+    # The local socket type describes the subset of PySocks used by this mixin.
+    def _new_conn(self) -> socket.socket:  # ty: ignore[incompatible-method-override]
         try:
             return self._connect_socks()
         except requests.exceptions.Timeout:

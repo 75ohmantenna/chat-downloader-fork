@@ -29,7 +29,7 @@ class _DummyWriter(ContinuousFileWriter):
 
 def test_base_writer_is_abstract() -> None:
     with pytest.raises(TypeError):
-        ContinuousFileWriter("unused.txt")  # type: ignore[abstract]
+        ContinuousFileWriter("unused.txt")
 
 
 @pytest.mark.parametrize("operation", ["close", "flush"])

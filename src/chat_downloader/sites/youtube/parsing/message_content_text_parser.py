@@ -99,13 +99,15 @@ def _parse_thumbnails(item: JSONList | JSONDict) -> list[JSONDict]:
     if isinstance(item, list):
         if not item:
             return []
-        item = item[0]  # type: ignore[assignment]  # rebase to first element
+        thumbnails = item[0]
+    else:
+        thumbnails = item
 
-    if not isinstance(item, dict):
+    if not isinstance(thumbnails, dict):
         return []
 
     final: list[JSONDict] = []
-    for thumbnail in get_list(item, "thumbnails"):
+    for thumbnail in get_list(thumbnails, "thumbnails"):
         if not isinstance(thumbnail, dict):
             continue
         url = get_str(thumbnail, "url")

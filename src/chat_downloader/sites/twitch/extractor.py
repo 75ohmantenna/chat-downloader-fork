@@ -150,7 +150,8 @@ class TwitchChatDownloader(BaseChatDownloader):
             **kwargs,
         )
 
-    def generate_urls(  # type: ignore[override]  # test helper: signature intentionally diverges from base
+    # This test helper requires Twitch-specific limits.
+    def generate_urls(  # ty: ignore[incompatible-method-override]
         self,
         livestream_limit: int,
         vod_limit: int,

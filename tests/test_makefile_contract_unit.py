@@ -53,7 +53,6 @@ def test_make_clean_removes_all_generated_project_artifacts(tmp_path: Path) -> N
     shutil.copy2(ROOT / "Makefile", project_copy / "Makefile")
     generated_paths = [
         project_copy / ".import_linter_cache",
-        project_copy / ".mypy_cache",
         project_copy / ".pytest_cache",
         project_copy / ".ruff_cache",
         project_copy / "build",

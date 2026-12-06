@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import base64
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from chat_downloader.debugging import log
 from chat_downloader.errors import ParsingError, UserNotFound
@@ -124,7 +124,7 @@ def _build_user_videos_query(
         "operationName": "FilterableVideoTower_Videos",
         "variables": variables,
     }
-    return cast("JSONList", [query_item])
+    return [query_item]
 
 
 def _extract_user_videos(

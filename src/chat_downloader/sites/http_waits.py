@@ -144,7 +144,7 @@ class DeadlineConnectionMixin(HTTPConnection):
             sock.settimeout(timeout)
 
     # urllib3 deliberately changes the stdlib response type on this interface.
-    def getresponse(self) -> HTTPResponse:  # type: ignore[override]
+    def getresponse(self) -> HTTPResponse:
         """Close ignored retry bodies instead of allocating or draining them."""
         response = super().getresponse()
         response_ref = ref(response)
@@ -155,5 +155,5 @@ class DeadlineConnectionMixin(HTTPConnection):
                 current.close()
                 current.release_conn()
 
-        response.drain_conn = discard  # type: ignore[method-assign]
+        response.drain_conn = discard
         return response

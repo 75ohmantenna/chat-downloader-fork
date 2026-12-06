@@ -11,7 +11,7 @@ from contextlib import contextmanager, suppress
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
     from pathlib import Path
     from typing import TextIO
 
@@ -38,7 +38,7 @@ def sync_directory(path: Path, directory_fd: int | None = None) -> None:
 @contextmanager
 def _staging_directories(
     path: Path, directory_fd: int | None
-) -> Iterator[tuple[int | None, int | None]]:
+) -> Generator[tuple[int | None, int | None]]:
     """Pin private POSIX staging; preserve ordinary owned-directory Windows use."""
     if directory_fd is not None or os.name == "nt":
         yield directory_fd, directory_fd
@@ -78,7 +78,7 @@ def _staging_directories(
 @contextmanager
 def atomic_text_file(
     path: Path, *, directory_fd: int | None = None
-) -> Iterator[TextIO]:
+) -> Generator[TextIO]:
     """Publish only closed, fsynced text using an exclusive same-filesystem link.
 
     POSIX manifests stage within a private directory pinned by descriptor, so

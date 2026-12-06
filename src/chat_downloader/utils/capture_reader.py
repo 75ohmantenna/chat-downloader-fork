@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Literal, cast
 from chat_downloader.utils._bounded_records import iter_bounded_records
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator
+    from collections.abc import Generator
     from pathlib import Path
     from typing import BinaryIO
 
@@ -41,7 +41,7 @@ class CaptureLine:
 
 
 @contextmanager
-def open_capture_input(path: Path) -> Iterator[BinaryIO]:
+def open_capture_input(path: Path) -> Generator[BinaryIO]:
     """Open a regular file without waiting for a FIFO writer; always close it."""
     descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
     try:

@@ -9,7 +9,7 @@ import contextlib
 import io
 import locale
 import sys
-from typing import Any
+from typing import Any, cast
 
 # Windows console constants
 STD_OUTPUT_HANDLE = -11
@@ -61,10 +61,10 @@ def _get_windows_console_handle(out: Any) -> Any:
 
     # ctypes.WINFUNCTYPE and ctypes.windll are Windows-only;
     # absent from non-Windows ctypes stubs.
-    GetStdHandle = ctypes.WINFUNCTYPE(  # type: ignore[attr-defined]  # noqa: N806 — Windows API name
+    GetStdHandle = ctypes.WINFUNCTYPE(  # noqa: N806 — Windows API name
         ctypes.wintypes.HANDLE, ctypes.wintypes.DWORD
     )(
-        ("GetStdHandle", ctypes.windll.kernel32),  # type: ignore[attr-defined]
+        ("GetStdHandle", ctypes.windll.kernel32),
     )
 
     return GetStdHandle(WIN_OUTPUT_IDS[fileno])
@@ -86,17 +86,17 @@ def _is_valid_console(handle: Any) -> bool:
 
     # ctypes.WINFUNCTYPE and ctypes.windll are Windows-only;
     # absent from non-Windows ctypes stubs.
-    GetFileType = ctypes.WINFUNCTYPE(  # type: ignore[attr-defined]  # noqa: N806 — Windows API name
+    GetFileType = ctypes.WINFUNCTYPE(  # noqa: N806 — Windows API name
         ctypes.wintypes.DWORD, ctypes.wintypes.DWORD
     )(
-        ("GetFileType", ctypes.windll.kernel32),  # type: ignore[attr-defined]
+        ("GetFileType", ctypes.windll.kernel32),
     )
 
-    GetConsoleMode = ctypes.WINFUNCTYPE(  # type: ignore[attr-defined]  # noqa: N806 — Windows API name
+    GetConsoleMode = ctypes.WINFUNCTYPE(  # noqa: N806 — Windows API name
         ctypes.wintypes.BOOL,
         ctypes.wintypes.HANDLE,
         ctypes.POINTER(ctypes.wintypes.DWORD),
-    )(("GetConsoleMode", ctypes.windll.kernel32))  # type: ignore[attr-defined]
+    )(("GetConsoleMode", ctypes.windll.kernel32))
 
     file_type = GetFileType(handle) & ~FILE_TYPE_REMOTE
     if file_type != FILE_TYPE_CHAR:
@@ -136,14 +136,14 @@ def _write_to_windows_console(
 
     # ctypes.WINFUNCTYPE and ctypes.windll are Windows-only;
     # absent from non-Windows ctypes stubs.
-    WriteConsoleW = ctypes.WINFUNCTYPE(  # type: ignore[attr-defined]  # noqa: N806 — Windows API name
+    WriteConsoleW = ctypes.WINFUNCTYPE(  # noqa: N806 — Windows API name
         ctypes.wintypes.BOOL,
         ctypes.wintypes.HANDLE,
         ctypes.wintypes.LPWSTR,
         ctypes.wintypes.DWORD,
         ctypes.POINTER(ctypes.wintypes.DWORD),
         ctypes.wintypes.LPVOID,
-    )(("WriteConsoleW", ctypes.windll.kernel32))  # type: ignore[attr-defined]
+    )(("WriteConsoleW", ctypes.windll.kernel32))
 
     written = ctypes.wintypes.DWORD(0)
     consecutive_failures = 0
@@ -236,7 +236,7 @@ def safe_print(
         if encoding is not None and (
             codecs.lookup(enc).name != codecs.lookup(current_encoding).name
         ):
-            out.reconfigure(encoding=enc)
+            cast("io.TextIOWrapper", out).reconfigure(encoding=enc)
         # A failed write can advance a stateful encoder without emitting bytes.
         # Escape first, then let the destination own its single encoder lifetime.
         output_string = output_string.encode(enc, "backslashreplace").decode(enc)

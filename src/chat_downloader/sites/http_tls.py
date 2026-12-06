@@ -34,11 +34,11 @@ class _ProxyDeadlineSocket:
     def _io_refs(self) -> int:
         # SSLTransport.makefile increments this attribute on its socket. Forward
         # writes too, so SocketIO.close decrements the same ownership counter.
-        return cast("int", self._socket._io_refs)  # type: ignore[attr-defined]
+        return cast("int", self._socket._io_refs)
 
     @_io_refs.setter
     def _io_refs(self, value: int) -> None:
-        self._socket._io_refs = value  # type: ignore[attr-defined]
+        self._socket._io_refs = value
 
     def recv(self, size: int, flags: int = 0) -> bytes:
         """Poll a receive without shortening the configured inactivity timeout."""

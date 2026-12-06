@@ -32,7 +32,7 @@ fmt-check:
 	$(UV_RUN) ruff format --check src/chat_downloader tests scripts
 
 typecheck:
-	$(UV_RUN) mypy .
+	$(UV_RUN) ty check
 
 coverage:
 	$(UV_RUN) coverage erase
@@ -54,5 +54,5 @@ check: lint spell fmt-check typecheck test
 
 clean:
 	find . -type d -name '__pycache__' -exec rm -rf {} +
-	rm -rf .import_linter_cache .mypy_cache .pytest_cache .ruff_cache .coverage build htmlcov \
+	rm -rf .import_linter_cache .pytest_cache .ruff_cache .coverage build htmlcov \
 		dist src/chat_downloader.egg-info *.egg-info

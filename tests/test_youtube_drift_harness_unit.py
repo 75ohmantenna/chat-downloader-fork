@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -43,6 +43,9 @@ from chat_downloader.sites.youtube.message_pipeline import (
 )
 from chat_downloader.sites.youtube.parsing.actions_router import iter_action_occurrences
 from chat_downloader.utils.json_types import dig
+
+if TYPE_CHECKING:
+    from chat_downloader.utils.json_types import JSONAny, JSONDict
 
 _FX_DIR = Path(__file__).resolve().parent / "fixtures" / "youtube" / "live_events"
 _RESTRICTION_FIXTURE = "youtube-replay-restricted-participation.json"
@@ -108,6 +111,21 @@ def drift_recorder(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return seen
 
 
+@pytest.fixture
+def restriction_action() -> tuple[JSONDict, JSONDict]:
+    """Load a replay action and its mutable participation notice command."""
+    payload = json.loads((_FX_DIR / _RESTRICTION_FIXTURE).read_text(encoding="utf-8"))
+    action = parse_continuation_response(payload).actions[0]
+    assert isinstance(action, dict)
+    replay_actions = dig(action, "replayChatItemAction", "actions")
+    assert isinstance(replay_actions, list)
+    first_action = replay_actions[0]
+    assert isinstance(first_action, dict)
+    command = first_action["replaceLiveChatRendererAction"]
+    assert isinstance(command, dict)
+    return action, command
+
+
 @pytest.mark.parametrize(
     "name",
     sorted(
@@ -164,15 +182,16 @@ def test_live_event_fixture(name: str, drift_recorder: list[str]) -> None:
     ],
 )
 def test_invalid_panel_replacement_is_diagnosed_without_emission(
-    key_path, value, drift_recorder
-):
-    payload = json.loads((_FX_DIR / _RESTRICTION_FIXTURE).read_text(encoding="utf-8"))
-    action = parse_continuation_response(payload).actions[0]
-    command = action["replayChatItemAction"]["actions"][0][
-        "replaceLiveChatRendererAction"
-    ]
+    key_path: tuple[str, ...],
+    value: JSONAny,
+    drift_recorder: list[str],
+    restriction_action: tuple[JSONDict, JSONDict],
+) -> None:
+    action, command = restriction_action
     for key in key_path[:-1]:
-        command = command[key]
+        child = command[key]
+        assert isinstance(child, dict)
+        command = child
     command[key_path[-1]] = value
     msg_filter = MessageFilter(_MESSAGE_GROUPS, groups_to_add=["all"])
 
@@ -185,13 +204,13 @@ def test_invalid_panel_replacement_is_diagnosed_without_emission(
     ]
 
 
-def test_panel_notice_tolerates_malformed_optional_icon(drift_recorder):
-    payload = json.loads((_FX_DIR / _RESTRICTION_FIXTURE).read_text(encoding="utf-8"))
-    action = parse_continuation_response(payload).actions[0]
-    command = action["replayChatItemAction"]["actions"][0][
-        "replaceLiveChatRendererAction"
-    ]
-    command["replacement"]["liveChatRestrictedParticipationRenderer"]["icon"] = []
+def test_panel_notice_tolerates_malformed_optional_icon(
+    drift_recorder: list[str], restriction_action: tuple[JSONDict, JSONDict]
+) -> None:
+    action, command = restriction_action
+    content = dig(command, "replacement", "liveChatRestrictedParticipationRenderer")
+    assert isinstance(content, dict)
+    content["icon"] = []
     msg_filter = MessageFilter(_MESSAGE_GROUPS, groups_to_add=["moderation"])
 
     outcome = process_pipeline_action(action, 0, msg_filter, None)
