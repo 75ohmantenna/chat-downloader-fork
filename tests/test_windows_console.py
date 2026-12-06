@@ -41,14 +41,35 @@ def _read_console_output() -> dict[str, str]:
         ctypes.POINTER(wintypes.DWORD),
     )
     read_cells.restype = wintypes.BOOL
+    open_console = kernel.CreateFileW
+    open_console.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    )
+    open_console.restype = wintypes.HANDLE
+    close_handle = kernel.CloseHandle
+    close_handle.argtypes = (wintypes.HANDLE,)
+    close_handle.restype = wintypes.BOOL
 
     output = msvcrt.get_osfhandle(sys.stdout.fileno())
     if not get_mode(output, ctypes.byref(wintypes.DWORD())):
         raise ctypes.WinError(ctypes.get_last_error())
 
     observed = {}
-    with Path("CONOUT$").open("rb", buffering=0) as console:
-        reader = msvcrt.get_osfhandle(console.fileno())
+    # Open the screen buffer through Win32 for inspection. Python's console
+    # output stream supports writing only.
+    generic_read, share_read_write, open_existing = 0x80000000, 3, 3
+    reader = open_console(
+        "CONOUT$", generic_read, share_read_write, None, open_existing, 0, None
+    )
+    if reader == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
         for row, name in enumerate(("safe_print", "text_stream")):
             position = Coord(0, row)
             if not set_cursor(output, position):
@@ -63,6 +84,8 @@ def _read_console_output() -> dict[str, str]:
             if not read_cells(reader, buffer, 80, position, ctypes.byref(size)):
                 raise ctypes.WinError(ctypes.get_last_error())
             observed[name] = buffer[: size.value].rstrip(" ")
+    finally:
+        close_handle(reader)
     return observed
 
 
