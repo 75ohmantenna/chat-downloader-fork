@@ -167,7 +167,10 @@ def _write_to_windows_console(
                 raise OSError(msg)
             consecutive_failures += 1
             if consecutive_failures >= WINDOWS_CONSOLE_MAX_WRITE_FAILURES:
-                return wrote_any
+                if wrote_any:
+                    msg = "Windows console write failed after partial output"
+                    raise OSError(msg)
+                return False
             continue
 
         consecutive_failures = 0

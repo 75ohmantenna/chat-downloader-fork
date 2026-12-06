@@ -306,7 +306,8 @@ def test_write_to_windows_console_avoids_fallback_after_partial_write(
 
     _install_fake_ctypes(monkeypatch, {"WriteConsoleW": write_console})
 
-    assert console_utils._write_to_windows_console(7, "a\U0001f600") is True
+    with pytest.raises(OSError, match="Windows console write failed after partial"):
+        console_utils._write_to_windows_console(7, "a\U0001f600")
     assert calls == [(7, "a\U0001f600", 1)] + [(7, "\U0001f600", 2)] * 3
 
 
