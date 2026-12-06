@@ -141,8 +141,10 @@ numeric strings use the normal template. `omit_if_false: true` suppresses the
 field's complete rendered fragment for false, zero, empty, or null values,
 except that `format: "count"` preserves valid zero counts as `0`.
 Format inheritance follows named parents, selecting a parent's matching event
-rule when it is a list. Child fields override parent fields; inheritance cycles
-raise an error rather than hanging. Missing parents contribute no fields.
+rule when it is a list. When no event rule matches, the formatter tries the
+`default` preset, which can also select a rule by event type. Child fields
+override parent fields. Inheritance cycles raise an error. Missing parents
+contribute no fields.
 
 Kick's default text format labels subscription, pin, host, and moderation
 events. Host notices include the host name, viewer count, and optional message,

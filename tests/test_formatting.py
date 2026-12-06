@@ -299,6 +299,26 @@ def test_format_list_matching(formatter, matching, message_type, expected) -> No
     assert formatter.format({"message_type": message_type}, "choices") == expected
 
 
+def test_format_fallback_selects_a_rule_from_custom_default(tmp_path: Path) -> None:
+    path = tmp_path / "formats.json"
+    path.write_text(
+        json.dumps(
+            {
+                "default": [{"matching": "text_message", "template": "{message}"}],
+                "special": [{"matching": "paid_message", "template": "paid"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    formatter = ItemFormatter(path=str(path))
+
+    assert formatter.format({"message_type": "paid_message"}, "special") == "paid"
+    message = {"message_type": "text_message", "message": "hello"}
+    assert formatter.format(message, "special") == "hello"
+    with pytest.raises(FormatNotFound, match="No valid format"):
+        formatter.format({"message_type": "other"}, "special")
+
+
 @pytest.mark.parametrize("parent", ["base", "missing"])
 def test_inheritance_preserves_parent_and_prefers_child(formatter, parent) -> None:
     formatter.format_file["base"] = {

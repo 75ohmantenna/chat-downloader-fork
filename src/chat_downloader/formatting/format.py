@@ -248,7 +248,7 @@ class ItemFormatter:
         seen: set[str] = set()
         while candidates:
             if isinstance(candidates, list):
-                candidates = next(
+                selected = next(
                     (
                         candidate
                         for candidate in candidates
@@ -259,10 +259,15 @@ class ItemFormatter:
                             else candidate.get(self.KEY_MATCHING) == message_type
                         )
                     ),
-                    self.format_file.get(self.DEFAULT_FORMAT_NAME),
+                    None,
                 )
-            if not candidates:
-                break
+                if selected is None:
+                    default = self.format_file.get(self.DEFAULT_FORMAT_NAME)
+                    if candidates is default:
+                        break
+                    selected = default
+                candidates = selected
+                continue
             layers.append(candidates)
             inherit = candidates.get(self.KEY_INHERIT)
             if not inherit:
