@@ -373,11 +373,11 @@ def stub_startup_history():
     """
     recover = live_service._iter_reconnect_backfill
 
-    def recovery(*args, **kwargs):
+    def recovery(downloader, channel_id, username, window, request, **kwargs):
         return (
             iter(())
-            if kwargs.get("start_timestamp") is not None
-            else recover(*args, **kwargs)
+            if window.startup
+            else recover(downloader, channel_id, username, window, request, **kwargs)
         )
 
     with patch.object(live_service, "_iter_reconnect_backfill", side_effect=recovery):

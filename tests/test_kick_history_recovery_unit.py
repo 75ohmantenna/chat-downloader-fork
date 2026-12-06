@@ -18,6 +18,7 @@ from chat_downloader.sites.kick.constants import (
 )
 from chat_downloader.sites.kick.errors import KickError, KickServerError
 from chat_downloader.sites.kick.live_iterator import KickLiveIterator
+from chat_downloader.sites.kick.live_recovery import HistoryWindow
 from chat_downloader.utils.retry_utils import RetryPolicy
 from chat_downloader.utils.timed_generator import TimedGenerator
 from tests.kick_helpers import (
@@ -134,6 +135,83 @@ def test_startup_recovers_capture_start_after_slow_connection_without_preload(pr
     assert chat.diagnostics["startup_backfill_emitted_count"] == 2
 
 
+def test_current_pin_does_not_advance_startup_recovery():
+    epoch = 1_767_225_600
+    preload = message_page([raw_message("preloaded", "2026-01-01T00:00:13Z")])
+    preload["data"]["pinned_message"] = {
+        "id": "current-pin",
+        "created_at": "2026-01-01T00:00:19Z",
+    }
+    session = FakeKickSession(
+        [
+            FakeResponse(200, load_fixture("channel_live.json")),
+            FakeResponse(200, preload),
+            FakeResponse(
+                200, message_page([raw_message("retained", "2026-01-01T00:00:15Z")])
+            ),
+            empty_response(),
+        ]
+    )
+    with (
+        session_patch(session),
+        patch.object(live_service, "time", return_value=epoch + 20),
+        patch.object(
+            live_service, "time_ns", return_value=(epoch + 22) * 1_000_000_000
+        ),
+    ):
+        chat = build_live_chat(
+            FakeDownloader(),
+            transport_factory=FakeTransport,
+            frame_iterator=lambda _: iter(
+                [pusher_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})]
+            ),
+            request_kwargs={"message_groups": ["messages", "pins"]},
+        )
+        messages = list(chat.chat)
+
+    assert [row["message_id"] for row in messages] == [
+        "preloaded",
+        "current-pin",
+        "retained",
+    ]
+    assert chat.diagnostics["startup_backfill_emitted_count"] == 1
+
+
+def test_negotiated_capture_waits_for_scoped_primary_confirmation(monkeypatch):
+    session = FakeKickSession(
+        [
+            FakeResponse(200, load_fixture("channel_live.json")),
+            empty_response(),
+            FakeResponse(
+                200, message_page([raw_message("retained", "2026-01-01T00:00:07Z")])
+            ),
+            empty_response(),
+        ]
+    )
+    monkeypatch.setattr(
+        live_service, "KickPublicTransport", lambda **_: FakeTransport()
+    )
+
+    def frames(_transport):
+        yield pusher_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})
+        yield pusher_frame(
+            CHAT_MESSAGE_EVENT, raw_message("untagged", "2026-01-01T00:00:09Z")
+        )
+        assert len(session.calls) == 2
+        yield {"event": PUSHER_SUBSCRIPTION_SUCCEEDED, "channel": "chatrooms.54321.v2"}
+
+    with (
+        session_patch(session),
+        patch.object(live_service, "time", return_value=1_767_225_600),
+        patch.object(live_service, "time_ns", return_value=1_767_225_612_000_000_000),
+    ):
+        chat = build_live_chat(FakeDownloader(), frame_iterator=frames)
+        messages = list(chat.chat)
+
+    assert [row["message_id"] for row in messages] == ["untagged", "retained"]
+    assert chat.diagnostics["startup_backfill_emitted_count"] == 1
+
+
 def test_failed_recovery_sorts_partial_pages_and_records_failure():
     client = MagicMock()
     client.fetch_message_page.side_effect = [
@@ -152,8 +230,7 @@ def test_failed_recovery_sorts_partial_pages_and_records_failure():
             MagicMock(_kick_client=client),
             "123",
             "creator",
-            None,
-            1_767_225_620_000_000,
+            HistoryWindow(1_767_225_610_000_000, 1_767_225_620_000_000),
             request(),
             record_diagnostic=diagnostics.increment,
         )
@@ -180,8 +257,7 @@ def test_cancelled_recovery_does_not_refresh_or_emit(cancel_before_fetch):
                 MagicMock(_kick_client=client),
                 "123",
                 "creator",
-                None,
-                1_767_225_620_000_000,
+                HistoryWindow(1_767_225_610_000_000, 1_767_225_620_000_000),
                 request(),
                 cancelled=cancelled,
             )
@@ -213,8 +289,7 @@ def test_cancelled_failing_history_request_stops_worker_before_retry(
         MagicMock(_kick_client=client),
         "123",
         "creator",
-        None,
-        1_767_225_620_000_000,
+        HistoryWindow(1_767_225_610_000_000, 1_767_225_620_000_000),
         request(max_attempts=3, retry_timeout=retry_timeout),
         cancelled=control.stopped,
     )
@@ -259,8 +334,7 @@ def test_cancellation_during_pin_refresh_discards_late_results():
                 MagicMock(_kick_client=client),
                 "123",
                 "creator",
-                None,
-                1_767_225_620_000_000,
+                HistoryWindow(1_767_225_610_000_000, 1_767_225_620_000_000),
                 request(),
                 cancelled=cancelled,
             )

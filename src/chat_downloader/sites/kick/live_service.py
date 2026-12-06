@@ -36,7 +36,6 @@ from .capture_inspection import inspect_capture
 from .constants import (
     KICK_DEBUG_SAMPLE_LIMIT,
     MESSAGE_GROUPS,
-    PUSHER_SUBSCRIPTION_SUCCEEDED,
     is_numeric_id,
 )
 from .deleted_message_cache import _DeletedMessageCache
@@ -49,6 +48,7 @@ from .errors import (
 from .history import iter_reverse_history
 from .live_counters import LIVE_COUNTER_DEFAULTS
 from .live_iterator import KickLiveIterator
+from .live_recovery import LiveHistoryRecovery, provider_timestamp
 from .parsing.events import (
     MALFORMED_EVENT_TYPE_DIAGNOSTIC_PREFIX,
     dispatch_event,
@@ -71,12 +71,12 @@ if TYPE_CHECKING:
 
     from .api_client import PreloadedChatState
     from .extractor import KickChatDownloader
+    from .live_recovery import HistoryWindow
     from .websocket_transport import _KickTransport
 
 _KICK_LIVE_SEEN_MESSAGE_LIMIT = 10_000
 _SUCCESSFUL_FRAME_CAPTURE_ENV = "CHAT_DOWNLOADER_CAPTURE_KICK_FRAMES"
 _SUCCESSFUL_FRAME_CAPTURE_LIMIT = 3
-_RECONNECT_BACKFILL_MICROSECONDS = 10_000_000
 _RECONNECT_BACKFILL_RECORD_LIMIT = _KICK_LIVE_SEEN_MESSAGE_LIMIT
 _RECONNECT_BACKFILL_PAGE_LIMIT = 100
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -142,20 +142,16 @@ class _KickLiveDiagnostics:
             if isinstance(value, int):
                 self.summary[name] = value + 1
 
-    def record_backfill_gap(
-        self, checkpoint_timestamp: int | None, recovery_floor: int
-    ) -> int:
-        """Record and return the part of an outage beyond the recovery window."""
-        if checkpoint_timestamp is None or checkpoint_timestamp >= recovery_floor:
-            return 0
-        microseconds = recovery_floor - checkpoint_timestamp
+    def record_backfill_gap(self, microseconds: int) -> None:
+        """Record the part of an outage beyond the recovery window."""
+        if not microseconds:
+            return
         self.increment("reconnect_backfill_truncated_count")
         previous = self.summary["reconnect_backfill_truncated_microseconds"]
         if isinstance(previous, int):
             self.summary["reconnect_backfill_truncated_microseconds"] = (
                 previous + microseconds
             )
-        return microseconds
 
     def record_frame(self, *, synthetic: bool = False) -> int:
         """Keep distinct source timestamps on a shared monotonic sequence."""
@@ -400,6 +396,7 @@ def _iter_preloaded_chat(
     username: str,
     emit: Callable[[JSONDict], bool],
     *,
+    observe_history: Callable[[JSONDict], None] | None = None,
     record_diagnostic: Callable[[str], None] | None = None,
 ) -> Generator[JSONDict, None, None]:
     """Yield recent HTTP history and current pin state without duplicates."""
@@ -408,6 +405,8 @@ def _iter_preloaded_chat(
         return
     pinned_message = _parse_current_pin(preloaded.pinned_message)
     for message in reversed(list(iter_preloaded_messages(preloaded.messages))):
+        if observe_history is not None:
+            observe_history(message)
         if emit(message):
             if record_diagnostic is not None:
                 record_diagnostic("preloaded_emitted_count")
@@ -418,39 +417,9 @@ def _iter_preloaded_chat(
         yield pinned_message
 
 
-def _bounded_reconnect_start(
-    checkpoint_timestamp: int | None,
-    reconnected_timestamp: int,
-) -> int:
-    """Return a reconnect-history start no more than ten seconds in the past."""
-    oldest_timestamp = reconnected_timestamp - _RECONNECT_BACKFILL_MICROSECONDS
-    if checkpoint_timestamp is None or checkpoint_timestamp >= reconnected_timestamp:
-        return oldest_timestamp
-    return max(checkpoint_timestamp, oldest_timestamp)
-
-
 def _datetime_from_microseconds(timestamp: int) -> datetime:
     """Convert an integer Unix-microsecond timestamp without float loss."""
     return _EPOCH + timedelta(microseconds=timestamp)
-
-
-def _newest_provider_timestamp(
-    current: int | None,
-    message: JSONDict,
-) -> int | None:
-    """Retain the newest normalized provider timestamp seen so far."""
-    timestamp = _provider_timestamp(message)
-    if timestamp is None:
-        return current
-    return timestamp if current is None else max(current, timestamp)
-
-
-def _provider_timestamp(message: JSONDict) -> int | None:
-    """Return one normalized integer provider timestamp when present."""
-    timestamp = message.get("timestamp")
-    if not isinstance(timestamp, int) or isinstance(timestamp, bool):
-        return None
-    return timestamp
 
 
 def _is_in_timestamp_window(
@@ -459,13 +428,13 @@ def _is_in_timestamp_window(
     end_timestamp: int,
 ) -> bool:
     """Return whether a parsed fallback record is inside the inclusive window."""
-    timestamp = _provider_timestamp(message)
+    timestamp = provider_timestamp(message)
     return timestamp is not None and start_timestamp <= timestamp <= end_timestamp
 
 
 def _timestamp_sort_key(message: JSONDict) -> int:
     """Return a sortable timestamp for an already normalized history record."""
-    timestamp = _provider_timestamp(message)
+    timestamp = provider_timestamp(message)
     return timestamp if timestamp is not None else -1
 
 
@@ -473,33 +442,20 @@ def _iter_reconnect_backfill(
     downloader: KickChatDownloader,
     channel_id: str,
     username: str,
-    checkpoint_timestamp: int | None,
-    reconnected_timestamp: int,
+    window: HistoryWindow,
     request: ChatRequest,
     *,
-    provider_clock_offset: int = 0,
-    start_timestamp: int | None = None,
     record_diagnostic: Callable[[str], None] | None = None,
     cancelled: Event | None = None,
 ) -> Generator[JSONDict, None, None]:
     """Yield a bounded, latency-safe backfill followed by refreshed pin state."""
-    provider_timestamp = reconnected_timestamp + provider_clock_offset
-    recovery_window_end = min(reconnected_timestamp, provider_timestamp)
-    history_query_end = max(reconnected_timestamp, provider_timestamp)
-    if start_timestamp is None:
-        start_timestamp = _bounded_reconnect_start(
-            checkpoint_timestamp,
-            recovery_window_end,
-        )
-    # Provider timestamps have second precision; retain the boundary second.
-    start_timestamp -= start_timestamp % 1_000_000
-    start_dt = _datetime_from_microseconds(start_timestamp)
-    end_dt = _datetime_from_microseconds(history_query_end)
+    start_dt = _datetime_from_microseconds(window.start_timestamp)
+    end_dt = _datetime_from_microseconds(window.end_timestamp)
     log(
         "debug",
         "Kick subscription confirmed; recovering missed messages from "
         f"{start_dt.isoformat()} to {end_dt.isoformat()} "
-        f"(provider clock offset={provider_clock_offset / 1_000_000:.3f}s, "
+        f"(provider clock offset={window.clock_offset / 1_000_000:.3f}s, "
         f"at most {_RECONNECT_BACKFILL_PAGE_LIMIT} history pages).",
     )
     recovered_messages: list[JSONDict] = []
@@ -552,8 +508,8 @@ def _iter_reconnect_backfill(
             for message in reversed(list(iter_preloaded_messages(preloaded.messages)))
             if _is_in_timestamp_window(
                 message,
-                start_timestamp,
-                history_query_end,
+                window.start_timestamp,
+                window.end_timestamp,
             )
             and message.get("message_id") not in recovered_ids
         )
@@ -584,6 +540,9 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
 ) -> Generator[dict[str, Any], None, None]:
     """Yield normalized live chat messages for a channel."""
     msg_filter = MessageFilter.from_request(MESSAGE_GROUPS, request)
+    recovery = LiveHistoryRecovery(
+        chatroom_id, allow_untagged=transport_factory is not None
+    )
     if transport_factory is None:
         public_events = any(
             kind != "text_message" and msg_filter.should_add({"message_type": kind})
@@ -612,13 +571,8 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
         _SUCCESSFUL_FRAME_CAPTURE_ENV, _SUCCESSFUL_FRAME_CAPTURE_LIMIT
     )
     started_timestamp = int(time() * 1_000_000)
-    last_provider_timestamp: int | None = None
 
     def emit(message: dict[str, Any]) -> bool:
-        nonlocal last_provider_timestamp
-        last_provider_timestamp = _newest_provider_timestamp(
-            last_provider_timestamp, message
-        )
         message_id = message.get("message_id")
         if isinstance(message_id, str) and message_id:
             is_new, _evicted = seen_message_cache.register(message_id)
@@ -634,6 +588,7 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
             channel_id,
             username,
             emit,
+            observe_history=recovery.observe_history,
             record_diagnostic=diagnostics.increment,
         )
     except KickResourceLimit:
@@ -643,16 +598,7 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
     if control is not None and control.stopped.is_set():
         return
 
-    # Preserve capture startup plus a bounded tail of a stale preload snapshot.
-    startup_checkpoint = max(
-        min(
-            last_provider_timestamp
-            if last_provider_timestamp is not None
-            else started_timestamp,
-            started_timestamp,
-        ),
-        started_timestamp - _RECONNECT_BACKFILL_MICROSECONDS,
-    )
+    recovery.prepare_startup(started_timestamp)
 
     # 2. Live WebSocket feed with reconnect.
     open_transport = partial(
@@ -668,10 +614,6 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
         control.transport = transport
     consecutive_connection_failures = 0
     pusher_error_recoveries = 0
-    last_message_received_timestamp: int | None = None
-    provider_clock_offset = 0
-    pending_reconnect_backfill = False
-    pending_startup_backfill = True
     try:
         while True:
             if control is not None and control.stopped.is_set():
@@ -696,66 +638,12 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                         record_diagnostic=diagnostics.increment,
                         received_timestamp=received_timestamp,
                     )
-                    provider_timestamp = (
-                        _provider_timestamp(live_message)
-                        if live_message is not None
-                        else None
+                    window = recovery.observe_frame(
+                        frame, live_message, received_timestamp
                     )
-                    if provider_timestamp is not None:
-                        observed_clock_offset = provider_timestamp - received_timestamp
-                        if (
-                            abs(observed_clock_offset)
-                            <= _RECONNECT_BACKFILL_MICROSECONDS
-                        ):
-                            provider_clock_offset = observed_clock_offset
-                        else:
-                            provider_clock_offset = 0
-                    subscription_confirmed = (
-                        frame.get("event") == PUSHER_SUBSCRIPTION_SUCCEEDED
-                        and frame.get("channel")
-                        in (None, f"chatrooms.{chatroom_id}.v2")
-                    ) or (
-                        live_message is not None
-                        and live_message.get("message_type") == "text_message"
-                    )
-                    if (
-                        pending_startup_backfill or pending_reconnect_backfill
-                    ) and subscription_confirmed:
-                        startup_backfill = pending_startup_backfill
-                        checkpoint_timestamp = (
-                            startup_checkpoint
-                            if startup_backfill
-                            else (
-                                last_provider_timestamp
-                                if last_provider_timestamp is not None
-                                else last_message_received_timestamp
-                            )
-                        )
-                        if (
-                            not startup_backfill
-                            and checkpoint_timestamp is not None
-                            and checkpoint_timestamp >= received_timestamp
-                        ):
-                            # A provider clock ahead of the client makes its
-                            # checkpoint unsafe to compare with local receive
-                            # time. Use the full bounded provider-time window.
-                            checkpoint_timestamp = None
-                        pending_reconnect_backfill = False
-                        pending_startup_backfill = False
-                        recovery_floor = (
-                            min(
-                                received_timestamp,
-                                received_timestamp + provider_clock_offset,
-                            )
-                            - _RECONNECT_BACKFILL_MICROSECONDS
-                        )
-                        gap = (
-                            diagnostics.record_backfill_gap(
-                                checkpoint_timestamp, recovery_floor
-                            )
-                            if not startup_backfill
-                            else 0
-                        )
+                    if window is not None:
+                        gap = window.uncovered_microseconds
+                        diagnostics.record_backfill_gap(gap)
                         if gap:
                             log(
                                 "warning",
@@ -766,33 +654,20 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                             downloader,
                             channel_id,
                             username,
-                            checkpoint_timestamp,
-                            received_timestamp,
+                            window,
                             request,
-                            provider_clock_offset=provider_clock_offset,
-                            start_timestamp=(
-                                checkpoint_timestamp if startup_backfill else None
-                            ),
                             record_diagnostic=diagnostics.increment,
                             cancelled=control.stopped if control is not None else None,
                         ):
-                            last_provider_timestamp = _newest_provider_timestamp(
-                                last_provider_timestamp,
-                                backfilled_message,
-                            )
+                            recovery.observe_history(backfilled_message)
                             if emit(backfilled_message):
                                 diagnostics.increment(
                                     "startup_backfill_emitted_count"
-                                    if startup_backfill
+                                    if window.startup
                                     else "reconnect_backfill_emitted_count"
                                 )
                                 yield backfilled_message
                     if live_message is not None:
-                        last_provider_timestamp = _newest_provider_timestamp(
-                            last_provider_timestamp,
-                            live_message,
-                        )
-                        last_message_received_timestamp = received_timestamp
                         if "timestamp" not in live_message:
                             live_message.setdefault(
                                 "received_timestamp",
@@ -845,7 +720,7 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                         "reconnected with a freshly discovered key.",
                     )
                 diagnostics.increment(counter)
-                pending_reconnect_backfill = True
+                recovery.expect_reconnect()
             else:
                 break
     finally:

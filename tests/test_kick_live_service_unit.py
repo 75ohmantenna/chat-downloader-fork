@@ -35,6 +35,7 @@ from chat_downloader.sites.kick.errors import (
     KickServerError,
 )
 from chat_downloader.sites.kick.live_iterator import KickLiveIterator
+from chat_downloader.sites.kick.live_recovery import HistoryWindow
 from chat_downloader.sites.proxy import resolve_session_proxy
 from tests.kick_helpers import (
     FakeDownloader,
@@ -88,8 +89,7 @@ def _backfill(client):
             MagicMock(_kick_client=client),
             "123",
             "creator",
-            None,
-            1_767_225_620_000_000,
+            HistoryWindow(1_767_225_610_000_000, 1_767_225_620_000_000),
             _request(max_attempts=1),
         )
     )
@@ -385,28 +385,7 @@ def test_cancelled_setup_never_advances_or_retries(stage):
     downloader.retry.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    ("checkpoint", "expected"),
-    [
-        (None, 10_000_000),
-        (5_000_000, 10_000_000),
-        (15_000_000, 15_000_000),
-        (20_000_000, 10_000_000),
-        (21_000_000, 10_000_000),
-    ],
-)
-def test_bounded_reconnect_start_limits_and_validates_checkpoint(
-    checkpoint: int | None,
-    expected: int,
-) -> None:
-    assert live_service._bounded_reconnect_start(checkpoint, 20_000_000) == expected
-
-
-def test_newest_provider_timestamp_ignores_invalid_and_regressive_values() -> None:
-    assert live_service._newest_provider_timestamp(None, {}) is None
-    assert live_service._newest_provider_timestamp(12, {"timestamp": True}) == 12
-    assert live_service._newest_provider_timestamp(12, {"timestamp": 10}) == 12
-    assert live_service._newest_provider_timestamp(None, {"timestamp": 15}) == 15
+def test_history_timestamp_sort_handles_missing_and_invalid_timestamps() -> None:
     assert live_service._timestamp_sort_key({}) == -1
     assert live_service._timestamp_sort_key({"timestamp": True}) == -1
     assert live_service._timestamp_sort_key({"timestamp": 15}) == 15
@@ -1113,10 +1092,87 @@ def test_get_chat_by_channel_backfills_messages_missed_during_reconnect() -> Non
     assert chat.diagnostics["reconnect_backfill_emitted_count"] == 3
 
 
+@pytest.mark.parametrize("snapshot_selected", [True, False])
+def test_rest_snapshot_preserves_reconnect_receive_time(snapshot_selected):
+    ack = pusher_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})
+    before = pusher_frame(CHAT_MESSAGE_EVENT, {"id": "before", "content": "first"})
+    snapshot = {
+        "event": "kick:viewer_count",
+        "data": [{"viewers": 42}],
+        "source": "public_rest",
+    }
+    session = _recovery_session([raw_message("missed", "2026-01-01T00:00:07Z")])
+    with (
+        recovery_clock([1, 5, 9, 12]),
+        _live_chat(
+            [[ack, before, ConnectionError("drop")], [snapshot, ack]],
+            session=session,
+            request_kwargs={
+                "message_groups": ["all"]
+                if snapshot_selected
+                else ["messages", "subscriptions"]
+            },
+        ) as chat,
+    ):
+        messages = list(chat.chat)
+
+    assert [
+        item["message_id"]
+        for item in messages
+        if item["message_type"] == "text_message"
+    ] == ["before", "missed"]
+    assert [
+        item["message"] for item in messages if item["message_type"] == "viewer_count"
+    ] == (["viewer count: 42"] if snapshot_selected else [])
+    assert chat.diagnostics["synthetic_frame_count"] == 1
+    assert chat.diagnostics["history_recovery_failure_count"] == 0
+    assert chat.diagnostics["reconnect_backfill_emitted_count"] == 1
+
+
+@pytest.mark.parametrize("side_event", [SUBSCRIPTION_EVENT, CHAT_MESSAGE_EVENT])
+def test_other_websocket_feeds_preserve_primary_reconnect_window(side_event):
+    primary = "chatrooms.54321.v2"
+    ack = {**pusher_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {}), "channel": primary}
+    before = {
+        **pusher_frame(
+            CHAT_MESSAGE_EVENT, raw_message("before", "2026-01-01T00:00:05Z")
+        ),
+        "channel": primary,
+    }
+    other = {
+        **pusher_frame(
+            side_event,
+            {
+                **raw_message("other", "2026-01-01T00:00:10Z"),
+                "username": "viewer",
+                "months": 1,
+            },
+        ),
+        "channel": "chatrooms.54321",
+    }
+    session = _recovery_session([raw_message("missed", "2026-01-01T00:00:07Z")])
+    with (
+        recovery_clock([1, 5, 9, 12]),
+        _live_chat(
+            [[ack, before, ConnectionError("drop")], [other, ack]],
+            session=session,
+            request_kwargs={"message_groups": ["all"]},
+        ) as chat,
+    ):
+        messages = list(chat.chat)
+
+    assert [item["message_id"] for item in messages] == ["before", "other", "missed"]
+    assert session.calls[2][1]["params"] == {"cursor": "1767225613000000"}
+    assert chat.diagnostics["history_recovery_failure_count"] == 0
+    assert chat.diagnostics["reconnect_backfill_emitted_count"] == 1
+    assert chat.diagnostics["live_emitted_count"] == 2
+
+
 @pytest.mark.parametrize(
     ("provider_times", "times", "recovered_time", "start", "filter_kind"),
     [
         (["21"], [19, 20], "20.500000", 10, None),
+        (["20"], [19, 20], "20.500000", 10, None),
         (["05"], [10, 20], "10", 5, None),
         (["05"], [5.5, 12], "11.800000", 5, None),
         (["18", "18"], [9, 18, 20], "18.500000", 18, None),
@@ -1127,6 +1183,7 @@ def test_get_chat_by_channel_backfills_messages_missed_during_reconnect() -> Non
     ],
     ids=[
         "positive-skew",
+        "checkpoint-at-confirmation",
         "negative-skew",
         "delivery-latency",
         "stale-skew-replaced",
@@ -1216,10 +1273,9 @@ def test_repeated_recovery_failures_are_terminal(transports, frame, error, match
 
 def test_backfill_gap_diagnostics_accumulate_lost_window() -> None:
     diagnostics = live_service._KickLiveDiagnostics()
-    assert diagnostics.record_backfill_gap(None, 10_000_000) == 0
-    assert diagnostics.record_backfill_gap(10_000_000, 10_000_000) == 0
-    assert diagnostics.record_backfill_gap(5_000_000, 10_000_000) == 5_000_000
-    assert diagnostics.record_backfill_gap(8_000_000, 10_000_000) == 2_000_000
+    diagnostics.record_backfill_gap(0)
+    diagnostics.record_backfill_gap(5_000_000)
+    diagnostics.record_backfill_gap(2_000_000)
     assert diagnostics.summary["reconnect_backfill_truncated_count"] == 2
     assert diagnostics.summary["reconnect_backfill_truncated_microseconds"] == 7_000_000
 

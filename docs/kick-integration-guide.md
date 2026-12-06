@@ -507,10 +507,12 @@ policy. The legacy Pusher seam retains its one-shot key-discovery recovery;
 production transports renegotiate both descriptors. Recovery waits for the
 primary chat feed acknowledgement or a text chat message before history
 backfill. A lifecycle feed acknowledgement or REST snapshot cannot confirm
-that primary chat has resubscribed. They then traverse reverse history from
-the inclusive query end back to the newest provider timestamp already observed,
-or to the last parsed message's receive timestamp
-when no provider time exists. When the latest provider/client clock delta is
+that primary chat has resubscribed. Recovery traverses reverse history from
+the inclusive query end back to the newest provider timestamp observed in
+primary chat or chat history. When no provider time exists, it uses the last
+parsed primary chat event's receive time. REST snapshots, other WebSocket
+feeds, and HTTP current-pin state retain their usual output without advancing
+the chat recovery window. When the latest primary-feed clock delta is
 within the ten-second recovery window, the envelope uses the earlier of local
 confirmation and the provider-time estimate for its ten-second floor, and the
 later value for its query end. This treats a negative timestamp delta as either

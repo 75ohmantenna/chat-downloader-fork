@@ -311,6 +311,11 @@ chronological emission. Startup and short reconnect recovery also use reverse
 cursors, with bounded in-memory collection. The cursor returned beside a
 forward response is not a forward continuation token.
 
+Live recovery uses primary chat events and chat history to track progress.
+REST snapshots and other WebSocket feeds can continue while primary chat is
+disconnected, so their timestamps can cause a recovery query to skip retained
+messages. Current pin state is emitted independently of history progress.
+
 **Evidence:** A public recording's current website ID returned 404 from the
 legacy video endpoint while the web gateway returned valid public metadata.
 The legacy alias then returned an empty opening history page. Advancing its
