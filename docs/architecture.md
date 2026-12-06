@@ -119,7 +119,11 @@ destination.
 record boundaries share one pending interrupt. Other failures retain priority,
 and a second signal can still interrupt protected records or finalization.
 Closed interrupted captures run parity independently of their unsuccessful
-interruption status; cleanup failures prevent verification.
+interruption status; cleanup failures prevent verification. Automatic output
+verification checks that the files it opens match the writer and checkpoint
+identities, and rechecks the paths before reporting parity. Lazy destinations
+with no writer or checkpoint identity must be absent, including generated
+reservations discarded before a writer activates.
 
 JSONL and text writers flush each record, periodically sync the file descriptor,
 and perform a final sync at close. JSONL append mode removes a malformed trailing

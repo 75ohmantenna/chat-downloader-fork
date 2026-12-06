@@ -106,6 +106,7 @@ class _OutputFile:
         self.stream: BinaryIO | None = None
         self.directory_fd: int | None = None
         self._reserved = False
+        self.discarded = False
         descriptor = -1
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -179,6 +180,7 @@ class _OutputFile:
             _validate_regular(current, self.info)
             name = self.path if self.directory_fd is None else self.path.name
             os.unlink(name, dir_fd=self.directory_fd)
+            self.discarded = True
 
     def _close_directory(self) -> None:
         """Release the parent descriptor after validation or on failure."""

@@ -201,7 +201,12 @@ class ContinuousWriter:
             prepared, self._prepared_file = self._prepared_file, None
             prepared.close(discard=True)
         if writer is not None:
-            writer.close()
+            reservation = writer._prepared_file
+            try:
+                writer.close()
+            finally:
+                if reservation is not None and reservation.discarded:
+                    self._file_identity = None
 
     def __exit__(
         self,

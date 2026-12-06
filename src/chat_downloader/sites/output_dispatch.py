@@ -351,10 +351,7 @@ class _ChatOutputDispatcher:
             raise ChatDownloaderError(msg)
         outputs = self.output_artifacts()
         by_path = {artifact.path.absolute(): artifact for artifact in outputs}
-        if (
-            len(outputs) != len(self._checkpoint_paths)
-            or by_path.keys() != self._checkpoint_paths
-        ):
+        if len(outputs) != len(by_path) or by_path.keys() != self._checkpoint_paths:
             msg = "Resume output paths changed during capture."
             raise ValueError(msg)
         return by_path, self._formatted_deduplicator.seen_keys
@@ -362,7 +359,11 @@ class _ChatOutputDispatcher:
     def _writer_summary(self, writer: ChatOutputWriter) -> _WriterSummary:
         return {
             "file_name": self._targets.name(writer),
-            "file_created": writer.is_initialised(),
+            "file_created": writer.is_initialised()
+            and (
+                not isinstance(writer, ContinuousWriter)
+                or writer._file_identity is not None
+            ),
             "records_written": self._records_written_by_writer[id(writer)],
         }
 

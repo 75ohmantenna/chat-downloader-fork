@@ -317,7 +317,9 @@ def _verify_capture_outputs(
                     if checkpoint is not None
                     else ()
                 ),
-                allow_existing=checkpoint is not None and checkpoint.loaded,
+                previous_artifacts=checkpoint.artifacts
+                if checkpoint is not None
+                else None,
             )
             result.parity_status = "passed"
             if (

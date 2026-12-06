@@ -20,6 +20,7 @@ from chat_downloader.utils._bounded_records import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from chat_downloader.utils.json_types import JSONDict
@@ -41,7 +42,7 @@ class CaptureFormatter(Protocol):
 
 
 class InputIdentityError(OSError):
-    """Raised when both artifact paths open the same regular file."""
+    """Raised when parity inputs violate their expected file identities."""
 
 
 @dataclass(slots=True)
@@ -138,9 +139,26 @@ def _record_mismatch(
     )
 
 
+def _require_capture_identity(
+    expected: _FileIdentity | None, observed: os.stat_result | None
+) -> None:
+    if observed is not None and expected is None:
+        msg = "Existing output artifacts were not produced by this run."
+        raise InputIdentityError(msg)
+    if expected is not None and (
+        observed is None
+        or (observed.st_dev, observed.st_ino) != expected
+        or not stat.S_ISREG(observed.st_mode)
+        or observed.st_nlink != 1
+    ):
+        msg = "Output artifact identity changed after capture."
+        raise InputIdentityError(msg)
+
+
 def _open_optional_input(
     stack: ExitStack,
     path: Path,
+    expected_identities: Mapping[Path, _FileIdentity | None] | None,
 ) -> tuple[IO[bytes], bool, _FileIdentity | None]:
     """Open one regular input, treating only a truly absent path as empty."""
     try:
@@ -149,6 +167,8 @@ def _open_optional_input(
         try:
             path.lstat()
         except FileNotFoundError:
+            if expected_identities is not None:
+                _require_capture_identity(expected_identities[path], None)
             return stack.enter_context(io.BytesIO()), True, None
         # A directory entry still exists, so open() failed through a dangling
         # symlink or a race. It is not a lazily uncreated output artifact.
@@ -160,6 +180,8 @@ def _open_optional_input(
     # the descriptor second on success or any later exception.
     stack.callback(os.close, descriptor)
     metadata = os.fstat(descriptor)
+    if expected_identities is not None:
+        _require_capture_identity(expected_identities[path], metadata)
     if not stat.S_ISREG(metadata.st_mode):
         msg = "capture input is not a regular file"
         raise OSError(msg)
@@ -286,11 +308,14 @@ def audit_capture(  # noqa: C901 - one streaming state machine validates both fi
     format_name: str,
     max_seen_message_ids: int = DEFAULT_MAX_SEEN_MESSAGE_IDS,
     dedup_reset_before_lines: tuple[int, ...] = (),
+    expected_identities: Mapping[Path, _FileIdentity | None] | None = None,
 ) -> AuditStats:
     """Stream bounded records, returning content-free parity statistics.
 
     Oversized physical records raise a content-free input error, closing both
     streams rather than decoding, truncating, or comparing a partial record.
+    When provided, expected identities bind both input paths to one capture.
+    An identity of None requires an absent file.
     """
     stats = AuditStats()
     deduplicator = _FormattedMessageDeduplicator(max_seen_message_ids)
@@ -301,10 +326,9 @@ def audit_capture(  # noqa: C901 - one streaming state machine validates both fi
             jsonl_stream,
             stats.jsonl_missing,
             jsonl_identity,
-        ) = _open_optional_input(stack, jsonl_path)
+        ) = _open_optional_input(stack, jsonl_path, expected_identities)
         txt_stream, stats.txt_missing, txt_identity = _open_optional_input(
-            stack,
-            txt_path,
+            stack, txt_path, expected_identities
         )
         if jsonl_identity is not None and jsonl_identity == txt_identity:
             msg = "JSONL and TXT inputs resolve to the same file"
@@ -440,5 +464,13 @@ def audit_capture(  # noqa: C901 - one streaming state machine validates both fi
                 txt_line=1,
                 newline=True,
             )
+
+        if expected_identities is not None:
+            for path in (jsonl_path, txt_path):
+                try:
+                    observed = path.lstat()
+                except FileNotFoundError:
+                    observed = None
+                _require_capture_identity(expected_identities[path], observed)
 
     return stats

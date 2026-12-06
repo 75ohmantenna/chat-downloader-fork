@@ -18,7 +18,7 @@ from chat_downloader.utils.dict_utils import copy_containers
 from chat_downloader.utils.filename_utils import output_path_identity
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Mapping
     from typing import BinaryIO
 
     from chat_downloader.sites.models import Chat
@@ -127,16 +127,27 @@ def capture_paths(chat: Chat) -> dict[str, Path]:
 
 
 def verify_capture(
-    chat: Chat, *, resets: tuple[int, ...] = (), allow_existing: bool = False
+    chat: Chat,
+    *,
+    resets: tuple[int, ...] = (),
+    previous_artifacts: Mapping[Path, _ArtifactSignature] | None = None,
 ) -> None:
-    """Audit the closed pair, including append-run deduplication boundaries."""
+    """Audit the files owned by this capture or its verified checkpoint."""
     artifacts = _capture_pair(chat)
-    if not allow_existing and any(
-        not artifact.summary["file_created"] and artifact.path.exists()
-        for artifact in artifacts.values()
-    ):
-        msg = "Existing output artifacts were not produced by this run."
-        raise ChatDownloaderError(msg)
+    previous_artifacts = previous_artifacts or {}
+    expected_identities: dict[Path, tuple[int, int] | None] = {}
+    for artifact in artifacts.values():
+        identity = artifact.identity
+        previous = previous_artifacts.get(artifact.path.absolute())
+        if previous is not None:
+            if identity is not None and identity != previous[0]:
+                msg = "Output artifact identity changed after checkpoint verification."
+                raise ChatDownloaderError(msg)
+            identity = previous[0]
+        if artifact.summary["file_created"] and identity is None:
+            msg = "Output verification requires a recorded file identity."
+            raise ChatDownloaderError(msg)
+        expected_identities[artifact.path] = identity
     stats = audit_capture(
         artifacts[".jsonl"].path,
         artifacts[".txt"].path,
@@ -144,6 +155,7 @@ def verify_capture(
         format_name="resolved",
         dedup_reset_before_lines=resets,
         max_seen_message_ids=chat._max_seen_message_ids,
+        expected_identities=expected_identities,
     )
     if stats.failed or not stats.comparison_complete:
         msg = "JSONL/TXT output parity verification failed."

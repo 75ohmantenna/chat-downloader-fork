@@ -1132,6 +1132,133 @@ def test_verifier_expands_lazy_paths_and_reports_text_mismatch(tmp_path, corrupt
         verify_capture(chat)
 
 
+@pytest.mark.parametrize(
+    "replacement", ["single_copy", "short_pair", "missing_pair", "hard_link", "symlink"]
+)
+def test_automatic_parity_rejects_replaced_capture_files(params, replacement):
+    params.pop("resume")
+    outputs = [Path(name) for name in params["output"]]
+
+    class Replaced(Downloader):
+        def close(self):
+            for output in outputs[:1] if replacement == "single_copy" else outputs:
+                original = output.rename(
+                    output.with_suffix(output.suffix + ".original")
+                )
+                if replacement == "single_copy":
+                    output.write_bytes(original.read_bytes())
+                if replacement == "short_pair":
+                    output.write_bytes(
+                        original.read_bytes().splitlines(keepends=True)[0]
+                    )
+                if replacement == "hard_link":
+                    os.link(original, output)
+                if replacement == "symlink":
+                    output.symlink_to(original)
+
+    result = execute_run(Replaced, **params)
+
+    assert result.message_count == len(Downloader.records)
+    assert not result.success
+    assert result.parity_status == "failed"
+    assert result.failure_stage == "verification"
+    assert result.error_message == "Output artifact identity changed after capture."
+
+
+def test_automatic_parity_requires_identity_from_initialized_writer(tmp_path):
+    jsonl, txt = tmp_path / "chat.jsonl", tmp_path / "chat.txt"
+    jsonl.touch()
+    txt.touch()
+    with Chat(iter([])) as chat:
+        for path in (jsonl, txt):
+            chat.attach_writer(
+                SimpleNamespace(
+                    file_name=str(path), is_initialised=lambda: True, close=lambda: None
+                )
+            )
+        with pytest.raises(
+            ChatDownloaderError, match="requires a recorded file identity"
+        ):
+            verify_capture(chat)
+
+
+def test_automatic_parity_accepts_discarded_empty_reservations(params, tmp_path):
+    params.pop("resume")
+    params["output"] = [str(tmp_path / "{id}.jsonl"), str(tmp_path / "{id}.txt")]
+
+    class Interrupted(Downloader):
+        def get_chat(self, **kwargs):
+            chat = super().get_chat(**kwargs)
+
+            def interrupt(_item):
+                raise KeyboardInterrupt
+
+            chat.set_formatter(interrupt)
+            return chat
+
+    result = execute_run(Interrupted, **params)
+
+    assert result.interrupted
+    assert result.message_count == 0
+    assert result.parity_status == "passed"
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_automatic_parity_rechecks_path_after_opening_inputs(
+    params, monkeypatch, replace
+):
+    params.pop("resume")
+    jsonl, txt = map(Path, params["output"])
+    real_open = os.open
+    ready_to_verify = False
+
+    class Capture(Downloader):
+        def close(self):
+            nonlocal ready_to_verify
+            ready_to_verify = True
+
+    def remove_jsonl_after_open(path, flags, *args, **kwargs):
+        descriptor = real_open(path, flags, *args, **kwargs)
+        if ready_to_verify and path == txt:
+            old_jsonl = jsonl.rename(jsonl.with_suffix(".original"))
+            if replace:
+                jsonl.write_bytes(old_jsonl.read_bytes())
+        return descriptor
+
+    monkeypatch.setattr(os, "open", remove_jsonl_after_open)
+    result = execute_run(Capture, **params)
+
+    assert result.message_count == len(Downloader.records)
+    assert not result.success
+    assert result.parity_status == "failed"
+    assert result.error_message == "Output artifact identity changed after capture."
+
+
+def test_resumed_parity_requires_same_file_as_checkpoint(params):
+    assert execute_run(Downloader, **params, max_messages=1).success
+    jsonl = Path(params["output"][0])
+    checkpoint = Path(params["resume"])
+    saved = checkpoint.read_bytes()
+
+    class Replaced(Downloader):
+        def get_chat(self, **kwargs):
+            original = jsonl.rename(jsonl.with_suffix(".original"))
+            jsonl.write_bytes(original.read_bytes())
+            return super().get_chat(**kwargs)
+
+    result = execute_run(Replaced, **params)
+
+    assert result.message_count == len(Downloader.records) - 1
+    assert not result.success
+    assert result.parity_status == "failed"
+    assert (
+        result.error_message
+        == "Output artifact identity changed after checkpoint verification."
+    )
+    assert checkpoint.read_bytes() == saved
+
+
 @pytest.mark.parametrize("exhausted", [False, True])
 @pytest.mark.parametrize("with_manifest", [False, True])
 @pytest.mark.parametrize("replacement", ["regular", "missing"])
@@ -1155,6 +1282,7 @@ def test_checkpoint_does_not_adopt_artifacts_replaced_after_close(
     options = {"run_manifest": str(report)} if with_manifest else {}
     result = execute_run(Replaced, **params, **options)
     assert not result.success
+    assert result.parity_status == "failed"
     assert result.message_count == (0 if exhausted else 2)
     assert checkpoint.read_bytes() == prior_checkpoint
     if report.exists():

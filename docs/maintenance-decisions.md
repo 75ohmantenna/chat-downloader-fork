@@ -216,6 +216,12 @@ scan phase would make comparison completeness and first-mismatch positions
 implicit. Privacy-safe argument parsing and summary rendering remain in the
 separate `scripts/audit_capture_parity.py` command layer.
 
+Automatic verification supplies the file identities recorded during capture
+or checkpoint validation. The parity module checks those identities on the
+open descriptors and rechecks their paths at the end of comparison. It also
+requires unopened destinations with no checkpoint artifact to stay absent.
+The offline command audits the pair supplied by the caller.
+
 **Revisit when:** input reading or semantic comparison gains an independent
 production consumer with a contract that removes shared alignment state.
 
