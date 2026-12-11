@@ -9,7 +9,16 @@ would create an import cycle.
 
 from __future__ import annotations
 
+from typing import Protocol
+
 from chat_downloader.errors import SiteError
+
+
+class _AttributedConnection(Protocol):
+    """Fixed metadata exposed by a Kick realtime transport."""
+
+    scope: str | None
+    protocol: str
 
 
 class KickError(SiteError):
@@ -52,3 +61,55 @@ class KickVideoNotFound(KickError):
 
 class KickVideoRestricted(KickError):
     """The requested source VOD requires a channel subscription."""
+
+
+class KickRealtimeDisconnect(ConnectionError):
+    """A recoverable realtime disconnect carrying only fixed diagnostic metadata.
+
+    ``scope`` is ``"chat"`` or ``"global"``, ``protocol`` is ``"centrifugo"``
+    or ``"pusher"``, and ``close_code`` is the peer's numeric WebSocket close
+    status when its close frame supplied one.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        close_code: int | None = None,
+        scope: str | None = None,
+        protocol: str | None = None,
+    ) -> None:
+        """Retain the message and safe metadata; never the close reason text."""
+        super().__init__(message)
+        self.close_code = close_code
+        self.scope = scope
+        self.protocol = protocol
+
+
+def attribute_disconnect(
+    error: Exception, connection: _AttributedConnection
+) -> Exception:
+    """Attach a connection's scope and protocol to a recoverable disconnect.
+
+    Terminal errors, which are not ``ConnectionError`` instances, pass through.
+    """
+    if isinstance(error, KickRealtimeDisconnect):
+        error.scope = error.scope or connection.scope
+        error.protocol = error.protocol or connection.protocol
+        return error
+    if not isinstance(error, ConnectionError):
+        return error
+    attributed = KickRealtimeDisconnect(
+        str(error), scope=connection.scope, protocol=connection.protocol
+    )
+    attributed.__cause__ = error
+    return attributed
+
+
+def disconnect_details(error: BaseException) -> str:
+    """Describe a disconnect's scope, protocol, and close code for debug logs."""
+    scope = getattr(error, "scope", None) or "unknown"
+    protocol = getattr(error, "protocol", None) or "unknown"
+    code = getattr(error, "close_code", None)
+    close_code = str(code) if type(code) is int else "unavailable"
+    return f"scope={scope}, protocol={protocol}, close_code={close_code}"

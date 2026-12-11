@@ -48,6 +48,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   provider records. Kick replay inspection no longer reports a false emission
   gap for that capture. It now reconciles records excluded at a deadline and
   requests review when that count is incomplete.
+- Log the affected connection scope, negotiated protocol, and WebSocket close
+  code when a Kick live connection drops unexpectedly.
 
 ## 2.7.3 — 2026-11-30
 

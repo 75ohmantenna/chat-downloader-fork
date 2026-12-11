@@ -917,6 +917,10 @@ def test_public_transport_owns_independent_connections_and_all_public_feeds(
     assert counters.count(f"{provider}_connection_count") == 2
     assert clients[0].negotiate.call_args.args == ("123",)
     assert clients[1].negotiate.call_args.args == (None,)
+    assert [(t.scope, t.protocol) for t in transport._transports] == [
+        ("chat", provider),
+        ("global", provider),
+    ]
     assert connector.call_args.kwargs["origin"] == "https://kick.com"
     assert connector.call_args.kwargs["proxy_url"] == "http://proxy.test"
     assert all(socket.closed for socket in sockets)

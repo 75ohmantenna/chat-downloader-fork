@@ -36,7 +36,7 @@ from .constants import (
     PUSHER_PONG,
     PUSHER_SUBSCRIBE,
 )
-from .errors import KickResourceLimit
+from .errors import KickRealtimeDisconnect, KickResourceLimit
 from .pusher_discovery import _HttpClient, get_pusher_ws_url
 from .resource_limits import (
     MAX_WEBSOCKET_MESSAGE_BYTES,
@@ -161,6 +161,16 @@ class _BoundedFrameBuffer(frame_buffer):
         raise KickResourceLimit(msg)
 
 
+def _close_code(payload: object) -> int | None:
+    """Return a close frame's numeric status; ignore its reason text.
+
+    websocket-client rejects invalid statuses while reading the frame.
+    """
+    if not isinstance(payload, bytes) or len(payload) < 2:
+        return None
+    return int.from_bytes(payload[:2], "big")
+
+
 class _BoundedWebSocket(WebSocket):
     """Use the library's real framing and IO with pre-allocation wire budgets."""
 
@@ -170,6 +180,17 @@ class _BoundedWebSocket(WebSocket):
         self.frame_buffer = _BoundedFrameBuffer(
             self._recv, skip_utf8_validation=options.get("skip_utf8_validation", False)
         )
+        self.close_code: int | None = None
+
+    def recv_frame(self) -> ABNF:
+        """Retain the peer's close status, which ``recv()`` reports as empty.
+
+        Record it before websocket-client sends its close reply, which can fail.
+        """
+        frame = super().recv_frame()
+        if frame.opcode == ABNF.OPCODE_CLOSE:
+            self.close_code = _close_code(frame.data)
+        return frame
 
 
 def _connect_error_message(error: WebSocketException | OSError) -> str:
@@ -238,6 +259,9 @@ def _wire_size(raw: str | bytes) -> int:
 
 class KickPusherTransport:
     """Manage a Kick Pusher WebSocket connection (framing/IO only)."""
+
+    protocol = "pusher"
+    scope: str | None = None
 
     def __init__(
         self,
@@ -359,13 +383,24 @@ class KickPusherTransport:
             WebSocketException,
             OSError,
         ) as error:
+            # A received close frame keeps its status if the close reply fails.
             msg = "Kick WebSocket connection closed."
-            raise ConnectionError(msg) from error
+            raise self._disconnect(msg) from error
 
         if not raw:
             msg = "Kick WebSocket connection closed."
-            raise ConnectionError(msg)
+            raise self._disconnect(msg)
         return raw
+
+    def _disconnect(self, message: str) -> KickRealtimeDisconnect:
+        """Attach this connection's metadata and any recorded peer close status."""
+        code = getattr(self._ws, "close_code", None)
+        return KickRealtimeDisconnect(
+            message,
+            close_code=code if type(code) is int else None,
+            scope=self.scope,
+            protocol=self.protocol,
+        )
 
     def recv(self) -> JSONDict | None:
         """Decode the next Pusher frame; skip timeouts and malformed input."""

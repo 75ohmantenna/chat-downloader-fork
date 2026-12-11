@@ -53,6 +53,8 @@ def _batch_lines(raw: str | bytes) -> Iterator[str | bytes]:
 class KickCentrifugoTransport(KickPusherTransport):
     """Translate the website's JSON protocol to provider-independent event frames."""
 
+    protocol = "centrifugo"
+
     def __init__(
         self,
         *,

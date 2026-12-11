@@ -44,6 +44,7 @@ from .errors import (
     KickRealtimeRejected,
     KickResourceLimit,
     KickServerError,
+    disconnect_details,
 )
 from .history import iter_reverse_history
 from .live_counters import LIVE_COUNTER_DEFAULTS
@@ -702,7 +703,13 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                     provider = "Kick Pusher protocol"
                     counter = "pusher_key_recovery_count"
                 else:
-                    logger.debug("Kick WebSocket disconnected; reconnecting: %s", error)
+                    # Shutdown returned above; only unexpected disconnects reach here.
+                    logger.debug(
+                        "Kick WebSocket disconnected unexpectedly (%s); "
+                        "reconnecting: %s",
+                        disconnect_details(error),
+                        error,
+                    )
                     consecutive_connection_failures += 1
                     failure_count = consecutive_connection_failures
                     provider = "Kick WebSocket"

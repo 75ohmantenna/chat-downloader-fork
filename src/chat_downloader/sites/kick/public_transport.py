@@ -20,7 +20,7 @@ from chat_downloader.utils.json_types import get_str
 
 from .centrifugo_transport import KickCentrifugoTransport
 from .constants import PUSHER_SUBSCRIPTION_SUCCEEDED
-from .errors import KickServerError
+from .errors import KickServerError, attribute_disconnect
 from .public_state import KickPublicState, PublicSnapshotRetry, category_feeds
 from .realtime_connection import KickRealtimeClient
 from .resource_limits import PublicationBuffer
@@ -154,7 +154,7 @@ class KickPublicTransport:
                 self._reconnect_requested.is_set()
                 and isinstance(error, ConnectionError)
             ):
-                self._request_reconnect(error)
+                self._request_reconnect(attribute_disconnect(error, transport))
         finally:
             transport.close()
             if client is not None:
@@ -210,6 +210,8 @@ class KickPublicTransport:
                         diagnostic_callback=self._diagnostic_callback,
                     )
                 )
+                # A chatroom-scoped negotiation carries the channel ID.
+                transport.scope = "global" if channel_id is None else "chat"
                 self._transports.append(transport)
                 transport.connect(timeout)
                 self._check_stopped()

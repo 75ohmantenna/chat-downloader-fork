@@ -503,7 +503,17 @@ the first second is retained.
 
 The receive loop runs under a reconnect wrapper: a `ConnectionError` closes the
 transport, reopens it, and resubscribes, retrying per the request's retry
-policy. The legacy Pusher seam retains its one-shot key-discovery recovery;
+policy. An unexpected disconnect logs a debug line in the form
+`Kick WebSocket disconnected unexpectedly (scope=chat, protocol=centrifugo,
+close_code=1001); reconnecting: ...`. `scope` is `chat` for the chatroom
+connection or `global` for the channel-event connection. `protocol` is the
+negotiated `centrifugo` or `pusher` transport. `close_code` is the numeric
+status from the server's WebSocket close frame. It is `unavailable` when the
+socket failed without a close frame, the frame had no valid peer status, or a
+protocol timeout or command error ended the connection. Fields the transport
+cannot attribute are `unknown`. The close reason text, URLs, and tokens are
+never logged. Deadline and user shutdown stop the receive loop without this
+line or a reconnect. The legacy Pusher seam retains its one-shot key-discovery recovery;
 production transports renegotiate both descriptors. Recovery waits for the
 primary chat feed acknowledgement or a text chat message before history
 backfill. A lifecycle feed acknowledgement or REST snapshot cannot confirm
