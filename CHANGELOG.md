@@ -21,6 +21,11 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 - Update the uv version pinned by GitHub Actions to 0.13.13.
 - Add native Windows wheel, capture, checkpoint, and manifest checks to CI.
 
+### Features
+
+- Log a content-free Twitch IRC connection snapshot about once per minute
+  at debug level, including during quiet periods.
+
 ### Fixes
 
 - Exclude competing writers during capture and rollback. Validate the initial

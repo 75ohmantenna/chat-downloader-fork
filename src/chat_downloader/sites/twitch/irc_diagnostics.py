@@ -124,6 +124,19 @@ MANIFEST_FIELDS = ManifestFields(
     },
 )
 
+# Periodic snapshots repeat only integer counters, never frames or endpoints.
+_LIVE_SNAPSHOT_COUNTERS = (
+    "received_irc_frame_count",
+    "parsed_irc_message_count",
+    "live_emitted_count",
+    "receive_timeout_count",
+    "keepalive_ping_sent_count",
+    "keepalive_pong_received_count",
+    "keepalive_ping_received_count",
+    "keepalive_pong_sent_count",
+    "reconnect_count",
+)
+
 
 class _TwitchLiveDiagnostics:
     """Fixed-schema counters for one Twitch live IRC run."""
@@ -131,6 +144,28 @@ class _TwitchLiveDiagnostics:
     def __init__(self) -> None:
         self.summary: dict[str, object] = dict.fromkeys(MANIFEST_FIELDS.counters, 0)
         self._outage_started: float | None = None
+        # Snapshot timing spans reconnects; it is not part of the manifest.
+        self._snapshot_started: float | None = None
+        self._last_snapshot: float | None = None
+
+    def start_snapshot_clock(self, now: float) -> None:
+        """Anchor periodic snapshots at the first receive loop of the run."""
+        if self._snapshot_started is None:
+            self._snapshot_started = now
+            self._last_snapshot = now
+
+    def due_snapshot(self, now: float, interval: float) -> str | None:
+        """Return a content-free counter snapshot once per elapsed interval."""
+        if self._snapshot_started is None or self._last_snapshot is None:
+            return None
+        if now - self._last_snapshot < interval:
+            return None
+        self._last_snapshot = now
+        elapsed = round(now - self._snapshot_started)
+        counters = " ".join(
+            f"{name}={self.summary[name]}" for name in _LIVE_SNAPSHOT_COUNTERS
+        )
+        return f"Twitch IRC live snapshot: elapsed_s={elapsed} {counters}"
 
     @contextmanager
     def measure_connection_setup(self) -> Generator[None]:

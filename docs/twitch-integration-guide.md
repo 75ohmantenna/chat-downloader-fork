@@ -284,6 +284,19 @@ bounded drift sample is saved first, then `--exit_on_debug` ends the run, and
 `--pause_on_debug` or `--testing` pauses before frames from the same read are
 delivered. Without those modes, chat delivery continues normally.
 
+With `--logging debug`, the receive loop also logs a `Twitch IRC live
+snapshot` line about once per 60 seconds of monotonic time. It reports
+`elapsed_s` since the first receive loop, plus the current
+`received_irc_frame_count`, `parsed_irc_message_count`, `live_emitted_count`,
+`receive_timeout_count`, keepalive `PING`/`PONG` sent and received counts, and
+`reconnect_count`. The check runs after every socket read and every receive
+timeout, so it works for quiet and busy channels without a background worker.
+The interval spans reconnects. No snapshot is logged during a reconnect wait.
+On a quiet channel, a `--message_receive_timeout` above 60 seconds can stretch
+the interval to the receive timeout. Snapshots contain only integer counters, are plain debug logs that
+never trigger debug pause or exit modes, and do not change the output, the
+diagnostics mapping, or the manifest.
+
 Live records remain in IRC arrival order. Timestamp-bearing Twitch records can
 arrive non-monotonically even when their frames arrive in that order, and some
 control records have no provider timestamp. The downloader preserves the

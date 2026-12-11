@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 _PROGRESS_LOG_INTERVAL_MESSAGES = 250
 _MAX_IRC_FRAME_BYTES = 1024 * 1024  # 1 MiB, excluding CRLF
 _PING_INTERVAL_SECONDS = 60
+_LIVE_SNAPSHOT_INTERVAL_SECONDS = 60
 _IDLE_WATCHDOG_SECONDS = 180
 _MIN_RECEIVE_TIMEOUT_SECONDS = 1.0
 
@@ -81,6 +82,13 @@ def _maybe_send_keepalive(
     if diagnostics is not None:
         diagnostics.increment("keepalive_ping_sent_count")
     return current_time
+
+
+def _log_due_snapshot(diagnostics: _TwitchLiveDiagnostics, current_time: float) -> None:
+    """Log periodic connection health without debug pause or exit controls."""
+    snapshot = diagnostics.due_snapshot(current_time, _LIVE_SNAPSHOT_INTERVAL_SECONDS)
+    if snapshot is not None:
+        log("debug", snapshot)
 
 
 def _match_irc_frames(
@@ -284,6 +292,7 @@ def get_chat_messages_by_stream_id(
 
     last_receive_time = time.monotonic()
     last_ping_time = last_receive_time
+    diagnostics.start_snapshot_clock(last_receive_time)
     ping_every = _PING_INTERVAL_SECONDS
 
     framer = _IrcFramer(_MAX_IRC_FRAME_BYTES)
@@ -333,6 +342,7 @@ def get_chat_messages_by_stream_id(
                 ping_every,
                 diagnostics,
             )
+            _log_due_snapshot(diagnostics, current_time)
         except TimeoutError:
             diagnostics.increment("receive_timeout_count")
             current_time = time.monotonic()
@@ -343,6 +353,7 @@ def get_chat_messages_by_stream_id(
                 ping_every,
                 diagnostics,
             )
+            _log_due_snapshot(diagnostics, current_time)
             if current_time - last_receive_time >= _IDLE_WATCHDOG_SECONDS:
                 diagnostics.increment("idle_watchdog_expiration_count")
                 log(

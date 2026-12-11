@@ -955,7 +955,9 @@ def test_irc_stream_chunks(chunks, expected, times, counters, sent):
     assert [item["message"] for item in messages] == expected
     assert irc.sent == sent
     assert {key: diagnostics.summary[key] for key in counters} == counters
-    log.assert_not_called()
+    assert [
+        call for call in log.call_args_list if "live snapshot" not in call.args[1]
+    ] == []
 
 
 def test_irc_transport_idle_watchdog_sends_keepalive_then_reconnects() -> None:
