@@ -887,7 +887,7 @@ def test_irc_transport_only_answers_completed_ping_frames(chunks, ping_count) ->
 def test_irc_transport_captures_drift_but_not_control_frames(frame, unknown) -> None:
     diagnostics = irc_diagnostics._TwitchLiveDiagnostics()
     with (
-        patch.object(irc_transport, "log") as mock_log,
+        patch.object(irc_transport, "debug_log") as mock_debug_log,
         patch.object(irc_transport, "capture_debug_sample") as mock_capture,
         pytest.raises(ConnectionError),
     ):
@@ -899,8 +899,9 @@ def test_irc_transport_captures_drift_but_not_control_frames(frame, unknown) -> 
             {"raw": frame},
             sample_limit=10,
         )
+        mock_debug_log.assert_called_once()
     else:
-        mock_log.assert_not_called()
+        mock_debug_log.assert_not_called()
         mock_capture.assert_not_called()
         assert diagnostics.summary["keepalive_pong_received_count"] == 1
 

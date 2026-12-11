@@ -279,6 +279,11 @@ not counted as benign controls; any remaining received-versus-benign-versus-
 parsed gap warrants review of the drift log and captured samples. Oversized
 lines produce a warning with the byte limit and are omitted from samples.
 
+Unmatched frames other than benign controls go through `debug_log()`. The
+bounded drift sample is saved first, then `--exit_on_debug` ends the run, and
+`--pause_on_debug` or `--testing` pauses before frames from the same read are
+delivered. Without those modes, chat delivery continues normally.
+
 Live records remain in IRC arrival order. Timestamp-bearing Twitch records can
 arrive non-monotonically even when their frames arrive in that order, and some
 control records have no provider timestamp. The downloader preserves the

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from urllib3.util.ssltransport import SSLTransport
 
-from chat_downloader.debugging import log
+from chat_downloader.debugging import debug_log, log
 from chat_downloader.redaction import IrcDebugFrame, capture_debug_sample
 from chat_downloader.sites.proxy import _ProxySocket, open_proxied_tls_socket
 
@@ -107,7 +107,8 @@ def _match_irc_frames(
             {"raw": IrcDebugFrame(raw)},
             sample_limit=TWITCH_DEBUG_SAMPLE_LIMIT,
         )
-        log("debug", f'No matches found in "\n{raw.strip()}\n"')
+        # Save the sample first: debug_log() can raise under exit-on-debug modes.
+        debug_log(f'No matches found in "\n{raw.strip()}\n"')
     return matches, completed_ping_count
 
 

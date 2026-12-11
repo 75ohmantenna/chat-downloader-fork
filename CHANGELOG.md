@@ -50,6 +50,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   requests review when that count is incomplete.
 - Log the affected connection scope, negotiated protocol, and WebSocket close
   code when a Kick live connection drops unexpectedly.
+- Apply `--exit_on_debug`, `--pause_on_debug`, and `--testing` to
+  unmatched Twitch IRC frames, as they already apply to unknown IRC tags.
 
 ## 2.7.3 — 2026-11-30
 
