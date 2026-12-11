@@ -33,6 +33,10 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 - Cross-check YouTube live timing against the JSONL file in `--verify_output`
   and the offline inspector, which now also reports microsecond
   `source_timestamp_backsteps`.
+- Report every unfamiliar YouTube continuation key at debug level, including
+  entries after the selected token and pages with no usable token. Each key
+  is logged and sampled once per run with tokens redacted, and the log now
+  shows the key name.
 
 ### Fixes
 

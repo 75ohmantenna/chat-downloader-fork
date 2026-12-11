@@ -9,8 +9,7 @@ import pytest
 
 import chat_downloader.debugging as debugging
 import chat_downloader.redaction as redaction
-from chat_downloader.sites.youtube.continuation import _log_continuation_debug_info
-from chat_downloader.sites.youtube.continuations import ContinuationParseResult
+from chat_downloader.sites.youtube.continuation import _report_unknown_continuations
 from chat_downloader.sites.youtube.parsing import actions_router
 from chat_downloader.sites.youtube.parsing.actions_handlers_validation import (
     _emit_parse_diagnostics,
@@ -38,14 +37,13 @@ def _emit(family, index, value=0):
     if family == "unknown-action":
         actions_router.process_action({action: payload})
     elif family == "unknown-continuation":
-        _log_continuation_debug_info(
-            ContinuationParseResult(
-                debug_info={
-                    "unknown": True,
-                    "continuation_key": action,
-                    "continuation_entry": payload,
+        _report_unknown_continuations(
+            {
+                "continuationContents": {
+                    "liveChatContinuation": {"continuations": [{action: payload}]}
                 }
-            )
+            },
+            set(),
         )
     elif family == "untyped-action":
         validate_and_finalize_message({}, payload, None, action)

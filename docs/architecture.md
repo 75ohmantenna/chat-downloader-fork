@@ -305,7 +305,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `chat_streams.py` | `YouTubeChatStreamsMixin`; entry points for video and clip chat |
 | `continuation.py` | The cohesive continuation request loop: `_ContinuationLoop` owns setup (`_build_context`), response handling (`_handle_continuation_response`), and iteration (`run`); delegates action pages to `message_pipeline.py`. `chat_streams.py` constructs the loop directly |
 | `continuation_helpers.py` | Downloader-independent state, timing, request-body, poll-delay, URL, and filter helpers; includes wall-clock observation and in-place message enrichment |
-| `continuations.py` | Continuation token-key definitions and response parser (`parse_continuation_response`, `summarize_continuation_payload`, `ContinuationParseResult`) |
+| `continuations.py` | Continuation token-key definitions and response parser (`parse_continuation_response`, `summarize_continuation_payload`, `ContinuationParseResult`), and the unfamiliar-key scan (`find_unknown_continuations`) |
 | `delivery_recovery.py` | Bounded replay-page identity, per-video bootstrap overlap, and accumulated child diagnostics for YouTube recovery |
 
 #### Other YouTube modules

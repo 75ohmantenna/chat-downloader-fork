@@ -425,16 +425,19 @@ def test_chat_iteration_api_errors(
 
 
 def test_chat_iteration_updates_headers_and_handles_no_actions(monkeypatch, polling):
-    debug_info = {
-        "continuation_key": "heartbeat",
-        "continuation_entry": {"timeoutMs": 250},
-        "payload_summary": {
-            "top_level_keys": ["continuationContents"],
-            "continuation_contents_keys": ["liveChatContinuation"],
-            "live_chat_keys": ["actions", "continuations"],
-            "actions_count": 0,
-            "continuation_keys": ["heartbeat"],
-        },
+    entry = {"continuation": "heartbeat-token", "timeoutMs": 250}
+    payload_summary = {
+        "top_level_keys": ["continuationContents", "responseContext"],
+        "continuation_contents_keys": ["liveChatContinuation"],
+        "live_chat_keys": ["actions", "continuations"],
+        "actions_count": 0,
+        "continuation_keys": ["heartbeat"],
+    }
+    details = {
+        "entry_index": 0,
+        "usable": True,
+        "selected": True,
+        "payload_summary": payload_summary,
     }
     _returns(monkeypatch, "_generate_headers", {"x-bootstrap": "1"})
     _returns(monkeypatch, "_generate_sapisidhash_header", "AUTH_TOKEN")
@@ -443,12 +446,21 @@ def test_chat_iteration_updates_headers_and_handles_no_actions(monkeypatch, poll
         "build_continuation_params",
         {"context": {}, "continuation": "live-token"},
     )
-    polling.fetch.return_value = _response([], responseContext={})
+    polling.fetch.return_value = _response(
+        [], continuations=[{"heartbeat": entry}], responseContext={}
+    )
     _returns(monkeypatch, "extract_visitor_data", "visitor-2")
     _returns(
         monkeypatch,
         "parse_continuation_response",
-        _build_result(debug_info={"unknown": True, **debug_info}, timeout_ms=250),
+        _build_result(
+            debug_info={
+                "unknown": True,
+                "continuation_key": "heartbeat",
+                "continuation_entry": entry,
+            },
+            timeout_ms=250,
+        ),
     )
     debug = _patch(monkeypatch, "debug_log", Mock())
     assert list(_messages(polling.downloader, _video_info())) == []
@@ -457,16 +469,13 @@ def test_chat_iteration_updates_headers_and_handles_no_actions(monkeypatch, poll
     polling.sleep.assert_not_called()
     polling.capture.assert_called_once_with(
         "youtube-unknown-continuation-heartbeat",
-        debug_info,
+        {"continuation_key": "heartbeat", "continuation_entry": entry, **details},
         sample_limit=10,
         sample_group="youtube-unknown-continuation",
         group_limit=50,
     )
     assert [entry.args[1:] for entry in debug.call_args_list] == [
-        (
-            {"heartbeat": {"timeoutMs": 250}},
-            {"payload_summary": debug_info["payload_summary"]},
-        )
+        ({"heartbeat": entry}, details)
     ]
 
 

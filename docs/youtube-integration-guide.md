@@ -811,6 +811,16 @@ so new provider labels cannot grow reservation maps after a family is full.
 Failed writes release both claims (unless publication already succeeded), and
 duplicate samples retain their deterministic paths without consuming new slots.
 
+The continuation loop checks every `liveChatContinuation.continuations` entry
+for an unfamiliar key, not only the entry whose token it selects. This includes
+entries after the selected token and pages rejected because no entry has a
+usable token; a rejection is reported before retry or profile fallback. Each
+key is reported once per chat run, for at most ten distinct keys. The debug
+sentinel names the key and records the entry index, whether the entry has a
+usable continuation, and whether the loop selected it. Log and sample
+redaction removes continuation and tracking values. Token selection is
+unchanged.
+
 Each continuation poll also emits one bounded aggregate debug diagnostic. It
 reports processed and emitted counts, then categorizes non-emitting actions as
 known ignored controls or renderers, unparsed actions, invalid messages,

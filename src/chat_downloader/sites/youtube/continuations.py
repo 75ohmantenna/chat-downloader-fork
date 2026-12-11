@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import cast
 
 from chat_downloader.debugging import log
 from chat_downloader.errors import IncompleteContinuationError
@@ -25,6 +26,7 @@ _KNOWN_CHAT_CONTINUATIONS: frozenset[str] = frozenset(
         "timedContinuationData",
     }
 )
+_KNOWN_CONTINUATIONS = _KNOWN_SEEK_CONTINUATIONS | _KNOWN_CHAT_CONTINUATIONS
 
 
 @dataclass(slots=True)
@@ -96,6 +98,81 @@ _POLL_DELAY_FIELDS = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class UnknownContinuation:
+    """One unfamiliar continuation entry found in a response.
+
+    Attributes:
+        key: The entry's renderer key, such as ``heartbeat``.
+        entry: The raw entry value; sanitize before logging or saving it.
+        index: Position of the entry in ``liveChatContinuation.continuations``.
+        usable: Whether the entry carries a nonblank continuation value.
+        selected: Whether the parser selects this entry's token.
+    """
+
+    key: str
+    entry: JSONAny
+    index: int
+    usable: bool
+    selected: bool
+
+
+def _entry_key(cont: JSONAny) -> str | None:
+    """Return a continuation entry's renderer key, or None when malformed."""
+    if not isinstance(cont, dict):
+        return None
+    return next(iter(cont), None)
+
+
+def _usable_chat_entry(cont: JSONAny) -> tuple[str, JSONDict, str] | None:
+    """Return ``(key, info, token)`` when an entry carries a usable chat token."""
+    continuation_key = _entry_key(cont)
+    if continuation_key is None or continuation_key in _KNOWN_SEEK_CONTINUATIONS:
+        return None
+    continuation_info = cast("JSONDict", cont)[continuation_key]
+    if not isinstance(continuation_info, dict):
+        return None
+    token = get_str(continuation_info, "continuation")
+    if not token.strip():
+        return None
+    return continuation_key, continuation_info, token
+
+
+def find_unknown_continuations(payload: JSONDict) -> list[UnknownContinuation]:
+    """Return one entry for each unfamiliar continuation key in a response.
+
+    The scan covers every entry, including entries after the selected token and
+    pages whose entries contain no usable token. Each key reports its first
+    entry, or the selected entry when a later duplicate supplies the token.
+    Token selection is unchanged.
+    """
+    info = multi_get(payload, "continuationContents", "liveChatContinuation")
+    if not isinstance(info, dict):
+        return []
+    continuations = info.get("continuations")
+    if not isinstance(continuations, list):
+        return []
+    found: dict[str, UnknownContinuation] = {}
+    selection_pending = True
+    for index, cont in enumerate(continuations):
+        usable = _usable_chat_entry(cont) is not None
+        selected = usable and selection_pending
+        selection_pending = selection_pending and not usable
+        key = _entry_key(cont)
+        if key is None or key in _KNOWN_CONTINUATIONS:
+            continue
+        if key in found and not selected:
+            continue
+        found[key] = UnknownContinuation(
+            key=key,
+            entry=cast("JSONDict", cont)[key],
+            index=index,
+            usable=usable,
+            selected=selected,
+        )
+    return list(found.values())
+
+
 def _extract_next_continuation(
     info: JSONDict,
 ) -> tuple[str | None, str | None, object, dict[str, object]]:
@@ -105,26 +182,12 @@ def _extract_next_continuation(
     """
     invalid_entry = False
     for cont in get_list(info, "continuations"):
-        if not isinstance(cont, dict):
-            invalid_entry = True
+        usable = _usable_chat_entry(cont)
+        if usable is None:
+            if _entry_key(cont) not in _KNOWN_SEEK_CONTINUATIONS:
+                invalid_entry = True
             continue
-        continuation_key = next(iter(cont), None)
-        if continuation_key is None:
-            invalid_entry = True
-            continue
-
-        if continuation_key in _KNOWN_SEEK_CONTINUATIONS:
-            # Seek-only continuation — not a chat token; keep searching.
-            continue
-
-        continuation_info = cont[continuation_key]
-        if not isinstance(continuation_info, dict):
-            invalid_entry = True
-            continue
-        token = get_str(continuation_info, "continuation")
-        if not token.strip():
-            invalid_entry = True
-            continue
+        continuation_key, continuation_info, token = usable
 
         debug: dict[str, object] = {
             "continuation_key": continuation_key,
@@ -219,6 +282,8 @@ def parse_continuation_response(
 
 __all__ = [
     "ContinuationParseResult",
+    "UnknownContinuation",
+    "find_unknown_continuations",
     "parse_continuation_response",
     "summarize_continuation_payload",
 ]

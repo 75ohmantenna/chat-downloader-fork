@@ -58,7 +58,10 @@ from .continuation_helpers import (
     update_state_from_result,
 )
 from .continuations import (
+    UnknownContinuation,
+    find_unknown_continuations,
     parse_continuation_response,
+    summarize_continuation_payload,
 )
 from .delivery_recovery import ReplayPageHistory
 from .helpers import require_innertube_api_key
@@ -81,6 +84,8 @@ if TYPE_CHECKING:
 _MS_PER_SECOND = 1000
 _SUCCESSFUL_RESPONSE_CAPTURE_ENV = "CHAT_DOWNLOADER_CAPTURE_YOUTUBE_RESPONSES"
 _SUCCESSFUL_RESPONSE_CAPTURE_LIMIT = 3
+# Distinct unfamiliar continuation keys reported per chat run.
+_UNKNOWN_CONTINUATION_KEY_LIMIT = YOUTUBE_DEBUG_SAMPLE_LIMIT
 
 
 @dataclass
@@ -211,37 +216,57 @@ def _raise_if_api_error(yt_info: JSONDict) -> None:
     raise ChatDownloaderError(msg)
 
 
+def _report_unknown_continuation(
+    unknown: UnknownContinuation, payload_summary: dict[str, object]
+) -> None:
+    """Log and sample one unfamiliar continuation entry with redaction."""
+    details = {
+        "entry_index": unknown.index,
+        "usable": unknown.usable,
+        "selected": unknown.selected,
+        "payload_summary": payload_summary,
+    }
+    capture_debug_sample(
+        f"youtube-unknown-continuation-{unknown.key}",
+        {
+            "continuation_key": unknown.key,
+            "continuation_entry": unknown.entry,
+            **details,
+        },
+        sample_limit=YOUTUBE_DEBUG_SAMPLE_LIMIT,
+        sample_group="youtube-unknown-continuation",
+        group_limit=YOUTUBE_DEBUG_SAMPLE_GROUP_LIMIT,
+    )
+    debug_log(
+        # Avoid "continuation: value" wording, which log redaction hides.
+        f"Unknown YouTube continuation key {unknown.key!r}",
+        {unknown.key: unknown.entry},
+        details,
+    )
+
+
+def _report_unknown_continuations(payload: JSONDict, reported: set[str]) -> None:
+    """Report each unfamiliar continuation key once per run, within a bound."""
+    pending = [
+        unknown
+        for unknown in find_unknown_continuations(payload)
+        if unknown.key not in reported
+    ][: max(0, _UNKNOWN_CONTINUATION_KEY_LIMIT - len(reported))]
+    if not pending:
+        return
+    payload_summary = summarize_continuation_payload(payload)
+    for unknown in pending:
+        reported.add(unknown.key)
+        _report_unknown_continuation(unknown, payload_summary)
+
+
 def _log_continuation_debug_info(cont_result: ContinuationParseResult) -> None:
     """Log parsed continuation details without cluttering the main loop."""
     if not cont_result.debug_info:
         return
-
-    cont_debug = cont_result.debug_info
-    if cont_debug.get("unknown"):
-        cont_key = cont_debug.get("continuation_key")
-        cont_entry = cont_debug.get("continuation_entry", {})
-        payload_summary = cont_debug.get("payload_summary")
-        capture_debug_sample(
-            f"youtube-unknown-continuation-{cont_key or 'unknown'}",
-            {
-                "continuation_key": cont_key,
-                "continuation_entry": cont_entry,
-                "payload_summary": payload_summary,
-            },
-            sample_limit=YOUTUBE_DEBUG_SAMPLE_LIMIT,
-            sample_group="youtube-unknown-continuation",
-            group_limit=YOUTUBE_DEBUG_SAMPLE_GROUP_LIMIT,
-        )
-        debug_log(
-            f"Unknown continuation: {cont_key}",
-            {cont_key: cont_entry},
-            {"payload_summary": payload_summary},
-        )
-        return
-
     log(
         "debug",
-        f"Continuation info: type={cont_debug.get('continuation_key')}, "
+        f"Continuation info: type={cont_result.debug_info.get('continuation_key')}, "
         f"timeout_ms={cont_result.timeout_ms}, "
         f"click_tracking_present={bool(cont_result.click_tracking_params)}",
     )
@@ -311,6 +336,7 @@ class _ContinuationLoop:
         self.progress = _ContinuationProgress(
             _YT_MAX_NO_PROGRESS_POLLS, _YT_MAX_PROFILE_FALLBACKS
         )
+        self._reported_unknown_continuations: set[str] = set()
         self._capture = BoundedSampleCapture(
             _SUCCESSFUL_RESPONSE_CAPTURE_ENV,
             _SUCCESSFUL_RESPONSE_CAPTURE_LIMIT,
@@ -540,6 +566,14 @@ class _ContinuationLoop:
         )
         return True
 
+    def _parse_continuation(self, yt_info: JSONDict) -> ContinuationParseResult:
+        """Parse a response, reporting unfamiliar keys before a rejection."""
+        try:
+            return parse_continuation_response(yt_info)
+        except IncompleteContinuationError:
+            _report_unknown_continuations(yt_info, self._reported_unknown_continuations)
+            raise
+
     def _retry_rejected_initial_request(self, response: JSONDict) -> bool:
         """Try the next profile for an initial chat INVALID_ARGUMENT error.
 
@@ -666,7 +700,7 @@ class _ContinuationLoop:
                         ctx.loop_state.click_tracking_params
                     ),
                 )
-                cont_result = parse_continuation_response(yt_info)
+                cont_result = self._parse_continuation(yt_info)
             except IncompleteContinuationError:
                 if not self._recover_incomplete_continuation():
                     raise
@@ -697,6 +731,7 @@ class _ContinuationLoop:
             if stop_requested:
                 return
 
+            _report_unknown_continuations(yt_info, self._reported_unknown_continuations)
             if _advance_continuation_loop(ctx, yt_info, cont_result):
                 break
 
