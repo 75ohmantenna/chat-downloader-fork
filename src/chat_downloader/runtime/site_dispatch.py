@@ -14,6 +14,7 @@ from chat_downloader.errors import (
     SiteNotSupported,
     URLNotProvided,
 )
+from chat_downloader.output.continuous_write import validate_output_extension
 from chat_downloader.redaction import preflight_debug_samples, sanitize_for_log
 from chat_downloader.sites import get_all_sites
 from chat_downloader.sites.base import (
@@ -137,6 +138,15 @@ def _create_chat_for_site(
     return chat
 
 
+def _validate_output_extensions(request: ChatRequest) -> None:
+    """Reject unsupported output paths before any provider request is sent."""
+    outputs = request.output
+    if not outputs:
+        return
+    for name in outputs if isinstance(outputs, list) else [outputs]:
+        validate_output_extension(name)
+
+
 def dispatch_chat(owner: _SiteSessionOwner, request: ChatRequest) -> Chat:
     """Resolve one request into a fully configured provider chat."""
     setup: dict[str, object] = {}
@@ -144,6 +154,7 @@ def dispatch_chat(owner: _SiteSessionOwner, request: ChatRequest) -> Chat:
     if not request.url:
         msg = "No URL provided."
         raise URLNotProvided(msg)
+    _validate_output_extensions(request)
 
     effective_request = request
     parsed = urlparse(request.url)

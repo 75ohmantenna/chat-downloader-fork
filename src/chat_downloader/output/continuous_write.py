@@ -36,6 +36,34 @@ UNSUPPORTED_OUTPUT_FORMAT_MESSAGE = (
 )
 
 
+def validate_output_extension(
+    file_name: str | None,
+    format: str | None = None,  # noqa: A002 — mirrors the ContinuousWriter parameter
+) -> None:
+    """Raise ValueError if an output path or explicit format is unsupported.
+
+    The check uses the unexpanded path, so callers can reject an output before
+    provider metadata is available to fill ``{title}`` or ``{id}``.
+    """
+    if file_name is None:
+        return
+    path_extension = Path(file_name).suffix[DOT_PREFIX_LENGTH:].lower()
+    extensions = [path_extension]
+    if format is not None:
+        extensions.append(format.lower())
+    for extension in extensions:
+        if extension not in SUPPORTED_OUTPUT_FORMATS:
+            raise ValueError(
+                UNSUPPORTED_OUTPUT_FORMAT_MESSAGE.format(extension=extension)
+            )
+    if format is not None and path_extension != format.lower():
+        msg = (
+            f"Output format {format!r} does not match file extension "
+            f"{path_extension!r}."
+        )
+        raise ValueError(msg)
+
+
 class ContinuousWriter:
     """Factory that selects and manages the right writer for a file path."""
 
@@ -121,23 +149,7 @@ class ContinuousWriter:
 
     def _validate_extension(self, file_name: str | None) -> None:
         """Raise ValueError if the path or explicit format is unsupported."""
-        if file_name is None:
-            return
-        path_extension = Path(file_name).suffix[DOT_PREFIX_LENGTH:].lower()
-        extensions = [path_extension]
-        if self.format is not None:
-            extensions.append(self.format.lower())
-        for extension in extensions:
-            if extension not in SUPPORTED_OUTPUT_FORMATS:
-                raise ValueError(
-                    UNSUPPORTED_OUTPUT_FORMAT_MESSAGE.format(extension=extension)
-                )
-        if self.format is not None and path_extension != self.format.lower():
-            msg = (
-                f"Output format {self.format!r} does not match file extension "
-                f"{path_extension!r}."
-            )
-            raise ValueError(msg)
+        validate_output_extension(file_name, self.format)
 
     def _prepare_output(self) -> None:
         """Acquire and validate a handle without repairing or truncating it."""

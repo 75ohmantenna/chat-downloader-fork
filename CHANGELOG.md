@@ -36,6 +36,9 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Fixes
 
+- Reject an unsupported output extension before any provider request. A
+  `.csv` path beside a valid `--output` previously fetched the video page
+  before failing.
 - Accept a negative clock offset as a separate CLI argument, for example
   `--start_time -00:01:30` or `-e -00:00:05`.
 - Warn when `--start_time` or `--end_time` is given for a YouTube live

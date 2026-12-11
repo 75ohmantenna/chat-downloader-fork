@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from contextlib import closing
 from threading import Event
 from typing import Any, ClassVar
@@ -13,6 +14,7 @@ from chat_downloader import ChatDownloader
 from chat_downloader.errors import (
     ChatGeneratorError,
     FormatFileNotFound,
+    InvalidParameter,
     InvalidURL,
     SiteNotSupported,
     URLNotProvided,
@@ -129,6 +131,47 @@ def test_dispatch_chat_uses_first_matching_site(monkeypatch) -> None:
     assert list(owner.sessions.values()) == [chat.site]
 
 
+@pytest.mark.parametrize(
+    ("output", "extension"),
+    [
+        ("chat.csv", "csv"),
+        (["ok.txt", "{title}.json"], "json"),
+        ("out.{id}", "{id}"),
+        ("{title}", ""),
+    ],
+)
+def test_dispatch_chat_rejects_unsupported_output_before_session(
+    monkeypatch, output: str | list[str], extension: str
+) -> None:
+    _install_sites(monkeypatch, _GoodSite)
+    owner = _Owner()
+
+    with pytest.raises(ValueError, match=rf"format '{re.escape(extension)}'"):
+        dispatch_chat(
+            owner, ChatRequest(url="https://example.invalid/watch/x", output=output)
+        )
+
+    assert owner.sessions == {}
+
+
+@pytest.mark.parametrize("output", [None, "", "{title}.jsonl", ["a.txt", "b.JSONL"]])
+def test_dispatch_chat_accepts_supported_or_absent_output(
+    monkeypatch, tmp_path, output: str | list[str] | None
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _install_sites(monkeypatch, _GoodSite)
+    owner = _Owner()
+
+    with closing(
+        dispatch_chat(
+            owner, ChatRequest(url="https://example.invalid/watch/x", output=output)
+        )
+    ):
+        pass
+
+    assert list(owner.sessions) == ["_GoodSite"]
+
+
 @pytest.mark.parametrize("returns_none", [False, True])
 def test_dispatch_chat_rejects_missing_or_empty_site_handler(
     monkeypatch, returns_none: bool
@@ -196,15 +239,16 @@ def test_failed_configuration_closes_source_without_starting_worker(
     monkeypatch, tmp_path, failure
 ):
     source = Mock()
-    chat = Chat(source)
+    # An unencodable title fails output expansion after the provider returns.
+    chat = Chat(source, title="\ud800")
     _install_sites(monkeypatch, _GoodSite)
     monkeypatch.setattr(_GoodSite, "get_chat_by_id", lambda *_: chat)
     options = (
         {"format_file": str(tmp_path / "missing.json")}
         if failure == "format"
-        else {"output": [str(tmp_path / "ok.jsonl"), str(tmp_path / "bad.csv")]}
+        else {"output": [str(tmp_path / "ok.jsonl"), str(tmp_path / "{title}.txt")]}
     )
-    with pytest.raises(FormatFileNotFound if failure == "format" else ValueError):
+    with pytest.raises(FormatFileNotFound if failure == "format" else InvalidParameter):
         dispatch_chat(
             _Owner(),
             ChatRequest(

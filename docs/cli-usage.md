@@ -97,7 +97,10 @@ chat_downloader "https://www.youtube.com/watch?v=QBFiiEVBWvE" \
 | `txt`   | Applies the configured message formatter, one physical line per record. |
 
 Other extensions, including `.json` and `.csv`, are unsupported. Output paths
-must end in `.jsonl` or `.txt`.
+must end in `.jsonl` or `.txt`. Every `--output` path is checked before the
+first provider request, so an unsupported path fails without network access or
+creating any output file. An extension cannot come from a `{title}` or `{id}`
+placeholder.
 
 Formatted stdout and TXT output flatten the final rendered string, including
 custom-template text. Carriage returns, newlines, and Unicode line separators

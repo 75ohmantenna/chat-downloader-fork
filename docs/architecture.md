@@ -204,7 +204,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `capture_replay_order.py` | Pure ordering of opening zero-offset replay notices after negative preroll messages for checkpoints |
 | `capture_verification.py` | Checked capture artifact hashes and optional post-shutdown parity verification using the resolved production formatter |
 | `cli_bridge.py` | Categorize `run()` kwargs into init / chat / run param groups |
-| `site_dispatch.py` | `dispatch_chat`: HTTPS normalization (including protocol-relative inputs), site resolution, defaults, provider invocation, and configured-chat assembly |
+| `site_dispatch.py` | `dispatch_chat`: HTTPS normalization (including protocol-relative inputs), output-extension preflight, site resolution, defaults, provider invocation, and configured-chat assembly |
 | `chat_pipeline.py` | `configure_chat`: close-propagating limits, timeouts, formatting, and output configuration |
 | `config_guards.py` | Explicit/environment proxy and cookie-authentication safety validation |
 | `runner.py` | Top-level run loop, optional bounded console state compaction, structured `RunResult`, shared shutdown provider/deadline observations for every report, testing-mode selection, and cleanup |
@@ -218,7 +218,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `_artifact_hash.py` | Streaming byte evidence for accepted writes and previously verified checkpoint prefixes |
 | `_secure_file.py` | Non-destructive regular-file acquisition, pinned directory/file identity checks, and exclusive private capture creation |
 | `capture_parity.py` | Internal provider-neutral streaming audit state machine for JSONL/TXT formatting, deduplication, physical-newline, input-identity, and content-safety parity checks |
-| `continuous_write.py` | `ContinuousWriter` factory; re-exports writer types |
+| `continuous_write.py` | `ContinuousWriter` factory and `validate_output_extension`; re-exports writer types |
 | `targets.py` | `ChatOutputWriter` protocol and private target collection: provisional/final alias selection, generated provenance, and read-only filename observation |
 | `writers.py` | `ContinuousFileWriter` ABC; `JsonLinesContinuousWriter`, `TextContinuousWriter`; `_WRITER_CLASSES` dispatch dict |
 

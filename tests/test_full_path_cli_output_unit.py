@@ -7,6 +7,9 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, ClassVar
 
+import pytest
+import requests
+
 from chat_downloader.cli import main
 from chat_downloader.sites.base import BaseChatDownloader
 from chat_downloader.sites.models import Chat
@@ -61,3 +64,38 @@ def test_cli_full_path_writes_and_closes_output_file(tmp_path, monkeypatch) -> N
     ]
     assert [record["message_id"] for record in lines] == ["m1", "m2"]
     assert all(record["message_type"] == "text_message" for record in lines)
+
+
+def test_cli_rejects_unsupported_output_before_provider_requests(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    valid_output = tmp_path / "capture.jsonl"
+    invalid_output = tmp_path / "capture.csv"
+    requests_sent: list[tuple[str, str]] = []
+
+    def _record_request(self, method, url, *args, **kwargs):
+        requests_sent.append((method, url))
+        msg = "provider request attempted"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(requests.Session, "request", _record_request)
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(
+            [
+                "https://www.youtube.com/watch?v=sLQbBzaeRIE",
+                "--output",
+                str(valid_output),
+                "--output",
+                str(invalid_output),
+            ]
+        )
+
+    assert exit_info.value.code == 1
+    assert (
+        "Unsupported output format 'csv'. Use a .jsonl or .txt output path."
+        in capsys.readouterr().err
+    )
+    assert requests_sent == []
+    assert not valid_output.exists()
+    assert not invalid_output.exists()
