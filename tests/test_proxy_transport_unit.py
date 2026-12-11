@@ -60,11 +60,19 @@ def test_parse_proxy_url_preserves_encoded_credentials() -> None:
 
 @pytest.mark.parametrize(
     "proxy_url",
-    ["ftp://proxy.test", "http://proxy.test:not-a-port"],
+    [
+        "ftp://user:secret@proxy.test",
+        "http://user:secret@proxy.test:not-a-port",
+        "http://user:secret@proxy.test:99999",
+    ],
 )
 def test_parse_proxy_url_rejects_invalid_values(proxy_url: str) -> None:
-    with pytest.raises(InvalidParameter):
+    with pytest.raises(InvalidParameter, match="Invalid proxy URL") as error:
         proxy.parse_proxy_url(proxy_url)
+    # Neither the message nor a chained parse error may echo the credential.
+    assert "secret" not in str(error.value)
+    assert error.value.__cause__ is None
+    assert error.value.__context__ is None or error.value.__suppress_context__
 
 
 def test_http_tunnel_sends_basic_proxy_authorization(monkeypatch: Any) -> None:

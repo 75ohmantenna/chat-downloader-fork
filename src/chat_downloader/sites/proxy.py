@@ -103,18 +103,21 @@ class ProxyConfig:
 
 
 def parse_proxy_url(proxy_url: str) -> ProxyConfig:
-    """Parse and validate a configured proxy URL."""
+    """Parse and validate a configured proxy URL.
+
+    Errors omit the URL and its parse failure, which can carry credentials.
+    """
     parsed = urlparse(proxy_url)
     scheme = parsed.scheme.lower()
     if scheme not in _DEFAULT_PROXY_PORTS or parsed.hostname is None:
         allowed = ", ".join(sorted(_DEFAULT_PROXY_PORTS))
-        msg = f"Invalid proxy URL {proxy_url!r}; expected scheme in {{{allowed}}}"
+        msg = f"Invalid proxy URL; expected scheme in {{{allowed}}}"
         raise InvalidParameter(msg)
     try:
         port = parsed.port or _DEFAULT_PROXY_PORTS[scheme]
-    except ValueError as error:
-        msg = f"Invalid proxy port in {proxy_url!r}"
-        raise InvalidParameter(msg) from error
+    except ValueError:
+        msg = "Invalid proxy URL; expected a port from 1 to 65535"
+        raise InvalidParameter(msg) from None
     return ProxyConfig(
         scheme=scheme,
         host=parsed.hostname,

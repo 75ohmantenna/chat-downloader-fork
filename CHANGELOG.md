@@ -12,6 +12,7 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 - Require cloudscraper 1.2.71 or newer within the supported major version so
   older dependency resolutions avoid the vulnerable Js2Py dependency.
+- Omit proxy URLs, which can carry credentials, from proxy validation errors.
 
 ### Contributor workflow
 
