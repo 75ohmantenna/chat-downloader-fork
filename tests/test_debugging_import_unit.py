@@ -47,13 +47,17 @@ def _reload_debugging(
         if environment:
             isolated.setattr(dbg.os, "environ", {**dbg.os.environ, **environment})
         isolated.setitem(sys.modules, "colorama", colorama)
+        # Restore the original namespace rather than reloading again: modules
+        # that imported TestingModes before the reload must keep matching it.
+        original_namespace = dict(vars(dbg))
         try:
             module = importlib.reload(dbg)
             module.set_log_level("debug")
             yield module, stream
         finally:
             isolated.undo()
-            importlib.reload(dbg)
+            vars(dbg).clear()
+            vars(dbg).update(original_namespace)
 
 
 @pytest.mark.parametrize("registry", ["enabled", "missing-value", "missing-module"])
