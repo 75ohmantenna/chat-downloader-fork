@@ -262,7 +262,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `http_tls.py` | Budget-aware receive boundary beneath HTTPS-proxy nested TLS |
 | `http_socks.py` | Budget-aware SOCKS connection negotiation without process-global socket changes |
 | `http_waits.py` | Cooperative retry delays and bounded pooled-connection acquisition that preserve configured retry and pool policies |
-| `proxy.py` | Shared proxy resolution and TLS tunneling for live transports |
+| `proxy.py` | Shared proxy validation, resolution, and TLS tunneling for HTTP and live transports |
 | `retry.py` | Shared retry and debug-only bounded reconnect back-off orchestration |
 | `filters.py` | Canonical message-type/group validation, wildcard selection, and per-message time filtering |
 | `_manifest_fields.py` | Provider schemas that validate content-free counters and labels for run manifests |

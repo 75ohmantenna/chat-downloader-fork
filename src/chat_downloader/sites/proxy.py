@@ -127,6 +127,41 @@ def parse_proxy_url(proxy_url: str) -> ProxyConfig:
     )
 
 
+def validate_proxy_url(proxy_url: str) -> None:
+    """Reject a proxy URL without echoing it, since it can carry credentials."""
+    allowed = ", ".join(sorted(_DEFAULT_PROXY_PORTS))
+    msg = f"Invalid proxy URL; expected scheme in {{{allowed}}}"
+    try:
+        parsed = urlparse(proxy_url)
+    except ValueError:
+        raise InvalidParameter(msg) from None
+    if parsed.scheme.lower() not in _DEFAULT_PROXY_PORTS or not parsed.netloc:
+        raise InvalidParameter(msg)
+    try:
+        # Out-of-range or non-numeric ports raise only when accessed.
+        valid_endpoint = parsed.hostname is not None and parsed.port != 0
+    except ValueError:
+        valid_endpoint = False
+    if not valid_endpoint:
+        msg = "Invalid proxy URL; expected a host and a port from 1 to 65535"
+        raise InvalidParameter(msg)
+
+
+def effective_proxy_error(session: object | None, url: str) -> InvalidParameter | None:
+    """Return a configuration error for a malformed explicit or environment proxy.
+
+    Callers raise it without the transport error, whose text echoes the proxy URL.
+    """
+    proxy_url = resolve_session_proxy(session, url)
+    if proxy_url is None:
+        return None
+    try:
+        validate_proxy_url(proxy_url)
+    except InvalidParameter as error:
+        return error
+    return None
+
+
 def resolve_session_proxy(session: object | None, target_url: str) -> str | None:
     """Resolve the effective explicit or environment proxy for ``target_url``."""
     if session is None:

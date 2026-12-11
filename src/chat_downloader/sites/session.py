@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from http.cookiejar import Cookie, MozillaCookieJar
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import urlsplit
 
 import requests
 
@@ -29,6 +29,7 @@ from chat_downloader.sites.http_policy import (
     https_origin,
     redirect_destination,
 )
+from chat_downloader.sites.proxy import effective_proxy_error, validate_proxy_url
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -42,7 +43,6 @@ if TYPE_CHECKING:
         def status_code(self) -> int: ...
 
 
-_ALLOWED_PROXY_SCHEMES = frozenset({"http", "https", "socks4", "socks5", "socks5h"})
 _DEFAULT_SESSION_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -62,18 +62,6 @@ def _validate_cookie_domain(domain: str) -> None:
         or "." not in normalized_domain.lstrip(".")
     ):
         msg = f"Invalid cookie domain: {domain!r}"
-        raise InvalidParameter(msg)
-
-
-def _validate_proxy_url(proxy: str) -> None:
-    allowed = ", ".join(sorted(_ALLOWED_PROXY_SCHEMES))
-    msg = f"Invalid proxy URL; expected scheme in {{{allowed}}}"
-    try:
-        parsed = urlparse(proxy)
-    except ValueError:
-        raise InvalidParameter(msg) from None
-    scheme = parsed.scheme.lower()
-    if scheme not in _ALLOWED_PROXY_SCHEMES or not parsed.netloc:
         raise InvalidParameter(msg)
 
 
@@ -234,7 +222,7 @@ class ChatDownloaderSession:
                 self.session.trust_env = False
                 proxies: dict[str, str] = {}
             else:
-                _validate_proxy_url(proxy)
+                validate_proxy_url(proxy)
                 proxies = {"http": proxy, "https": proxy}
             self.session.proxies.update(proxies)
 
@@ -320,6 +308,9 @@ class ChatDownloaderSession:
                 try:
                     response = self.session.post(url, **kwargs)
                 except ValueError:
+                    proxy_error = effective_proxy_error(self.session, url)
+                    if proxy_error is not None:
+                        raise proxy_error from None
                     msg = "Invalid provider request or redirect URL."
                     raise ParsingError(msg) from None
                 try:
@@ -346,6 +337,9 @@ class ChatDownloaderSession:
                     try:
                         response = self.session.get(url, **kwargs)
                     except ValueError:
+                        proxy_error = effective_proxy_error(self.session, url)
+                        if proxy_error is not None:
+                            raise proxy_error from None
                         msg = "Invalid provider request or redirect URL."
                         raise ParsingError(msg) from None
                     if not 300 <= response.status_code < 400:

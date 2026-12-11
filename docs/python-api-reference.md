@@ -176,7 +176,7 @@ finished.
 | --- | --- | --- |
 | `headers` | `None` | Custom HTTP headers |
 | `cookies` | `None` | Path to a UTF-8 Netscape-format cookies file |
-| `proxy` | `None` | HTTP, HTTPS, or SOCKS proxy URL; `InvalidParameter` is raised for unknown schemes or a missing host. `None` permits standard environment proxies; `""` disables them. With `cookies`, any effective remote proxy raises `InvalidParameter`, while loopback proxies (`127.0.0.0/8`, `::1`, `localhost`) emit a warning. |
+| `proxy` | `None` | HTTP, HTTPS, or SOCKS proxy URL; `InvalidParameter` is raised for unknown schemes, a missing host, or a port outside 1–65535. `None` permits standard environment proxies, and a malformed environment proxy raises `InvalidParameter` when a provider request uses it; `""` disables them. With `cookies`, any effective remote proxy raises `InvalidParameter`, while loopback proxies (`127.0.0.0/8`, `::1`, `localhost`) emit a warning. |
 | `connect_timeout` | `10.0` | TCP connect timeout in seconds. Use a finite positive number. |
 | `read_timeout` | `30.0` | HTTP read timeout in seconds. Use a finite positive number. |
 | `request_profile` | `None` | Optional request-header preset (`youtube_web`, `youtube_android`, `youtube_ios`, `twitch_web`); any other value raises `ValueError` during configuration |

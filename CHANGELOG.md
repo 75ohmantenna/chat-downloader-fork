@@ -28,6 +28,9 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 - Respect redirected stderr and suppress CLI diagnostics with `--logging none`.
 - Report an output error when Windows cannot finish a partial console write.
 - Keep buffered text in order when flushing native Windows console output.
+- Reject a proxy URL without a host or with an invalid port at startup. A
+  malformed environment proxy now fails as a configuration error instead of
+  being retried as a site-response change.
 - Validate session and request timeouts consistently. Invalid values such as
   booleans or integers outside the floating-point range raise `ValueError`.
 - Select matching rules from a custom `default` format when a selected preset

@@ -10,9 +10,10 @@ from typing import Any, ClassVar, cast
 
 import pytest
 import requests
+import urllib3.connectionpool
 from requests.exceptions import ConnectionError as RequestsConnectionError
 
-from chat_downloader.errors import CookieError, InvalidParameter
+from chat_downloader.errors import CookieError, InvalidParameter, ParsingError
 from chat_downloader.request_profiles import REQUEST_PROFILES
 from chat_downloader.sites.base import BaseChatDownloader
 from chat_downloader.sites.common import get_mapped_keys
@@ -141,10 +142,64 @@ def test_http_and_live_transports_share_proxy_precedence(
         http.close()
 
 
-@pytest.mark.parametrize("proxy", ["socks10://proxy:1080", "http:bad"])
+@pytest.mark.parametrize(
+    "proxy",
+    [
+        "socks10://proxy:1080",
+        "http:bad",
+        "http://user:secret@proxy.test:99999",
+        "http://user:secret@proxy.test:not-a-port",
+        "http://proxy.test:0",
+        "http://:8080",
+    ],
+)
 def test_http_session_rejects_invalid_proxy(proxy: str) -> None:
-    with pytest.raises(InvalidParameter, match="Invalid proxy URL"):
+    with pytest.raises(InvalidParameter, match="Invalid proxy URL") as error:
         _http(proxy=proxy)
+    assert "secret" not in str(error.value)
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+@pytest.mark.parametrize(
+    ("environment_proxy", "url", "expected_error", "expected_message"),
+    [
+        (
+            "http://user:secret@proxy.test:99999",
+            "https://target.test/gql",
+            InvalidParameter,
+            "Invalid proxy URL",
+        ),
+        (
+            "http://proxy.test:8080",
+            "https://target.test:99999/gql",
+            ParsingError,
+            "Invalid provider request",
+        ),
+        (None, "https://target.test:99999/gql", ParsingError, "Invalid provider"),
+    ],
+)
+def test_http_request_reports_malformed_environment_proxy_as_configuration(
+    monkeypatch, method, environment_proxy, url, expected_error, expected_message
+):
+    def environment(_url, **_kwargs):
+        return {} if environment_proxy is None else {"https": environment_proxy}
+
+    def urlopen(*_args, **_kwargs):  # pragma: no cover — URL errors precede I/O
+        pytest.fail("A malformed request must not reach the network.")
+
+    monkeypatch.setattr(requests.sessions, "get_environ_proxies", environment)
+    monkeypatch.setattr(requests.utils, "get_environ_proxies", environment)
+    monkeypatch.setattr(urllib3.connectionpool.HTTPConnectionPool, "urlopen", urlopen)
+    http = ChatDownloaderSession()
+    try:
+        with pytest.raises(expected_error, match=expected_message) as error:
+            getattr(http, method)(url)
+    finally:
+        http.close()
+    # The transport error echoes the proxy URL, so it must not be chained.
+    assert error.value.__context__ is None or error.value.__suppress_context__
+    assert error.value.__cause__ is None
+    assert "secret" not in str(error.value)
 
 
 def test_http_session_loads_cookie_file_and_rejects_missing_file(tmp_path) -> None:
