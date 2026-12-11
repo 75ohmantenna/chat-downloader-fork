@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 
-"""Filename-component sanitization helpers."""
+"""Output-template validation, path identity, and filename sanitization."""
 
 from __future__ import annotations
 

@@ -680,9 +680,11 @@ for the combined quota and drift samples.
 
 Kick supports the equivalent clean-run workflow with
 `CHAT_DOWNLOADER_CAPTURE_KICK_FRAMES=1`. Combined with the shared capture flag
-and debug logging, it captures at most the first three raw WebSocket frames per
-normalized event type that successfully parses. Type-specific per-run attempt
-caps span reconnects and exclude control, unknown, and malformed frames.
+and debug logging, it captures at most the first three successfully parsed
+frames per normalized event type and source. WebSocket frames use
+`kick-websocket-frame-` labels, and synthetic frames from public REST snapshots
+use `kick-rest-snapshot-` labels. These per-run attempt caps span reconnects
+and exclude control, unknown, and malformed frames.
 
 Replies, emote-bearing text, and badge-bearing text each have an additional
 independent three-attempt quota under `text-shape-in-reply-to`,

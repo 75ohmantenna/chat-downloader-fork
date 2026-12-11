@@ -222,8 +222,8 @@ and default below with the dataclass definitions used by the facade and CLI:
 | Field | Default | Description |
 | --- | --- | --- |
 | `url` | `""` | Stream, video, or clip URL |
-| `start_time` | `None` | Inclusive replay start offset; must not exceed `end_time`; supported by YouTube, Twitch replay, and Kick VOD/clip URLs |
-| `end_time` | `None` | Replay end offset; supported by YouTube, Twitch replay, and Kick VOD/clip URLs |
+| `start_time` | `None` | Inclusive replay start offset; must not exceed `end_time`; supported by YouTube replay, Twitch replay, and Kick VOD/clip URLs; YouTube live captures warn and ignore it |
+| `end_time` | `None` | Replay end offset; supported by YouTube replay, Twitch replay, and Kick VOD/clip URLs; YouTube live captures warn and ignore it |
 | `max_attempts` | `15` | Maximum attempts per retry loop, including the initial attempt; reconnect recovery uses a consecutive-failure budget |
 | `retry_timeout` | `None` | Delay before retry; `None` uses exponential backoff, while a negative value requires an interactive terminal |
 | `interruptible_retry` | `True` | Let Enter skip supported timed retry waits in a terminal. Timed YouTube request retries and runs with redirected stdin wait out the delay. |
@@ -612,7 +612,8 @@ output filtering. See the
 for the combined quota and drift samples.
 
 Set `CHAT_DOWNLOADER_CAPTURE_KICK_FRAMES=1` to capture up to three successfully
-parsed raw Kick WebSocket frames per normalized event type across reconnects.
+parsed raw Kick payloads per normalized event type and source across
+reconnects. WebSocket frames and public REST snapshots use separate labels.
 It likewise requires the shared capture flag and debug logging; control,
 unsupported, and malformed frames remain excluded from successful samples.
 

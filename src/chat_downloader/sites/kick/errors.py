@@ -38,7 +38,10 @@ class KickResourceLimit(KickError):
 
 
 class KickServerError(KickError):
-    """Raised for transient Kick server problems (HTTP 429/5xx).
+    """Raised for transient Kick server problems.
+
+    These include HTTP 429/5xx, unexpected redirects, and malformed or
+    non-object JSON responses.
 
     Callers in the retry loop catch this type to trigger a back-off and
     another attempt, distinguishing it from terminal :class:`KickError`

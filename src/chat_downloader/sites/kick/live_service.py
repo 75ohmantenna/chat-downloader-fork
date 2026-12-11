@@ -601,7 +601,7 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
 
     recovery.prepare_startup(started_timestamp)
 
-    # 2. Live WebSocket feed with reconnect.
+    # Live WebSocket feed with reconnect.
     open_transport = partial(
         _open_subscribed_transport,
         downloader,

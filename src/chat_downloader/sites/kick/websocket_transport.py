@@ -2,6 +2,8 @@
 
 """Kick Pusher framing/IO: connect, subscribe, recv, pong, and close.
 
+The Centrifugo transport subclasses ``KickPusherTransport`` to reuse its socket.
+
 Only this module imports ``websocket-client``; isolation lets live_service use
 fake connectors offline and swap dependencies without changing parsing or orchestration.
 """

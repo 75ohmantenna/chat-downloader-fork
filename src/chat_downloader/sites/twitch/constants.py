@@ -131,6 +131,7 @@ MESSAGE_REGEX = re.compile(
 # 1. Tag info
 # 2. Action type
 # 3. Message
+# reconnect: an untagged server RECONNECT, which leaves groups 1-3 empty
 
 # Badge Configuration
 BADGE_KEYS = (
@@ -315,7 +316,7 @@ MESSAGE_GROUP_REMAPPINGS = {
     },
 }
 
-# Message Groups for VOD/Clips
+# Message groups shared by live IRC and VOD/clip replay filtering
 MESSAGE_GROUPS = {
     "messages": ["text_message"],
     "bans": ["ban_user"],

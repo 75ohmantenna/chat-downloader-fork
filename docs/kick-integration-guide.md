@@ -184,6 +184,8 @@ the edges of the window.
 - `vod_metadata.py`: legacy/current video identity reconciliation and validated
   current website metadata normalization
 - `request_retry.py`: shared retry policy for transient Kick service requests
+- `resource_limits.py`: wire, batch, and replay budgets, bounded JSON encoding,
+  incremental page hashing, and spool record readback
 
 ### Transport and API access
 
@@ -214,12 +216,18 @@ the edges of the window.
 - `public_state.py`: anonymous channel/viewer requests, changed-only snapshots,
   and category-change detection.
 - `live_iterator.py`: interruptible ownership of the active live transport.
+- `live_recovery.py`: primary chat progress, provider clock estimates, and
+  bounded startup and reconnect history windows.
+- `live_counters.py`: ordered live counter names and defaults for summaries
+  written before a counter existed.
 - `capture_inspection.py`: content-free Kick record validation and live/replay
   ledger reconciliation shared by automatic live verification and the offline
   command; strict JSONL reading uses `utils/capture_reader.py`.
 
 ### Parsing and shared Kick data
 
+- `parsing/common_fields.py`: scalar, timestamp, author, and badge normalization
+  shared by Kick event parsers.
 - `parsing/public_events.py`: complete public lifecycle payloads and gift chunks.
 - `parsing/events.py`: public frame dispatch. Maps raw event names to
   normalized message types via `EVENT_NAME_MAP`, then to parser functions via

@@ -251,8 +251,9 @@ CLOUDFLARE_MARKERS = (
 #
 # Kick channel pages live at ``kick.com/{username}``. Reserved first-path
 # segments below are Kick's own site routes and must not be treated as channel
-# names. The ``/{user}/videos/{uuid}`` form is matched separately for VOD chat
-# replay (see ``_get_chat_by_video`` in ``VALID_URLS``).
+# names. The ``/{user}/videos/{uuid}`` and ``/{user}/clips/{clip_id}`` forms are
+# matched separately for VOD and clip chat replay (see ``_get_chat_by_video``
+# and ``_get_chat_by_clip`` in ``VALID_URLS``).
 
 #: First-path segments that are Kick site routes, not channel names.
 RESERVED_PATHS = (

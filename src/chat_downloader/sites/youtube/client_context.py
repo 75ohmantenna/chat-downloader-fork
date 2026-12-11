@@ -103,7 +103,7 @@ def _generate_headers(
 
 
 def _get_innertube_context(ytcfg: JSONDict) -> dict[str, Any]:
-    """Return normalized InTube context."""
+    """Return a normalized InnerTube context."""
     context = copy.deepcopy(ytcfg.get("INNERTUBE_CONTEXT") or {})
     if not isinstance(context, dict):
         return {}

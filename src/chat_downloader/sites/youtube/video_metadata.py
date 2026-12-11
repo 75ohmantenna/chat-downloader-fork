@@ -36,7 +36,7 @@ class YouTubeVideoMetadataCoreMixin:
         params: ChatRequest | None = None,
         video_type: str = "video",
     ) -> tuple[dict[str, Any], JSONDict, JSONDict, JSONDict]:
-        """Parse video metadata from YouTube by initial page fetch."""
+        """Parse video metadata from the watch page or InnerTube bootstrap."""
         if video_type == "clip":
             original_url = f"{_YT_HOME}/clip/{video_id}"
         else:

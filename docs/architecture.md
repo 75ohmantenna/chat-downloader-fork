@@ -242,7 +242,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `console_utils.py` | Cross-platform safe console output and pause handling |
 | `conversion_utils.py` | Scalar conversion, retry-attempt, and back-off helpers |
 | `dict_utils.py` | Nested dictionary lookup, mutation, first-item helpers, and built-in container snapshots preserving opaque adapter values |
-| `filename_utils.py` | Safe single-component filename sanitization |
+| `filename_utils.py` | Output-template placeholder validation, alias-aware path identity, and safe single-component filename sanitization |
 | `interrupts.py` | Cooperative CLI interrupt deferral across record persistence and accounting, with immediately interruptible provider reads |
 | `json_types.py` | JSON aliases plus typed accessors (`get_str`, `get_int`, `get_dict`, `get_list`, `dig`) |
 | `json_utils.py` | JSON parsing, flattening, and nested update helpers |

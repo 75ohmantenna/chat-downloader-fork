@@ -148,8 +148,8 @@ class _ContinuationProgress:
 
 
 # ---------------------------------------------------------------------------
-# Stateless helpers (no downloader dependency) — kept at module scope so they
-# stay independently unit-testable.
+# Module-level helpers without a downloader dependency, kept here so they stay
+# independently unit-testable. Some log diagnostics or record reported keys.
 # ---------------------------------------------------------------------------
 
 

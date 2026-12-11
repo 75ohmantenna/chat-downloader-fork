@@ -26,7 +26,6 @@ from .message_links import (
 )
 
 __all__ = [
-    # Action handling
     "ProcessedAction",
     "_get_simple_text",
     "_get_source_image_url",
@@ -39,7 +38,6 @@ __all__ = [
     "_parse_text",
     "_parse_thumbnails",
     "_parse_video",
-    # Message parsing
     "_parse_youtube_link",
     "process_action",
     "validate_and_finalize_message",

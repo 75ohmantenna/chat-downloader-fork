@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 
-"""Normalize scalar, timestamp, and author fields shared by Kick events."""
+"""Normalize scalar, timestamp, author, and badge fields shared by Kick events."""
 
 from __future__ import annotations
 
