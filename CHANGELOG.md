@@ -8,6 +8,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ## Unreleased
 
+## 2.8.0 — 2026-12-11
+
 ### Security
 
 - Require cloudscraper 1.2.71 or newer within the supported major version so
@@ -90,6 +92,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Compatibility
 
+- Finish existing replay checkpoints with the version that created them. The
+  checkpoint fingerprint includes the package version.
 - YouTube `creator_heart_button` now holds `creator_name` and
   `creator_images` instead of the provider's raw view model. It does not
   report whether the creator hearted the message.
