@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
+from chat_downloader.debugging import log
 from chat_downloader.errors import ParsingError
 from chat_downloader.sites.base import (
     request_diagnostics_scope,
@@ -17,6 +18,7 @@ from chat_downloader.utils.time_utils import ensure_seconds
 from .capture_inspection import inspect_capture
 from .continuation import _ContinuationLoop
 from .video_initialization import bootstrap_video
+from .video_status_models import REPLAY_STATUSES
 
 if TYPE_CHECKING:
     import re
@@ -119,6 +121,19 @@ class YouTubeChatStreamsMixin:
                 initial_info, ytcfg, request, capture.data
             )
         chat = Chat(messages, id=video_id, diagnostics=capture.data, **initial_info)
+        if chat.status not in REPLAY_STATUSES and (
+            request.start_time is not None or request.end_time is not None
+        ):
+            log(
+                "warning",
+                "--start_time and --end_time apply only to YouTube replay. "
+                "Use --timeout to limit live capture duration.",
+            )
+            chat._request_window = {
+                "start_time": None,
+                "end_time": None,
+                "time_basis": "recording",
+            }
         chat._owns_capture_diagnostics = True
         chat._capture_inspector = lambda path, summary: inspect_capture(
             path, run_summary=summary

@@ -32,6 +32,7 @@ from .debugging import (
 )
 from .metadata import __program__, __summary__, __version__
 from .utils.interrupts import raise_or_defer_interrupt
+from .utils.time_utils import ensure_seconds
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -74,11 +75,24 @@ def _install_cli_signal_handlers(restore: contextlib.ExitStack | None = None) ->
 
 
 class _ArgumentParser(argparse.ArgumentParser):
-    """Let the CLI handle output failures, including unbuffered help/version."""
+    """Apply CLI parsing and output conventions to argparse."""
+
+    def _parse_optional(
+        self, arg_string: str
+    ) -> list[tuple[argparse.Action | None, str, str | None, str | None]] | None:
+        # argparse recognizes negative numbers as values, but skips clock offsets.
+        if (
+            arg_string.startswith("-")
+            and ":" in arg_string
+            and ensure_seconds(arg_string) is not None
+        ):
+            return None
+        return super()._parse_optional(arg_string)
 
     def _print_message(
         self, message: str, file: SupportsWrite[str] | None = None
     ) -> None:
+        """Let the CLI handle output failures, including unbuffered help/version."""
         if message:
             (file or sys.stderr).write(message)
 

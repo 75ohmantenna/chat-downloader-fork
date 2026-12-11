@@ -45,6 +45,20 @@ def test_youtube_video_entry_accepts_chat_request_and_bridges_later() -> None:
     assert downloader.message_params is request
 
 
+def test_youtube_live_time_bounds_warn_and_record_an_unbounded_window(caplog) -> None:
+    request = ChatRequest(url="https://www.youtube.com/watch?v=abc", end_time=30)
+
+    with _Streams(status="live").get_chat_by_video_id("abc", request) as chat:
+        assert chat._request_window == {
+            "start_time": None,
+            "end_time": None,
+            "time_basis": "recording",
+        }
+
+    assert "--start_time and --end_time apply only to YouTube replay" in caplog.text
+    assert "Use --timeout to limit live capture duration" in caplog.text
+
+
 @pytest.mark.parametrize(
     ("kind", "identifier"), [("video", "vid-1"), ("clip", "clip-1")]
 )

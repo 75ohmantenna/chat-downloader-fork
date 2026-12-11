@@ -89,6 +89,16 @@ def test_cli_invalid_request_exits_without_traceback(caplog) -> None:
     assert "Traceback" not in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("start_option", "end_option"), [("--start_time", "--end_time"), ("-s", "-e")]
+)
+def test_cli_accepts_negative_clock_offsets(start_option, end_option) -> None:
+    params = _run_and_capture(start_option, "-00:01:30", end_option, "-00:00:05")
+
+    assert params["start_time"] == "-00:01:30"
+    assert params["end_time"] == "-00:00:05"
+
+
 @pytest.mark.parametrize("scheme", ["http", "socks5h"])
 @pytest.mark.parametrize("environment", [False, True], ids=["explicit", "environment"])
 def test_cli_refused_proxy_reports_safe_proxy_guidance(

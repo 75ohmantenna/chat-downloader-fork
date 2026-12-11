@@ -338,6 +338,7 @@ Filtering and output:
   Twitch and Kick channel URLs reject time bounds because live chat cannot
   seek; use a VOD or clip URL for replay offsets, or `--timeout` to limit how
   long a live capture runs. This also applies to offline Twitch channels.
+  YouTube live captures warn and continue without applying replay time bounds.
   End bounds are inclusive. Kick treats a zero-duration window as an empty
   selection and does not request history for it.
 - `--timeout` bounds message retrieval. `--inactivity_timeout` stops retrieval
@@ -651,6 +652,8 @@ to retrieval, including resume overlap, with `time_basis` of `recording` or
 `clip`. YouTube clip bounds are converted to recording-relative seconds.
 Kick replay windows include provider-side duration clamping. Twitch clips with
 a known source offset retain their clip-relative bounds and default duration.
+YouTube live captures report null effective bounds, even if a replay window was
+requested.
 `effective_window` is `null` when retrieval setup did not return a chat.
 `recording.start_time` describes the recording origin separately from these
 relative seek bounds. `failure_stage` is `null` on success or names
