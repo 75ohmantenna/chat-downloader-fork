@@ -216,7 +216,7 @@ class ChatRequest:
         default=None,
         metadata=_cli_metadata(
             "Override YouTube replay polling interval in seconds "
-            "(0.5-8; None = respect provider delay)",
+            "(0.5-8; None = provider hint, else 1 second)",
             group="youtube",
         ),
     )

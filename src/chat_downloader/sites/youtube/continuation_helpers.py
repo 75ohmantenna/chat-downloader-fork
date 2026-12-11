@@ -28,7 +28,11 @@ if TYPE_CHECKING:
 
     from .continuations import ContinuationParseResult
 
-_YOUTUBE_POLL_DELAY_FALLBACK_MS = 5000
+_YOUTUBE_LIVE_POLL_DELAY_FALLBACK_MS = 5000
+# Replay continuations normally carry no delay hint, and recorded chat has no
+# live edge to wait for. One second keeps long replays practical while still
+# pacing requests.
+_YOUTUBE_REPLAY_POLL_DELAY_FALLBACK_MS = 1000
 _YOUTUBE_POLL_DELAY_MIN_MS = 500
 _YOUTUBE_LIVE_POLL_DELAY_MAX_MS = 15000
 _YOUTUBE_REPLAY_POLL_DELAY_MAX_MS = 8000
@@ -144,17 +148,22 @@ def _resolve_poll_delay_ms(
     replay_poll_interval: float | None = None,
 ) -> int:
     """Resolve a bounded poll delay for the active continuation endpoint."""
+    fallback_ms = (
+        _YOUTUBE_REPLAY_POLL_DELAY_FALLBACK_MS
+        if is_replay
+        else _YOUTUBE_LIVE_POLL_DELAY_FALLBACK_MS
+    )
     if is_replay and replay_poll_interval is not None:
         poll_delay_ms = round(replay_poll_interval * 1000)
     elif isinstance(timeout_ms, bool) or timeout_ms is None:
-        poll_delay_ms = _YOUTUBE_POLL_DELAY_FALLBACK_MS
+        poll_delay_ms = fallback_ms
     else:
         try:
             poll_delay_ms = int(timeout_ms)
         except (TypeError, ValueError, OverflowError):
-            poll_delay_ms = _YOUTUBE_POLL_DELAY_FALLBACK_MS
+            poll_delay_ms = fallback_ms
         if poll_delay_ms < 0:
-            poll_delay_ms = _YOUTUBE_POLL_DELAY_FALLBACK_MS
+            poll_delay_ms = fallback_ms
 
     max_delay_ms = (
         _YOUTUBE_REPLAY_POLL_DELAY_MAX_MS

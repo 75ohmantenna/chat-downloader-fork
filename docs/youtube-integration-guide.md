@@ -292,12 +292,14 @@ The runtime repeatedly calls the InnerTube continuation endpoint with:
 - replay offsets when replay chat is being read
 
 Each response is parsed for actions, new continuation tokens, and timeout
-hints. YouTube chat polling respects server-provided delay values when present
-and otherwise falls back to five seconds. Delays are clamped to 0.5–15 seconds
+hints. YouTube chat polling respects server-provided delay values when present.
+Without a usable hint, live polling waits five seconds and replay polling waits
+one second. Replay continuations normally carry no hint, so the one-second
+fallback sets the default replay pace. Delays are clamped to 0.5–15 seconds
 for live continuations and 0.5–8 seconds for replay continuations. Replays can
 explicitly override the delay within their range with
-`youtube_replay_poll_interval`. The override is opt-in because faster polling
-can be rate-limited. Polling delays are separate from HTTP connect/read timeouts.
+`youtube_replay_poll_interval`. Polling faster than the default can be
+rate-limited. Polling delays are separate from HTTP connect/read timeouts.
 
 Continuation request debug logs identify the source of click tracking as
 `continuation`, `bootstrap`, or `none` without printing the tracking value.
@@ -888,8 +890,9 @@ The initial watch-page fetch raises `RetriesExceeded` after all retry attempts
 on 5xx responses are exhausted.
 
 Invalid or negative continuation delay values from the InnerTube response use
-the five-second polling fallback unless a completed replay has an explicit
-`youtube_replay_poll_interval` override.
+the endpoint's polling fallback: five seconds for live chat and one second for
+replay, unless a completed replay has an explicit `youtube_replay_poll_interval`
+override.
 
 Strict completion and replay checkpoints accept stable `past` and `was_live`
 recordings. The transitional `post_live` state remains ineligible until YouTube

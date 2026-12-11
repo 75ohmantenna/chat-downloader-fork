@@ -239,7 +239,7 @@ and default below with the dataclass definitions used by the facade and CLI:
 | `format_file` | `None` | Custom formatter definition |
 | `chat_type` | `"live"` | YouTube chat mode: `"live"` or `"top"` |
 | `ignore` | `None` | YouTube video IDs to skip during channel discovery. Explicit video URLs and `/live` shortcuts select a video directly. |
-| `youtube_replay_poll_interval` | `None` | Optional completed-replay polling override in seconds from `0.5` through `8`; `None` respects YouTube's delay hint |
+| `youtube_replay_poll_interval` | `None` | Optional completed-replay polling override in seconds from `0.5` through `8`; `None` respects YouTube's delay hint and otherwise waits one second |
 | `message_receive_timeout` | `1.0` | Live receive-poll timeout. Twitch and legacy standalone Kick enforce a one-second minimum. Kick's negotiated public transport uses one second for socket and queue polls. |
 | `buffer_size` | `4096` | Twitch IRC receive-buffer size in bytes |
 

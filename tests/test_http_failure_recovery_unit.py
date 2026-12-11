@@ -104,6 +104,7 @@ def test_unusable_poll_delay_keeps_continuation_and_uses_existing_default(raw):
     assert result.timeout_ms is None
     assert _resolve_poll_delay_ms(result.timeout_ms, is_replay=False) == 5000
     assert _resolve_poll_delay_ms(raw, is_replay=False) == 5000
+    assert _resolve_poll_delay_ms(raw, is_replay=True) == 1000
     assert _resolve_poll_delay_ms(raw, is_replay=True, replay_poll_interval=0.5) == 500
 
 

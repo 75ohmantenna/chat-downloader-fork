@@ -109,7 +109,7 @@ def test_select_initial_continuation_raises_when_label_absent(
 # ── _resolve_poll_delay_ms ───────────────────────────────────────────────────
 
 
-_FALLBACK = 5000
+_FALLBACK = 1000  # replay continuations without a usable delay hint
 _MIN = 500
 _MAX = 8000
 
@@ -132,6 +132,26 @@ _MAX = 8000
 )
 def test_resolve_poll_delay_ms(timeout_ms: object, expected: int) -> None:
     assert _resolve_poll_delay_ms(timeout_ms, is_replay=True) == expected
+
+
+@pytest.mark.parametrize(
+    ("timeout_ms", "is_replay", "expected"),
+    [
+        (None, True, 1000),
+        (None, False, 5000),
+        (-1, True, 1000),
+        (-1, False, 5000),
+        ("abc", False, 5000),
+        (3000, True, 3000),
+        (3000, False, 3000),
+    ],
+)
+def test_resolve_poll_delay_fallback_depends_on_endpoint(
+    timeout_ms: object,
+    is_replay: bool,
+    expected: int,
+) -> None:
+    assert _resolve_poll_delay_ms(timeout_ms, is_replay=is_replay) == expected
 
 
 @pytest.mark.parametrize(

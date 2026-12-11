@@ -37,6 +37,12 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   entries after the selected token and pages with no usable token. Each key
   is logged and sampled once per run with tokens redacted, and the log now
   shows the key name.
+- Poll YouTube replays once per second when YouTube sends no delay hint,
+  which is the usual replay case. A three-hour replay with about 95,000
+  messages took about 45 minutes in testing; its 2,261 requests would take
+  more than three hours at the old five-second fallback. Live polling keeps
+  the five-second fallback, and `--youtube_replay_poll_interval` still
+  overrides replay pacing.
 
 ### Fixes
 

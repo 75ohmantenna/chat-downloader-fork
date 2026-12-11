@@ -380,7 +380,8 @@ Request control:
   shortcut and explicit video URLs resolve directly to a video.
 - `--youtube_replay_poll_interval` — explicitly override completed YouTube
   replay polling with an interval from 0.5 through 8 seconds. The default
-  respects the provider delay; faster polling is opt-in and can be rate-limited.
+  respects the provider delay and waits one second when YouTube sends none,
+  which is the usual replay case. Faster polling can be rate-limited.
 - `--twitch_client_id` — override the public Twitch Client-ID for GraphQL
   and replay requests.
 - `--buffer_size` sets the Twitch IRC receive buffer in bytes and defaults
