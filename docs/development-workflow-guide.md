@@ -198,6 +198,10 @@ uv run python scripts/inspect_youtube_capture.py capture.jsonl \
 
 The optional manifest adds profile/view provenance, bootstrap and continuation
 connection counters, parser-loss counts, and record/type-count reconciliation.
+For live captures it also compares the manifest's `live_timing` pre-start,
+fallback, and backstep fields with the file and lists differing fields in
+`run_accounting.live_timing_mismatches`. A non-empty list requires review;
+`null` means the file and provider records were not comparable.
 Use the matching manifest from one retrieval run. A resumed file can contain
 prior records: total counts include `prior_message_count`, while current-run
 type counts are explicitly marked incomparable with the whole file.

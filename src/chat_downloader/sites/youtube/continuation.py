@@ -62,6 +62,7 @@ from .continuations import (
 )
 from .delivery_recovery import ReplayPageHistory
 from .helpers import require_innertube_api_key
+from .live_timing import LiveTimingDiagnostics
 from .message_pipeline import _process_actions
 from .paid_events import PaidEventCache
 from .video_initialization import bootstrap_video
@@ -306,6 +307,7 @@ class _ContinuationLoop:
         self._accepted_response = False
         self._initial_recovery_pending = False
         self.ctx: _ChatContext
+        self.live_timing: LiveTimingDiagnostics | None = None
         self.progress = _ContinuationProgress(
             _YT_MAX_NO_PROGRESS_POLLS, _YT_MAX_PROFILE_FALLBACKS
         )
@@ -389,9 +391,10 @@ class _ContinuationLoop:
             ytcfg,
             getattr(self.downloader, "_request_profile", None),
         )
+        # Live polling ignores replay bounds; chat_streams warns about them.
         offset_milliseconds = (
             max(start_time, 0) * _MS_PER_SECOND
-            if isinstance(start_time, (float, int))
+            if is_replay and isinstance(start_time, (float, int))
             else None
         )
         loop_state = ContinuationLoopState(
@@ -632,6 +635,10 @@ class _ContinuationLoop:
     ) -> Generator[JSONDict, None, None]:
         """Yield chat messages from a YouTube continuation endpoint."""
         self.ctx = self._build_context()
+        if not self.ctx.is_replay:
+            self.live_timing = LiveTimingDiagnostics(
+                self.diagnostics, self.ctx.live_start_time_ms
+            )
         while True:
             ctx = self.ctx
             continuation_params = build_continuation_params(
@@ -685,6 +692,7 @@ class _ContinuationLoop:
                 diagnostics=self.diagnostics,
                 is_replay=ctx.is_replay,
                 paid_events=self.paid_events,
+                live_timing=self.live_timing,
             )
             if stop_requested:
                 return

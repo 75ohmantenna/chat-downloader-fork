@@ -283,7 +283,7 @@ def test_mobile_summary_capture_retains_content_timing_and_parity(
         lambda *_args, **_kwargs: http_response(payload=response(deepcopy(actions))),
     )
     monkeypatch.setattr(
-        "chat_downloader.sites.youtube.message_pipeline.time_ns",
+        "chat_downloader.sites.youtube.live_timing.time_ns",
         lambda: 1_700_000_000_000_000_000,
     )
     result = run(
@@ -360,7 +360,7 @@ def test_live_gift_combo_updates_are_distinct_in_txt_and_stdout(
         lambda *_args, **_kwargs: http_response(payload=response([action, updated])),
     )
     monkeypatch.setattr(
-        "chat_downloader.sites.youtube.message_pipeline.time_ns",
+        "chat_downloader.sites.youtube.live_timing.time_ns",
         lambda: 1_700_000_000_000_000_000,
     )
     raw, rendered = tmp_path / "chat.jsonl", tmp_path / "chat.txt"

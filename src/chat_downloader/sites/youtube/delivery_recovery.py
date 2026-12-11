@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 from chat_downloader._shared_defaults import DEFAULT_MAX_SEEN_MESSAGE_IDS
 from chat_downloader.utils.json_types import get_dict, get_int, get_str
 
+from .live_timing import LIVE_TIMING_KEY, merge_live_timing
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -147,6 +149,10 @@ class ChildDiagnostics:
                     if type(count) is int:
                         counts[reason] = get_int(counts, reason) + count
                 self.target[key] = counts
+            elif key == LIVE_TIMING_KEY:
+                self.target[key] = merge_live_timing(
+                    get_dict(self.baseline, key), get_dict(source, key)
+                )
             elif key == "initial_request_profile":
                 self.target.setdefault(key, value)
             else:

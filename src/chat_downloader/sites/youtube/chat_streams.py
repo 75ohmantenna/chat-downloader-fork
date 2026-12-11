@@ -30,6 +30,23 @@ if TYPE_CHECKING:
     from ._protocols import YouTubeDownloaderProto
 
 
+def ignore_live_time_bounds(chat: Chat, request: ChatRequest) -> bool:
+    """Warn about replay bounds on live chat and report an unbounded window."""
+    if request.start_time is None and request.end_time is None:
+        return False
+    log(
+        "warning",
+        "--start_time and --end_time apply only to YouTube replay. "
+        "Use --timeout to limit live capture duration.",
+    )
+    chat._request_window = {
+        "start_time": None,
+        "end_time": None,
+        "time_basis": "recording",
+    }
+    return True
+
+
 class YouTubeChatStreamsMixin:
     """Methods for fetching chat streams from videos and clips."""
 
@@ -121,19 +138,8 @@ class YouTubeChatStreamsMixin:
                 initial_info, ytcfg, request, capture.data
             )
         chat = Chat(messages, id=video_id, diagnostics=capture.data, **initial_info)
-        if chat.status not in REPLAY_STATUSES and (
-            request.start_time is not None or request.end_time is not None
-        ):
-            log(
-                "warning",
-                "--start_time and --end_time apply only to YouTube replay. "
-                "Use --timeout to limit live capture duration.",
-            )
-            chat._request_window = {
-                "start_time": None,
-                "end_time": None,
-                "time_basis": "recording",
-            }
+        if chat.status not in REPLAY_STATUSES:
+            ignore_live_time_bounds(chat, request)
         chat._owns_capture_diagnostics = True
         chat._capture_inspector = lambda path, summary: inspect_capture(
             path, run_summary=summary

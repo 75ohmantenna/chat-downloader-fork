@@ -681,6 +681,14 @@ YouTube bootstrap counters survive failures before a chat is created. Replay
 diagnostics also count records missing source timestamps, ambiguous zero
 offsets, and attempted/successful initial live or replay profile recovery. A recovered
 HTTP error remains counted even though the run succeeds.
+YouTube live captures add a `live_timing` group. It reports the capture start,
+first and latest batch receipt times, and the first batch's emitted, pre-start,
+and receipt-fallback records. Run totals cover records with source timestamps
+before capture start, receipt-time fallbacks, and source-timestamp backsteps,
+including backsteps over one second. See
+[YouTube live timing](youtube-integration-guide.md#live-streams) for the
+field definitions, the rules for empty batches and retries, and the
+`--verify_output` cross-check.
 `prefetched_after_deadline_count` and `deadline_prefetch_count_complete` report
 one deadline observation after bounded shutdown, shared with provider inspection
 and the debug summary. An incomplete count is a lower bound even if a worker

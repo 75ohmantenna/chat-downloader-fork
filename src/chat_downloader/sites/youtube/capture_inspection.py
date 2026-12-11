@@ -17,6 +17,12 @@ from chat_downloader.utils.capture_reader import read_capture_lines
 from chat_downloader.utils.json_types import get_dict, get_str
 
 from .constants_message import _MESSAGE_TYPES, REPLAY_NOTICE_TIMESTAMP_SOURCE
+from .live_timing import (
+    COMPARABLE_FIELDS,
+    LIVE_TIMING_FIELDS,
+    LIVE_TIMING_KEY,
+    SourceTimingCounter,
+)
 from .message_pipeline import NonEmissionReason
 
 if TYPE_CHECKING:
@@ -64,7 +70,8 @@ MANIFEST_FIELDS = ManifestFields(
         "chat_view": _VIEWS,
     },
     grouped_counters={
-        "non_emission_counts": tuple(reason.value for reason in NonEmissionReason)
+        "non_emission_counts": tuple(reason.value for reason in NonEmissionReason),
+        LIVE_TIMING_KEY: LIVE_TIMING_FIELDS,
     },
 )
 
@@ -86,8 +93,11 @@ def _choice(value: object, choices: set[str]) -> str | None:
 class _Inspection:
     """Keep aggregate counts in memory and text-message IDs in temporary storage."""
 
-    def __init__(self, database: sqlite3.Connection) -> None:
+    def __init__(
+        self, database: sqlite3.Connection, capture_start: int | None = None
+    ) -> None:
         self.database = database
+        self.source_timing = SourceTimingCounter(capture_start)
         database.execute("CREATE TABLE ids (id TEXT PRIMARY KEY) WITHOUT ROWID")
         self.lines = 0
         self.records = 0
@@ -133,6 +143,7 @@ class _Inspection:
     def _timing(self, record: Mapping[str, object], kind: str) -> None:
         if kind == "chat_ended":
             return
+        self.source_timing.observe(record)
         timestamp = record.get("timestamp")
         if timestamp is None:
             self.missing_timestamps += 1
@@ -228,7 +239,48 @@ def _accounting(
         "message_type_count_mismatches": mismatches if prior == 0 else None,
         "run_failed": summary.get("success") is not True,
         "parity_failed": summary.get("parity_status") == "failed",
+        "live_timing_mismatches": _live_timing_mismatches(
+            diagnostics, inspection, prior
+        ),
     }
+
+
+def _live_timing(diagnostics: Mapping[str, object]) -> dict[str, int] | None:
+    """Validate a supplied live timing group; absence means a replay or old run."""
+    group = diagnostics.get(LIVE_TIMING_KEY)
+    if group is None:
+        return None
+    if not isinstance(group, dict) or any(
+        type(group.get(key, 0)) is not int or group.get(key, 0) < 0
+        for key in LIVE_TIMING_FIELDS
+    ):
+        raise ValueError(_INVALID_SUMMARY)
+    return {key: group[key] for key in LIVE_TIMING_FIELDS if key in group}
+
+
+def _live_timing_mismatches(
+    diagnostics: Mapping[str, object], inspection: _Inspection, prior: int
+) -> list[str] | None:
+    """Compare provider timing with the file only when both hold the same records.
+
+    Provider counts cover emitted records. Deadline prefetch, a message limit,
+    channel overlap suppression, or resumed prior records can make the file
+    differ, so those runs return None instead of a comparison. Each channel
+    stream counts against its own start, so only single-stream runs compare.
+    """
+    group = _live_timing(diagnostics)
+    emitted = diagnostics.get("emitted_message_count")
+    if (
+        group is None
+        or group.get("stream_count") != 1
+        or prior
+        or type(emitted) is not int
+        or emitted != inspection.records - inspection.types.get("chat_ended", 0)
+        or diagnostics.get("channel_overlap_suppressed_count", 0)
+    ):
+        return None
+    observed = inspection.source_timing.counts
+    return sorted(key for key in COMPARABLE_FIELDS if group.get(key) != observed[key])
 
 
 def inspect_capture(
@@ -239,7 +291,16 @@ def inspect_capture(
         tempfile.TemporaryDirectory(prefix="youtube-inspection-") as directory,
         closing(sqlite3.connect(Path(directory) / "ids.sqlite")) as database,
     ):
-        inspection = _Inspection(database)
+        diagnostics = (
+            get_dict(run_summary, "provider_diagnostics")
+            if run_summary is not None
+            else {}
+        )
+        group = diagnostics.get(LIVE_TIMING_KEY)
+        start = (
+            group.get("capture_start_timestamp") if isinstance(group, dict) else None
+        )
+        inspection = _Inspection(database, start if type(start) is int else None)
         if path is not None:
             inspection.read(path)
         accounting = (
@@ -263,6 +324,9 @@ def inspect_capture(
             "minimum_offset_seconds": inspection.minimum_offset,
             "maximum_offset_seconds": inspection.maximum_offset,
             "offset_backsteps": inspection.offset_backsteps,
+            "source_timestamp_backsteps": inspection.source_timing.counts[
+                "source_timestamp_backstep_count"
+            ],
             "run_accounting": accounting,
             "status": "review"
             if inspection.issues
@@ -274,6 +338,7 @@ def inspect_capture(
                     or accounting["run_failed"]
                     or accounting["prior_record_loss"]
                     or accounting["parity_failed"]
+                    or accounting["live_timing_mismatches"]
                     or get_dict(accounting, "counters")["parse_error"]
                 )
             )

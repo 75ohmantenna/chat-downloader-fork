@@ -10,6 +10,7 @@ import pytest
 
 from chat_downloader.errors import ParsingError
 from chat_downloader.models import ChatRequest
+from chat_downloader.runtime.capture_manifest import RunManifest, _effective_window
 from chat_downloader.sites.base import BaseChatDownloader
 from chat_downloader.sites.models import Chat
 from chat_downloader.sites.youtube.chat_streams import YouTubeChatStreamsMixin
@@ -57,6 +58,69 @@ def test_youtube_live_time_bounds_warn_and_record_an_unbounded_window(caplog) ->
 
     assert "--start_time and --end_time apply only to YouTube replay" in caplog.text
     assert "Use --timeout to limit live capture duration" in caplog.text
+
+
+def test_youtube_live_manifest_keeps_requested_and_nulls_effective_window(
+    tmp_path,
+) -> None:
+    parameters = {"start_time": "-00:01:30", "end_time": 30}
+    request = ChatRequest(url="https://www.youtube.com/watch?v=abc", **parameters)
+    manifest = RunManifest(str(tmp_path / "run.json"), None, parameters=parameters)
+
+    with _Streams(status="live").get_chat_by_video_id("abc", request) as chat:
+        assert manifest.selected_window == {"start_time": -90, "end_time": 30}
+        assert _effective_window(chat, parameters) == {
+            "start_time": None,
+            "end_time": None,
+            "time_basis": "recording",
+        }
+
+
+def test_youtube_channel_live_time_bounds_warn_once_and_report_unbounded(
+    caplog,
+) -> None:
+    class Users(YouTubeChatUsersRetrievalMixin, _Streams):
+        def get_user_videos(self, **_kwargs):
+            return iter([{"video_id": "abc", "video_type": "LIVE", "title": "Live"}])
+
+        def _get_chat_messages(self, initial_info, ytcfg, params, diagnostics=None):
+            self.message_params = params
+            return iter([{"message_type": "text_message"}])
+
+    parameters = {"start_time": "-00:01:30", "end_time": 30}
+    request = ChatRequest(url="https://www.youtube.com/@example/live", **parameters)
+    downloader = Users(status="live")
+
+    chat_item = downloader._get_chat_by_user_args({"handle": "example"}, request)
+    assert next(chat_item.chat) == {"message_type": "text_message"}
+
+    assert _effective_window(chat_item, parameters) == {
+        "start_time": None,
+        "end_time": None,
+        "time_basis": "recording",
+    }
+    assert downloader.message_params.start_time is None
+    assert downloader.message_params.end_time is None
+    assert caplog.text.count("apply only to YouTube replay") == 1
+
+
+@pytest.mark.parametrize("status", ["past", "was_live", "post_live"])
+def test_youtube_replay_time_bounds_stay_in_effect(caplog, status) -> None:
+    request = ChatRequest(
+        url="https://www.youtube.com/watch?v=abc", start_time=10, end_time=30
+    )
+    downloader = _Streams(status=status)
+
+    with downloader.get_chat_by_video_id("abc", request) as chat:
+        assert chat._request_window is None
+        assert _effective_window(chat, {"start_time": 10, "end_time": 30}) == {
+            "start_time": 10,
+            "end_time": 30,
+            "time_basis": "recording",
+        }
+
+    assert downloader.message_params is request
+    assert "apply only to YouTube replay" not in caplog.text
 
 
 @pytest.mark.parametrize(

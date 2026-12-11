@@ -319,7 +319,8 @@ parsing subpackages. The Kick table lists individual parsers.
 | `discovery_playlists.py` | Playlist discovery and pagination |
 | `extractor.py` | YouTube site extractor class wiring mixins together |
 | `helpers.py` | YouTube payload/navigation helpers, including shared browse page selection and pagination |
-| `message_pipeline.py` | Action parsing/filtering and page emission, including live timing updates and aggregate poll diagnostics; no downloader or request dependency |
+| `live_timing.py` | Live record timing: per-batch receipt fallback, capture-relative offsets, the bounded, content-free `live_timing` diagnostics group with its channel merge, and the source-timing counter shared with `capture_inspection.py` |
+| `message_pipeline.py` | Action parsing/filtering and page emission, including aggregate poll diagnostics; delegates live timing to `live_timing.py`; no downloader or request dependency |
 | `paid_events.py` | Bounded per-run enrichment of sparse paid tickers before filtering |
 | `parsing/` | Action routing and message content parsers |
 | `playability.py` | YouTube playability status classification |

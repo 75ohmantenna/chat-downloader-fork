@@ -93,6 +93,8 @@ The normal YouTube flow is:
   lookup routing and retrieval helpers
 - `continuations.py`: continuation parsing models and utilities
 - `message_pipeline.py`: filtering and action-to-message pipeline boundary
+- `live_timing.py`: live receipt-time fallback, capture-relative timing, and
+  `live_timing` diagnostics
 - `paid_events.py`: bounded per-run paid-event cache for sparse tickers
 - `capture_inspection.py`: automatic and offline JSONL timing and manifest diagnostics
 
@@ -352,6 +354,75 @@ Message output preserves provider arrival order. Original timestamps may move
 backward within a poll, and an initial pinned banner can substantially predate
 capture; neither observation alone establishes message loss.
 
+Live captures publish a content-free `live_timing` group in capture
+diagnostics. The debug run summary and the run manifest include it without
+`--verify_output`. Replay captures omit the group. All values are nonnegative
+integers, and timestamps are UTC microseconds:
+
+- `capture_start_timestamp`: the wall-clock baseline taken before the first
+  continuation request. Capture-relative `time_in_seconds` uses the same
+  baseline.
+- `stream_count`: `1` for a video capture. Channel and handle captures add one
+  for each discovered stream that began polling.
+- `batch_count`, `first_batch_received_timestamp`, and
+  `last_batch_received_timestamp`: accepted continuation batches and the
+  receipt times of the first and latest one. A batch is a structurally valid
+  continuation response, including an empty response and the final response
+  that ends the chat. HTTP retries, rejected initial requests, and incomplete
+  responses that cause a profile fallback are not batches. The receipt time is
+  the same value that fallback records in that batch carry as
+  `received_timestamp`. The two receipt fields are absent until a batch arrives.
+- `initial_batch_emitted_count`: records that the first batch emitted after
+  message-group filtering. It is `0` when the first batch is empty. Records
+  from later batches never count as initial, even when they predate capture.
+- `initial_batch_pre_start_source_timestamp_count` and
+  `initial_batch_received_timestamp_fallback_count`: the first batch's records
+  with a source timestamp before capture start, and its records that use the
+  receipt-time fallback. Together they size the startup backlog. Backlog
+  records without a source timestamp, such as web gifts, carry the first
+  batch's receipt time even when they are hours old.
+- `pre_start_source_timestamp_count` and `max_pre_start_age_microseconds`:
+  records from any batch whose source `timestamp` is earlier than
+  `capture_start_timestamp`, and the largest such gap. A pinned banner can make
+  this gap days long.
+- `max_later_pre_start_age_microseconds`: the largest pre-start gap among
+  records after the first batch. A few seconds here is ordinary delivery delay
+  for messages sent just before capture started.
+- `received_timestamp_fallback_count`: records without a source timestamp that
+  received the batch `received_timestamp` instead.
+- `source_timestamp_backstep_count`, `source_timestamp_backstep_over_1s_count`,
+  and `max_source_timestamp_backstep_microseconds`: how often a source
+  timestamp is earlier than the previous source timestamp in emission order,
+  how many of those steps exceed one second, and the largest step. Records
+  without a source timestamp are skipped. Viewer engagement notices are also
+  skipped because YouTube stamps the startup welcome notice with the response
+  time, after the backlog it follows. Sub-second backsteps are ordinary
+  YouTube interleaving; on 2026-12-11 the median step was 84 ms.
+
+The counts cover records the provider emitted. Like the action totals below,
+they can exceed the records written when a capture limit or deadline stops the
+run inside a batch. Each change publishes a new copy of the group, so the run
+summary and manifest always see one consistent set of values. The group never
+contains message text, identifiers, continuation tokens, or request headers.
+For channel and handle captures, totals and maximums cover every discovered
+stream. The capture start and `initial_batch_*` fields come from the first
+stream that received a batch, and `last_batch_received_timestamp` comes from
+the latest stream.
+
+YouTube `--verify_output` and the offline inspector recompute the pre-start,
+fallback, and backstep fields from the JSONL file and report differing field
+names in `run_accounting.live_timing_mismatches`. Any difference requires
+review. The comparison runs only when the file holds exactly the records the
+provider emitted from a single stream. It is `null` for replays, older
+manifests, resumed files, channel captures that polled more than one stream or
+suppressed overlap, and runs where `emitted_message_count` differs from the
+file's records, for example after deadline prefetch.
+
+`--start_time` and `--end_time` do not apply to live captures. YouTube warns,
+reports a null `effective_window`, and polls without a requested
+`playerOffsetMs`. Channel and handle captures follow the same rule and warn
+once, not once per discovered stream. Use `--timeout` to limit a live capture.
+
 Live console and TXT output use the original message's UTC clock time,
 including seconds (`01:21:15`), with the default and `24_hour` formats.
 Replay output still uses elapsed video time. JSONL preserves the original
@@ -581,7 +652,10 @@ with a `[received]` label. Replay records keep their provider offsets and do not
 receive this fallback. Capture inspection reports `received_timestamp_fallbacks`,
 `missing_all_timestamps`, and `timing_status` (`source`, `receive_fallback`, or
 `missing`); missing source timestamps remain an observation rather than proof of
-parser loss. Invalid receive timestamps require review.
+parser loss. Invalid receive timestamps require review. `offset_backsteps`
+compares millisecond `time_in_seconds` values, while
+`source_timestamp_backsteps` compares microsecond source timestamps, so the
+second can be slightly higher.
 
 Mobile replay models can also place preroll messages at offset zero without
 providing the signed Web display time. Zero-time windows can consequently differ
@@ -652,7 +726,12 @@ It also covers the captured mobile
 This form preserves the native gift fields and uses compatible wrapper metadata
 for the author channel ID. Conflicting message or author IDs and ambiguous or
 malformed view models remain diagnosable. Response-generation logging IDs do
-not supply message timestamps. The curated `youtube-mobile-wrapped-gift.json`
+not supply message timestamps. Web gift items carry no time field either, and
+the time embedded in a chat `clientId` follows the sender's clock, so gifts use
+the receipt-time fallback (see
+[maintenance decisions](maintenance-decisions.md#keep-youtube-chat-client-ids-out-of-source-timing)).
+The curated `youtube-DxgDeW-gIcU-web-gift.json` fixture keeps the web gift
+shape with placeholder identity and a synthetic client ID. The curated `youtube-mobile-wrapped-gift.json`
 fixture retains this wrapper with anonymized identity and tracking values and
 unrelated experiment context removed.
 The widget form preserves the gifter identity, gift image and accessibility

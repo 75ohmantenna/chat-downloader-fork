@@ -21,6 +21,7 @@ from chat_downloader.utils.dict_utils import try_get_first_value
 from chat_downloader.utils.json_types import get_int
 
 from .capture_inspection import inspect_capture
+from .chat_streams import ignore_live_time_bounds
 from .delivery_recovery import ChannelDeliveryHistory, ChildDiagnostics
 
 if TYPE_CHECKING:
@@ -58,6 +59,9 @@ class YouTubeChatUsersRetrievalMixin:
         chat_item._capture_inspector = lambda path, summary: inspect_capture(
             path, run_summary=summary
         )
+        # Channel discovery selects only live or upcoming streams.
+        if ignore_live_time_bounds(chat_item, request):
+            request = request.with_updates(start_time=None, end_time=None)
         chat_item.chat = self._get_chat_messages_by_user_args(
             user_video_args,
             chat_item,

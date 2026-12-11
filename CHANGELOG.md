@@ -25,9 +25,22 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 - Log a content-free Twitch IRC connection snapshot about once per minute
   at debug level, including during quiet periods.
+- Report YouTube live timing in the debug run summary and run manifest
+  without `--verify_output`. The `live_timing` group records the first and
+  latest batch receipt times. It sizes the first batch's backlog, counts
+  source timestamps before capture start and receipt-time fallbacks, and
+  separates backsteps over one second from ordinary interleaving.
+- Cross-check YouTube live timing against the JSONL file in `--verify_output`
+  and the offline inspector, which now also reports microsecond
+  `source_timestamp_backsteps`.
 
 ### Fixes
 
+- Accept a negative clock offset as a separate CLI argument, for example
+  `--start_time -00:01:30` or `-e -00:00:05`.
+- Warn when `--start_time` or `--end_time` is given for a YouTube live
+  capture, and report a null `effective_window`. Live polling no longer sends
+  the requested start as `playerOffsetMs`.
 - Exclude competing writers during capture and rollback. Validate the initial
   JSONL record before changing any built-in capture files.
 - Respect redirected stderr and suppress CLI diagnostics with `--logging none`.

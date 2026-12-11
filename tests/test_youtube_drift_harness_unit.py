@@ -66,6 +66,7 @@ _EXPECTED_OUTCOMES: dict[str, tuple[str | NonEmissionReason, ...]] = {
     ),
     "replay-filter-end-boundary.json": ("text_message", "text_message"),
     "youtube-CH0uI-v2Cbc-mobile-element-chat.json": ("text_message",),
+    "youtube-DxgDeW-gIcU-web-gift.json": ("gift_message_view_model",),
     "youtube-IzopCEgh2G8-live-chat-first.json": (
         *("text_message",) * 69,
         "viewer_engagement_message",

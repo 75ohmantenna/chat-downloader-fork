@@ -12,15 +12,11 @@ from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
 from math import isfinite
-from time import time_ns
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from chat_downloader.debugging import log
 
-from .continuation_helpers import (
-    derive_live_offset_milliseconds,
-    enrich_live_message_timing,
-)
+from .live_timing import apply_live_timing, begin_live_batch
 from .parsing.actions_handlers_validation import (
     is_known_ignored_message_type,
     validate_and_finalize_message,
@@ -39,6 +35,7 @@ if TYPE_CHECKING:
     from chat_downloader.utils.json_types import JSONAny, JSONDict
 
     from .continuation_helpers import ContinuationLoopState
+    from .live_timing import LiveTimingDiagnostics
     from .paid_events import PaidEventCache
 
 # ---------------------------------------------------------------------------
@@ -225,22 +222,6 @@ def process_pipeline_action(
     return PipelineResult(disposition="yield", message=validated_data)
 
 
-def _apply_live_timing(
-    message: JSONDict,
-    loop_state: ContinuationLoopState,
-    live_start_time_ms: int,
-    received_timestamp: int,
-) -> None:
-    """Add signed presentation timing and advance nonnegative polling state."""
-    if message.get("timestamp") is None:
-        message["received_timestamp"] = received_timestamp
-    live_offset = derive_live_offset_milliseconds(message, live_start_time_ms)
-    if live_offset is not None:
-        enrich_live_message_timing(message, live_offset)
-        current_poll_offset = loop_state.offset_milliseconds or 0
-        loop_state.offset_milliseconds = max(current_poll_offset, live_offset, 0)
-
-
 def _record_action_diagnostics(
     result: PipelineResult, diagnostics: dict[str, object]
 ) -> None:
@@ -309,6 +290,7 @@ def _process_actions(
     is_replay: bool,
     paid_events: PaidEventCache | None = None,
     diagnostics: dict[str, object] | None = None,
+    live_timing: LiveTimingDiagnostics | None = None,
 ) -> Generator[JSONDict, None, bool]:
     """Filter raw ``liveChatContinuation`` actions and yield accepted messages.
 
@@ -325,6 +307,7 @@ def _process_actions(
         is_replay: Suppress live-timing enrichment for replay streams.
         paid_events: Per-run cache enriching sparse paid tickers.
         diagnostics: Mutable action and record-loss counters for live and replay.
+        live_timing: Live batch receipt and source-timestamp observations.
 
     Returns:
         True on a "stop" disposition (terminate the outer loop).
@@ -332,7 +315,7 @@ def _process_actions(
     processed_action_count = 0
     emitted_message_count = 0
     non_emission_counts: Counter[NonEmissionReason] = Counter()
-    received_timestamp = time_ns() // 1000
+    received_timestamp = begin_live_batch(live_timing)
     if diagnostics is not None:
         diagnostics["poll_count"] = cast("int", diagnostics.get("poll_count", 0)) + 1
     for action in iter_action_occurrences(actions):
@@ -358,11 +341,12 @@ def _process_actions(
             )
             return True
         if not is_replay and pipeline_result.message is not None:
-            _apply_live_timing(
+            apply_live_timing(
                 pipeline_result.message,
                 loop_state,
                 live_start_time_ms,
                 received_timestamp,
+                live_timing,
             )
         if pipeline_result.message is not None:
             if is_replay:

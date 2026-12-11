@@ -1,0 +1,98 @@
+{
+  "continuationContents": {
+    "liveChatContinuation": {
+      "actions": [
+        {
+          "addChatItemAction": {
+            "clientId": "CICA-cDBxIIDFWZpeHR1cmU",
+            "item": {
+              "giftMessageViewModel": {
+                "authorAvatar": {
+                  "avatarViewModel": {
+                    "avatarImageSize": "AVATAR_SIZE_XS",
+                    "image": {
+                      "processor": {
+                        "borderImageProcessor": {
+                          "circular": true
+                        }
+                      },
+                      "sources": [
+                        {
+                          "height": 32,
+                          "url": "https://example.com/gifter-avatar-32.png",
+                          "width": 32
+                        },
+                        {
+                          "height": 64,
+                          "url": "https://example.com/gifter-avatar-64.png",
+                          "width": 64
+                        }
+                      ]
+                    }
+                  }
+                },
+                "authorName": {
+                  "content": "@FixtureGifter ",
+                  "styleRuns": [
+                    {
+                      "length": 15,
+                      "startIndex": 0
+                    }
+                  ]
+                },
+                "giftImage": {
+                  "sources": [
+                    {
+                      "height": 480,
+                      "url": "//www.gstatic.com/youtube/img/pdg/gift/assets/go_team.png=w480-h480",
+                      "width": 480
+                    },
+                    {
+                      "height": 640,
+                      "url": "//www.gstatic.com/youtube/img/pdg/gift/assets/go_team.png=w640-h640",
+                      "width": 640
+                    }
+                  ]
+                },
+                "giftImageA11yLabel": "@FixtureGifter sent a gift, Go team!",
+                "id": "fixture-web-gift-1",
+                "rendererContext": {
+                  "loggingContext": {
+                    "loggingDirectives": {
+                      "trackingParams": "fixture-tracking-params",
+                      "visibility": {
+                        "types": "12"
+                      }
+                    }
+                  }
+                },
+                "text": {
+                  "content": "sent Go team!",
+                  "styleRuns": [
+                    {
+                      "length": 13,
+                      "startIndex": 0
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "clickTrackingParams": "fixture-click-tracking-params"
+        }
+      ],
+      "continuations": [
+        {
+          "invalidationContinuationData": {
+            "continuation": "NEXT_WEB_GIFT_FIXTURE_TOKEN",
+            "timeoutMs": 10000
+          }
+        }
+      ],
+      "liveInteractivityQueueTimings": {
+        "insertionIntervalMs": 250,
+        "timeLimitMs": 750
+      }
+    }
+  }
+}

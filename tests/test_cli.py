@@ -99,6 +99,22 @@ def test_cli_accepts_negative_clock_offsets(start_option, end_option) -> None:
     assert params["end_time"] == "-00:00:05"
 
 
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (("--start_time=-00:01:30", "--end_time=-5"), ("-00:01:30", "-5")),
+        (("-s", "-90", "-e", "-5.5"), ("-90", "-5.5")),
+        (("-s", "00:01:30", "--end_time", "1:00"), ("00:01:30", "1:00")),
+        (("--start_time", "10", "-e", "20"), ("10", "20")),
+    ],
+    ids=["equals", "negative-number", "positive-clock", "number"],
+)
+def test_cli_preserves_existing_time_bound_forms(args, expected) -> None:
+    params = _run_and_capture(*args)
+
+    assert (params["start_time"], params["end_time"]) == expected
+
+
 @pytest.mark.parametrize("scheme", ["http", "socks5h"])
 @pytest.mark.parametrize("environment", [False, True], ids=["explicit", "environment"])
 def test_cli_refused_proxy_reports_safe_proxy_guidance(

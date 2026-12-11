@@ -380,3 +380,23 @@ identical payload somewhere in the capture. This is evidence for an optional
 console view, not permission to discard provider events from an archive.
 Prediction text summaries expose observed question, state and vote fields;
 resolved winner labels require an explicit, unique outcome identity.
+
+## Keep YouTube chat client IDs out of source timing
+
+**Decision:** YouTube records without `timestampUsec` keep only the per-batch
+`received_timestamp` fallback. The downloader does not derive a source
+`timestamp` from the leading varint in an `addChatItemAction.clientId`, from a
+view-model `id`, or from mobile logging identifiers.
+
+**Evidence:** On 2026-12-11, three raw `DxgDeW-gIcU` continuation responses
+carried 186 web `giftMessageViewModel` items with no time, date, or offset
+field. Only `liveInteractivityQueueTimings` mentioned time, and it describes
+UI insertion pacing (250 ms interval, 750 ms limit). The `clientId` of 193 text
+messages in the same responses began with a microsecond time a median 3.8 ms
+before `timestampUsec`, but one ran 161 seconds early. The value follows the
+sending client's clock, so it is not a provider event time. It does show that
+first-batch gifts are backlog: one decoded to about two hours before capture.
+The `initial_batch_received_timestamp_fallback_count` diagnostic reports that
+backlog instead. The curated `youtube-DxgDeW-gIcU-web-gift.json` fixture keeps
+the web gift shape with placeholder identity and a synthetic time-bearing
+client ID.

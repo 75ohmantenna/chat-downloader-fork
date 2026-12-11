@@ -152,7 +152,14 @@ def test_run_raises_incomplete_when_live_chat_continuation_missing(
         list(_make_loop().run())
 
 
-def test_real_request_and_action_loop_share_capture_diagnostics():
+def test_real_request_and_action_loop_share_capture_diagnostics(monkeypatch):
+    monkeypatch.setattr(
+        "chat_downloader.sites.youtube.continuation.get_live_start_time_ms",
+        lambda: 1_000,
+    )
+    monkeypatch.setattr(
+        "chat_downloader.sites.youtube.live_timing.time_ns", lambda: 1_500_000_000
+    )
     loop = _make_loop()
     loop.downloader._session_post = lambda *_a, **_k: SimpleNamespace(
         status_code=200,
@@ -171,6 +178,23 @@ def test_real_request_and_action_loop_share_capture_diagnostics():
         "http_error_count": 0,
         "network_error_count": 0,
         "json_error_count": 0,
+        "live_timing": {
+            "capture_start_timestamp": 1_000_000,
+            "stream_count": 1,
+            "batch_count": 1,
+            "first_batch_received_timestamp": 1_500_000,
+            "last_batch_received_timestamp": 1_500_000,
+            "initial_batch_emitted_count": 0,
+            "initial_batch_pre_start_source_timestamp_count": 0,
+            "initial_batch_received_timestamp_fallback_count": 0,
+            "pre_start_source_timestamp_count": 0,
+            "received_timestamp_fallback_count": 0,
+            "source_timestamp_backstep_count": 0,
+            "source_timestamp_backstep_over_1s_count": 0,
+            "max_pre_start_age_microseconds": 0,
+            "max_later_pre_start_age_microseconds": 0,
+            "max_source_timestamp_backstep_microseconds": 0,
+        },
     }
 
 
