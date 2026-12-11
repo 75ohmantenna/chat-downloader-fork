@@ -203,6 +203,7 @@ def build_remapping() -> Mapping[str, Any]:
     from .parsing.message_content_text_parser import (
         _get_simple_text,
         _parse_action_button,
+        _parse_creator_heart_button,
         _parse_runs,
         _parse_text,
         _parse_thumbnails,
@@ -268,7 +269,7 @@ def build_remapping() -> Mapping[str, Any]:
             "giftImageA11yLabel": "gift_image_a11y_label",
             "comboCount": "combo_count",
             # hearted message
-            "creatorHeartButton": "creator_heart_button",
+            "creatorHeartButton": r(None, _parse_creator_heart_button, to_unpack=True),
             # paid message metadata (2026+)
             "leaderboardBadge": r("leaderboard_badge", _parse_item),
             # product item

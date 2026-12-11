@@ -1,0 +1,836 @@
+{
+  "continuationContents": {
+    "liveChatContinuation": {
+      "actions": [
+        {
+          "replayChatItemAction": {
+            "actions": [
+              {
+                "addChatItemAction": {
+                  "item": {
+                    "liveChatTextMessageRenderer": {
+                      "message": {
+                        "runs": [
+                          {
+                            "text": " example text "
+                          },
+                          {
+                            "emoji": {
+                              "emojiId": "🙏🏻",
+                              "image": {
+                                "thumbnails": [
+                                  {
+                                    "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/1f64f_1f3fb/72.png"
+                                  }
+                                ],
+                                "accessibility": {
+                                  "accessibilityData": {
+                                    "label": "🙏🏻"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "emoji": {
+                              "emojiId": "🙌🏻",
+                              "image": {
+                                "thumbnails": [
+                                  {
+                                    "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/1f64c_1f3fb/72.png"
+                                  }
+                                ],
+                                "accessibility": {
+                                  "accessibilityData": {
+                                    "label": "🙌🏻"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "emoji": {
+                              "emojiId": "❤",
+                              "shortcuts": [
+                                ":red_heart:",
+                                ":heart:",
+                                "<3"
+                              ],
+                              "searchTerms": [
+                                "red",
+                                "heart"
+                              ],
+                              "image": {
+                                "thumbnails": [
+                                  {
+                                    "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/2764/72.png"
+                                  }
+                                ],
+                                "accessibility": {
+                                  "accessibilityData": {
+                                    "label": "❤"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "authorName": {
+                        "simpleText": "@viewer1"
+                      },
+                      "authorPhoto": {
+                        "thumbnails": [
+                          {
+                            "url": "https://yt4.ggpht.com/example-viewer-1=s32-c-k-c0x00ffffff-no-rj",
+                            "width": 32,
+                            "height": 32
+                          },
+                          {
+                            "url": "https://yt4.ggpht.com/example-viewer-1=s64-c-k-c0x00ffffff-no-rj",
+                            "width": 64,
+                            "height": 64
+                          }
+                        ]
+                      },
+                      "id": "message-1",
+                      "timestampUsec": "1796972264818799",
+                      "authorExternalChannelId": "UCviewer000000000000000001",
+                      "timestampText": {
+                        "simpleText": "16:59"
+                      }
+                    }
+                  },
+                  "clientId": "example-client-1"
+                }
+              }
+            ],
+            "videoOffsetTimeMsec": "1019115"
+          }
+        },
+        {
+          "replayChatItemAction": {
+            "actions": [
+              {
+                "addChatItemAction": {
+                  "item": {
+                    "liveChatTextMessageRenderer": {
+                      "message": {
+                        "runs": [
+                          {
+                            "text": " example text "
+                          },
+                          {
+                            "emoji": {
+                              "emojiId": "🇧🇷",
+                              "image": {
+                                "thumbnails": [
+                                  {
+                                    "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/1f1e7_1f1f7/72.png"
+                                  }
+                                ],
+                                "accessibility": {
+                                  "accessibilityData": {
+                                    "label": "🇧🇷"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "emoji": {
+                              "emojiId": "🇱🇷",
+                              "image": {
+                                "thumbnails": [
+                                  {
+                                    "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/1f1f1_1f1f7/72.png"
+                                  }
+                                ],
+                                "accessibility": {
+                                  "accessibilityData": {
+                                    "label": "🇱🇷"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "emoji": {
+                              "emojiId": "🇧🇷",
+                              "image": {
+                                "thumbnails": [
+                                  {
+                                    "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/1f1e7_1f1f7/72.png"
+                                  }
+                                ],
+                                "accessibility": {
+                                  "accessibilityData": {
+                                    "label": "🇧🇷"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "emoji": {
+                              "emojiId": "🇱🇷",
+                              "image": {
+                                "thumbnails": [
+                                  {
+                                    "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/1f1f1_1f1f7/72.png"
+                                  }
+                                ],
+                                "accessibility": {
+                                  "accessibilityData": {
+                                    "label": "🇱🇷"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "emoji": {
+                              "emojiId": "🇧🇷",
+                              "image": {
+                                "thumbnails": [
+                                  {
+                                    "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/1f1e7_1f1f7/72.png"
+                                  }
+                                ],
+                                "accessibility": {
+                                  "accessibilityData": {
+                                    "label": "🇧🇷"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "authorName": {
+                        "simpleText": "@viewer2"
+                      },
+                      "authorPhoto": {
+                        "thumbnails": [
+                          {
+                            "url": "https://yt4.ggpht.com/example-viewer-2=s32-c-k-c0x00ffffff-no-rj",
+                            "width": 32,
+                            "height": 32
+                          },
+                          {
+                            "url": "https://yt4.ggpht.com/example-viewer-2=s64-c-k-c0x00ffffff-no-rj",
+                            "width": 64,
+                            "height": 64
+                          }
+                        ]
+                      },
+                      "id": "message-2",
+                      "timestampUsec": "1796972506649805",
+                      "authorExternalChannelId": "UCviewer000000000000000002",
+                      "timestampText": {
+                        "simpleText": "21:00"
+                      }
+                    }
+                  },
+                  "clientId": "example-client-2"
+                }
+              }
+            ],
+            "videoOffsetTimeMsec": "1260925"
+          }
+        },
+        {
+          "replayChatItemAction": {
+            "actions": [
+              {
+                "addChatItemAction": {
+                  "item": {
+                    "liveChatPaidMessageRenderer": {
+                      "id": "message-3",
+                      "timestampUsec": "1796972029067247",
+                      "authorName": {
+                        "simpleText": "@viewer3"
+                      },
+                      "authorPhoto": {
+                        "thumbnails": [
+                          {
+                            "url": "https://yt4.ggpht.com/example-viewer-3=s32-c-k-c0x00ffffff-no-rj",
+                            "width": 32,
+                            "height": 32
+                          },
+                          {
+                            "url": "https://yt4.ggpht.com/example-viewer-3=s64-c-k-c0x00ffffff-no-rj",
+                            "width": 64,
+                            "height": 64
+                          }
+                        ]
+                      },
+                      "purchaseAmountText": {
+                        "simpleText": "R$20.00"
+                      },
+                      "message": {
+                        "runs": [
+                          {
+                            "text": " example text "
+                          },
+                          {
+                            "emoji": {
+                              "emojiId": "❤",
+                              "shortcuts": [
+                                ":red_heart:",
+                                ":heart:",
+                                "<3"
+                              ],
+                              "searchTerms": [
+                                "red",
+                                "heart"
+                              ],
+                              "image": {
+                                "thumbnails": [
+                                  {
+                                    "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/2764/72.png"
+                                  }
+                                ],
+                                "accessibility": {
+                                  "accessibilityData": {
+                                    "label": "❤"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "emoji": {
+                              "emojiId": "❤",
+                              "shortcuts": [
+                                ":red_heart:",
+                                ":heart:",
+                                "<3"
+                              ],
+                              "searchTerms": [
+                                "red",
+                                "heart"
+                              ],
+                              "image": {
+                                "thumbnails": [
+                                  {
+                                    "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/2764/72.png"
+                                  }
+                                ],
+                                "accessibility": {
+                                  "accessibilityData": {
+                                    "label": "❤"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "emoji": {
+                              "emojiId": "❤",
+                              "shortcuts": [
+                                ":red_heart:",
+                                ":heart:",
+                                "<3"
+                              ],
+                              "searchTerms": [
+                                "red",
+                                "heart"
+                              ],
+                              "image": {
+                                "thumbnails": [
+                                  {
+                                    "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/2764/72.png"
+                                  }
+                                ],
+                                "accessibility": {
+                                  "accessibilityData": {
+                                    "label": "❤"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "emoji": {
+                              "emojiId": "❤",
+                              "shortcuts": [
+                                ":red_heart:",
+                                ":heart:",
+                                "<3"
+                              ],
+                              "searchTerms": [
+                                "red",
+                                "heart"
+                              ],
+                              "image": {
+                                "thumbnails": [
+                                  {
+                                    "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/2764/72.png"
+                                  }
+                                ],
+                                "accessibility": {
+                                  "accessibilityData": {
+                                    "label": "❤"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "emoji": {
+                              "emojiId": "🩷",
+                              "shortcuts": [
+                                ":pink_heart:"
+                              ],
+                              "searchTerms": [
+                                "pink",
+                                "heart"
+                              ],
+                              "image": {
+                                "thumbnails": [
+                                  {
+                                    "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/1fa77/72.png"
+                                  }
+                                ],
+                                "accessibility": {
+                                  "accessibilityData": {
+                                    "label": "🩷"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "headerBackgroundColor": 4293284096,
+                      "headerTextColor": 3758096383,
+                      "bodyBackgroundColor": 4294278144,
+                      "bodyTextColor": 3758096383,
+                      "authorExternalChannelId": "UCviewer000000000000000003",
+                      "authorNameTextColor": 3019898879,
+                      "timestampColor": 2164260863,
+                      "timestampText": {
+                        "simpleText": "13:03"
+                      },
+                      "textInputBackgroundColor": 805306368,
+                      "creatorHeartButton": {
+                        "creatorHeartViewModel": {
+                          "creatorThumbnail": {
+                            "sources": [
+                              {
+                                "url": "https://yt3.ggpht.com/example-creator-avatar=s48-c-k-c0x00ffffff-no-rj"
+                              }
+                            ]
+                          },
+                          "heartedIcon": {
+                            "sources": [
+                              {
+                                "clientResource": {
+                                  "imageName": "full_heart-filled"
+                                }
+                              }
+                            ]
+                          },
+                          "unheartedIcon": {
+                            "sources": [
+                              {
+                                "clientResource": {
+                                  "imageName": "full_heart"
+                                }
+                              }
+                            ],
+                            "processor": {
+                              "borderImageProcessor": {
+                                "imageTint": {
+                                  "color": 3758096383
+                                }
+                              }
+                            }
+                          },
+                          "heartedHoverText": "❤ by @ExampleCreator",
+                          "heartedAccessibilityLabel": "Remove heart",
+                          "unheartedAccessibilityLabel": "Heart",
+                          "engagementStateKey": "example-engagement-state"
+                        }
+                      },
+                      "isV2Style": true,
+                      "replyButton": {
+                        "pdgReplyButtonViewModel": {
+                          "replyButton": {
+                            "buttonViewModel": {
+                              "iconName": "CHAT",
+                              "onTap": {
+                                "innertubeCommand": {
+                                  "showEngagementPanelEndpoint": {
+                                    "identifier": {
+                                      "surface": "ENGAGEMENT_PANEL_SURFACE_LIVE_CHAT",
+                                      "tag": "PAreply_thread"
+                                    },
+                                    "globalConfiguration": {
+                                      "params": "example-engagement-panel-params"
+                                    },
+                                    "engagementPanelPresentationConfigs": {
+                                      "engagementPanelPopupPresentationConfig": {
+                                        "popupType": "PANEL_POPUP_TYPE_DIALOG"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              "accessibilityText": "Reply",
+                              "style": "BUTTON_VIEW_MODEL_STYLE_CUSTOM",
+                              "type": "BUTTON_VIEW_MODEL_TYPE_TONAL",
+                              "buttonSize": "BUTTON_VIEW_MODEL_SIZE_XSMALL",
+                              "customBackgroundColor": 452984831,
+                              "customFontColor": 3758096383
+                            }
+                          },
+                          "replyCountEntityKey": "example-reply-count-key",
+                          "replyCountPlaceholder": {
+                            "content": "Reply",
+                            "styleRuns": [
+                              {
+                                "startIndex": 0,
+                                "length": 5
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "clientId": "example-client-3"
+                }
+              }
+            ],
+            "videoOffsetTimeMsec": "783179"
+          }
+        },
+        {
+          "replayChatItemAction": {
+            "actions": [
+              {
+                "addLiveChatTickerItemAction": {
+                  "item": {
+                    "liveChatTickerPaidMessageItemRenderer": {
+                      "id": "message-3",
+                      "amountTextColor": 3758096383,
+                      "startBackgroundColor": 4294278144,
+                      "endBackgroundColor": 4293284096,
+                      "authorPhoto": {
+                        "thumbnails": [
+                          {
+                            "url": "https://yt4.ggpht.com/example-viewer-3=s32-c-k-c0x00ffffff-no-rj",
+                            "width": 32,
+                            "height": 32
+                          },
+                          {
+                            "url": "https://yt4.ggpht.com/example-viewer-3=s64-c-k-c0x00ffffff-no-rj",
+                            "width": 64,
+                            "height": 64
+                          }
+                        ]
+                      },
+                      "durationSec": 600,
+                      "showItemEndpoint": {
+                        "commandMetadata": {
+                          "webCommandMetadata": {
+                            "ignoreNavigation": true
+                          }
+                        },
+                        "showLiveChatItemEndpoint": {
+                          "renderer": {
+                            "liveChatPaidMessageRenderer": {
+                              "id": "message-3",
+                              "timestampUsec": "1796972029067247",
+                              "authorName": {
+                                "simpleText": "@viewer3"
+                              },
+                              "authorPhoto": {
+                                "thumbnails": [
+                                  {
+                                    "url": "https://yt4.ggpht.com/example-viewer-3=s32-c-k-c0x00ffffff-no-rj",
+                                    "width": 32,
+                                    "height": 32
+                                  },
+                                  {
+                                    "url": "https://yt4.ggpht.com/example-viewer-3=s64-c-k-c0x00ffffff-no-rj",
+                                    "width": 64,
+                                    "height": 64
+                                  }
+                                ]
+                              },
+                              "purchaseAmountText": {
+                                "simpleText": "R$20.00"
+                              },
+                              "message": {
+                                "runs": [
+                                  {
+                                    "text": " example text "
+                                  },
+                                  {
+                                    "emoji": {
+                                      "emojiId": "❤",
+                                      "shortcuts": [
+                                        ":red_heart:",
+                                        ":heart:",
+                                        "<3"
+                                      ],
+                                      "searchTerms": [
+                                        "red",
+                                        "heart"
+                                      ],
+                                      "image": {
+                                        "thumbnails": [
+                                          {
+                                            "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/2764/72.png"
+                                          }
+                                        ],
+                                        "accessibility": {
+                                          "accessibilityData": {
+                                            "label": "❤"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "emoji": {
+                                      "emojiId": "❤",
+                                      "shortcuts": [
+                                        ":red_heart:",
+                                        ":heart:",
+                                        "<3"
+                                      ],
+                                      "searchTerms": [
+                                        "red",
+                                        "heart"
+                                      ],
+                                      "image": {
+                                        "thumbnails": [
+                                          {
+                                            "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/2764/72.png"
+                                          }
+                                        ],
+                                        "accessibility": {
+                                          "accessibilityData": {
+                                            "label": "❤"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "emoji": {
+                                      "emojiId": "❤",
+                                      "shortcuts": [
+                                        ":red_heart:",
+                                        ":heart:",
+                                        "<3"
+                                      ],
+                                      "searchTerms": [
+                                        "red",
+                                        "heart"
+                                      ],
+                                      "image": {
+                                        "thumbnails": [
+                                          {
+                                            "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/2764/72.png"
+                                          }
+                                        ],
+                                        "accessibility": {
+                                          "accessibilityData": {
+                                            "label": "❤"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "emoji": {
+                                      "emojiId": "❤",
+                                      "shortcuts": [
+                                        ":red_heart:",
+                                        ":heart:",
+                                        "<3"
+                                      ],
+                                      "searchTerms": [
+                                        "red",
+                                        "heart"
+                                      ],
+                                      "image": {
+                                        "thumbnails": [
+                                          {
+                                            "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/2764/72.png"
+                                          }
+                                        ],
+                                        "accessibility": {
+                                          "accessibilityData": {
+                                            "label": "❤"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "emoji": {
+                                      "emojiId": "🩷",
+                                      "shortcuts": [
+                                        ":pink_heart:"
+                                      ],
+                                      "searchTerms": [
+                                        "pink",
+                                        "heart"
+                                      ],
+                                      "image": {
+                                        "thumbnails": [
+                                          {
+                                            "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/1fa77/72.png"
+                                          }
+                                        ],
+                                        "accessibility": {
+                                          "accessibilityData": {
+                                            "label": "🩷"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                ]
+                              },
+                              "headerBackgroundColor": 4293284096,
+                              "headerTextColor": 3758096383,
+                              "bodyBackgroundColor": 4294278144,
+                              "bodyTextColor": 3758096383,
+                              "authorExternalChannelId": "UCviewer000000000000000003",
+                              "authorNameTextColor": 3019898879,
+                              "timestampColor": 2164260863,
+                              "timestampText": {
+                                "simpleText": "13:03"
+                              },
+                              "textInputBackgroundColor": 805306368,
+                              "creatorHeartButton": {
+                                "creatorHeartViewModel": {
+                                  "creatorThumbnail": {
+                                    "sources": [
+                                      {
+                                        "url": "https://yt3.ggpht.com/example-creator-avatar=s48-c-k-c0x00ffffff-no-rj"
+                                      }
+                                    ]
+                                  },
+                                  "heartedIcon": {
+                                    "sources": [
+                                      {
+                                        "clientResource": {
+                                          "imageName": "full_heart-filled"
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  "unheartedIcon": {
+                                    "sources": [
+                                      {
+                                        "clientResource": {
+                                          "imageName": "full_heart"
+                                        }
+                                      }
+                                    ],
+                                    "processor": {
+                                      "borderImageProcessor": {
+                                        "imageTint": {
+                                          "color": 3758096383
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "heartedHoverText": "❤ by @ExampleCreator",
+                                  "heartedAccessibilityLabel": "Remove heart",
+                                  "unheartedAccessibilityLabel": "Heart",
+                                  "engagementStateKey": "example-engagement-state"
+                                }
+                              },
+                              "isV2Style": true,
+                              "replyButton": {
+                                "pdgReplyButtonViewModel": {
+                                  "replyButton": {
+                                    "buttonViewModel": {
+                                      "iconName": "CHAT",
+                                      "onTap": {
+                                        "innertubeCommand": {
+                                          "showEngagementPanelEndpoint": {
+                                            "identifier": {
+                                              "surface": "ENGAGEMENT_PANEL_SURFACE_LIVE_CHAT",
+                                              "tag": "PAreply_thread"
+                                            },
+                                            "globalConfiguration": {
+                                              "params": "example-engagement-panel-params"
+                                            },
+                                            "engagementPanelPresentationConfigs": {
+                                              "engagementPanelPopupPresentationConfig": {
+                                                "popupType": "PANEL_POPUP_TYPE_DIALOG"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "accessibilityText": "Reply",
+                                      "style": "BUTTON_VIEW_MODEL_STYLE_CUSTOM",
+                                      "type": "BUTTON_VIEW_MODEL_TYPE_TONAL",
+                                      "buttonSize": "BUTTON_VIEW_MODEL_SIZE_XSMALL",
+                                      "customBackgroundColor": 452984831,
+                                      "customFontColor": 3758096383
+                                    }
+                                  },
+                                  "replyCountEntityKey": "example-reply-count-key",
+                                  "replyCountPlaceholder": {
+                                    "content": "Reply",
+                                    "styleRuns": [
+                                      {
+                                        "startIndex": 0,
+                                        "length": 5
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "authorExternalChannelId": "UCviewer000000000000000003",
+                      "fullDurationSec": 600,
+                      "authorUsername": {
+                        "simpleText": "@viewer3"
+                      },
+                      "animationOrigin": "ANIMATION_ORIGIN_PDG_TICKER_LIKE",
+                      "openEngagementPanelCommand": {
+                        "showEngagementPanelEndpoint": {
+                          "identifier": {
+                            "surface": "ENGAGEMENT_PANEL_SURFACE_LIVE_CHAT",
+                            "tag": "PAreply_thread"
+                          },
+                          "globalConfiguration": {
+                            "params": "example-engagement-panel-params"
+                          },
+                          "engagementPanelPresentationConfigs": {
+                            "engagementPanelPopupPresentationConfig": {
+                              "popupType": "PANEL_POPUP_TYPE_DIALOG"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "durationSec": "600"
+                }
+              }
+            ],
+            "videoOffsetTimeMsec": "783179"
+          }
+        }
+      ],
+      "continuations": []
+    }
+  }
+}

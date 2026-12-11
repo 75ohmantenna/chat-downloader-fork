@@ -14,6 +14,7 @@ from chat_downloader.sites.youtube.parsing.message_content_badges import (
 from chat_downloader.sites.youtube.parsing.message_content_text_parser import (
     _get_simple_text,
     _parse_action_button,
+    _parse_creator_heart_button,
     _parse_runs,
     _parse_text,
     _parse_thumbnails,
@@ -107,6 +108,100 @@ def test_youtube_links(url, expected):
     assert _parse_youtube_link(url) == expected
 
 
+@pytest.mark.parametrize(
+    ("entries", "expected"),
+    [
+        (
+            [{"url": "https://img.example/emoji.png"}],
+            [{"url": "https://img.example/emoji.png", "id": "source"}],
+        ),
+        (
+            [
+                {"url": "https://img.example/a.png"},
+                {"url": "https://img.example/b.png"},
+            ],
+            [
+                {"url": "https://img.example/a.png", "id": "source"},
+                {"url": "https://img.example/b.png"},
+            ],
+        ),
+        (
+            [{"url": "https://img.example/a.png", "width": 72, "height": 72}],
+            [
+                {"url": "https://img.example/a.png", "id": "source"},
+                {
+                    "url": "https://img.example/a.png",
+                    "width": 72,
+                    "height": 72,
+                    "id": "72x72",
+                },
+            ],
+        ),
+        (
+            [{"url": "https://img.example/a=s48-c"}],
+            [
+                {"url": "https://img.example/a", "id": "source"},
+                {"url": "https://img.example/a=s48-c"},
+            ],
+        ),
+    ],
+    ids=["size-less-source", "other-size-less", "sized-source", "resized"],
+)
+def test_thumbnails_do_not_repeat_the_source_image(entries, expected):
+    assert _parse_thumbnails({"thumbnails": entries}) == expected
+
+
+_CREATOR_AVATAR = "https://yt3.example/creator=s48-c"
+
+
+@pytest.mark.parametrize(
+    ("button", "expected"),
+    [
+        (None, {}),
+        ("not-a-dict", {}),
+        ({}, {}),
+        ({"creatorHeartViewModel": {"heartedIcon": {}}}, {}),
+        (
+            {"creatorHeartViewModel": {"heartedHoverText": "\u2764 by @Creator "}},
+            {"creator_heart_button": {"creator_name": "@Creator"}},
+        ),
+        (
+            {"creatorHeartViewModel": {"heartedHoverText": "\u2764 by Creator"}},
+            {},
+        ),
+        (
+            {
+                "creatorHeartViewModel": {
+                    "heartedHoverText": "\u2764 de @Criador",
+                    "creatorThumbnail": {"sources": [{"url": _CREATOR_AVATAR}]},
+                    "engagementStateKey": "state",
+                }
+            },
+            {
+                "creator_heart_button": {
+                    "creator_name": "@Criador",
+                    "creator_images": [
+                        {"url": "https://yt3.example/creator", "id": "source"},
+                        {"url": _CREATOR_AVATAR},
+                    ],
+                }
+            },
+        ),
+    ],
+    ids=[
+        "none",
+        "not-a-dict",
+        "empty",
+        "icons-only",
+        "handle-only",
+        "no-handle",
+        "localized-with-avatar",
+    ],
+)
+def test_parse_creator_heart_button(button, expected):
+    assert _parse_creator_heart_button(button) == expected
+
+
 @pytest.mark.parametrize("valid", [True, False])
 def test_navigation_and_action_buttons(valid):
     endpoint = wrap("commandMetadata.webCommandMetadata.url", "/watch?v=xyz")
@@ -179,6 +274,15 @@ def test_text_helpers_parse_simple_text_runs_links_and_emotes():
     [
         ({"emojiId": "UC_custom_abc123"}, ":UC_custom_abc123:"),
         ({"emojiId": "emoji-1", "shortcuts": [123]}, ":emoji-1:"),
+        # Unicode emoji without shortcuts render as themselves.
+        ({"emojiId": "\U0001f64f\U0001f3fb"}, "\U0001f64f\U0001f3fb"),
+        (
+            {"emojiId": "\U0001f1e7\U0001f1f7", "isCustomEmoji": False},
+            "\U0001f1e7\U0001f1f7",
+        ),
+        ({"emojiId": "1\ufe0f\u20e3", "shortcuts": []}, "1\ufe0f\u20e3"),
+        # A custom emoji keeps the colon-wrapped ID, whatever its characters.
+        ({"emojiId": "\U0001f64f", "isCustomEmoji": True}, ":\U0001f64f:"),
         ({}, ":emoji:"),
         (None, ":emoji:"),
     ],

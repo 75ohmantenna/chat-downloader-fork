@@ -642,6 +642,22 @@ mobile models omit or represent as Unicode text and image URLs. Matching message
 IDs and replay offsets do not imply byte-identical text or emote metadata across
 profiles; JSONL/TXT parity compares outputs within one capture.
 
+Web emoji runs render as their first shortcut, such as `:red_heart:`. YouTube
+sends Unicode skin-tone variants and flags without shortcuts, so those render
+as the emoji character itself, which is also their non-ASCII `emojiId`. A custom
+emoji without a shortcut keeps its colon-wrapped ID. Each parsed image list
+starts with a `source` entry, and a size-less provider image at that same URL is
+not repeated after it.
+
+Super Chat renderers, including those nested in tickers, carry a creator-heart
+button view model; observed Super Stickers do not. `creator_heart_button` keeps the channel handle from its hover text as
+`creator_name` and the creator avatar as `creator_images`; the parser drops the
+button icons, labels, and engagement-state key. Heart state lives in a separate
+framework entity that the parser does not read, so the field does not say
+whether the creator hearted the message. Replay entities observed without a
+heart carry only their key. The curated `youtube-replay-emoji-creator-heart.json`
+fixture keeps both shapes with placeholder identity and tracking values.
+
 Mobile response logging identifiers are not original-message timestamps.
 Mobile messages therefore omit `timestamp` when the provider supplies only a
 logging identifier; replay offsets remain available in `time_in_seconds` and

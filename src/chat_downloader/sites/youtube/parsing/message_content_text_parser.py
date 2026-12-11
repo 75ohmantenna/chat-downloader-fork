@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from chat_downloader.sites.models import Image
@@ -18,6 +19,9 @@ from chat_downloader.utils.json_types import (
 )
 
 from .message_links import _get_source_image_url, _parse_navigation_endpoint
+from .modern_text import image_thumbnails
+
+_TRAILING_HANDLE = re.compile(r"(@\S+)\s*$")
 
 
 def _get_simple_text(item: JSONDict) -> str | None:
@@ -28,6 +32,24 @@ def _get_simple_text(item: JSONDict) -> str | None:
 def _parse_text(info: JSONDict) -> str | None:
     """Parse text from YouTube data, supporting both runs and simple text."""
     return _parse_runs(info)["message"] or _get_simple_text(info)
+
+
+def _emoji_name(emoji: JSONDict, emoji_id: str | None) -> str:
+    """Return the text that stands in for one emoji run.
+
+    A shortcut such as ``:red_heart:`` wins. Unicode emoji that YouTube sends
+    without shortcuts, such as skin-tone variants and flags, use their own
+    non-ASCII ``emojiId`` character sequence. Custom emoji IDs are ASCII and keep
+    the colon-wrapped ID form.
+    """
+    raw_name = multi_get(emoji, "shortcuts", 0)
+    if isinstance(raw_name, str) and raw_name:
+        return raw_name
+    if not emoji_id:
+        return ":emoji:"
+    if emoji.get("isCustomEmoji") is not True and not emoji_id.isascii():
+        return emoji_id
+    return f":{emoji_id}:"
 
 
 def _append_run(
@@ -51,9 +73,7 @@ def _append_run(
     elif "emoji" in run:
         emoji = get_dict(run, "emoji")
         emoji_id = get_str(emoji, "emojiId") or None
-        raw_name = multi_get(emoji, "shortcuts", 0)
-        shortcut = raw_name if isinstance(raw_name, str) and raw_name else None
-        name = shortcut or (f":{emoji_id}:" if emoji_id else None) or ":emoji:"
+        name = _emoji_name(emoji, emoji_id)
         if emoji_id and emoji_id not in message_emotes:
             message_emotes[emoji_id] = {
                 "id": emoji_id,
@@ -122,13 +142,10 @@ def _parse_thumbnails(item: JSONList | JSONDict) -> list[JSONDict]:
         )
 
     if final:
-        final.insert(
-            0,
-            Image(
-                _get_source_image_url(get_str(final[0], "url")),
-                image_id="source",
-            ).json(),
-        )
+        source_url = _get_source_image_url(get_str(final[0], "url"))
+        # A size-less entry at the source URL would only repeat the source image.
+        final = [image for image in final if image != {"url": source_url}]
+        final.insert(0, Image(source_url, image_id="source").json())
 
     return final
 
@@ -141,3 +158,23 @@ def _parse_action_button(item: JSONDict) -> dict[str, str]:
         "url": _parse_navigation_endpoint(endpoint) if endpoint else "",
         "text": multi_get(item, "buttonRenderer", "text", "simpleText") or "",
     }
+
+
+def _parse_creator_heart_button(item: object) -> JSONDict:
+    """Keep the channel identity from a creator-heart button view model.
+
+    The view model also carries UI icons, accessibility labels, and an
+    engagement-state key. Whether the creator hearted the message lives in a
+    separate framework entity, so the parsed button does not report heart state.
+    """
+    if not isinstance(item, dict):
+        return {}
+    model = get_dict(item, "creatorHeartViewModel")
+    button: JSONDict = {}
+    match = _TRAILING_HANDLE.search(get_str(model, "heartedHoverText"))
+    if match:
+        button["creator_name"] = match.group(1)
+    images = _parse_thumbnails(image_thumbnails(get_dict(model, "creatorThumbnail")))
+    if images:
+        button["creator_images"] = [*images]
+    return {"creator_heart_button": button} if button else {}

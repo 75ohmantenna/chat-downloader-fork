@@ -78,6 +78,12 @@ _EXPECTED_OUTCOMES: dict[str, tuple[str | NonEmissionReason, ...]] = {
     "youtube-mobile-new-member.json": ("membership_item",),
     "youtube-mobile-summary-banner.json": ("banner_chat_summary",),
     "youtube-mobile-wrapped-gift.json": ("gift_message_view_model",),
+    "youtube-replay-emoji-creator-heart.json": (
+        "text_message",
+        "text_message",
+        "paid_message",
+        "ticker_paid_message_item",
+    ),
     "youtube-replay-opening-notice.json": (
         "viewer_engagement_message",
         "text_message",

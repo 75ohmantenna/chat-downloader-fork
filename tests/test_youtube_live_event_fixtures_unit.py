@@ -475,3 +475,45 @@ def test_jewels_gift_fixture_parses_through_real_pipeline() -> None:
         "height": 32,
         "id": "32x32",
     }
+
+
+def test_replay_emoji_and_creator_heart_fixture_parses_through_real_pipeline():
+    payload = _load_payload("youtube-replay-emoji-creator-heart.json")
+    skin, flags, paid, ticker = _parse_actions(parse_continuation_response(payload))
+
+    folded = "\U0001f64f\U0001f3fb"
+    raised = "\U0001f64c\U0001f3fb"
+    brazil, liberia = "\U0001f1e7\U0001f1f7", "\U0001f1f1\U0001f1f7"
+    assert skin["message"] == f" example text {folded}{raised}:red_heart:"
+    assert [emote["name"] for emote in skin["emotes"]] == [
+        folded,
+        raised,
+        ":red_heart:",
+    ]
+    assert skin["emotes"][0]["images"] == [
+        {
+            "url": "https://fonts.gstatic.com/s/e/notoemoji/15.1/1f64f_1f3fb/72.png",
+            "id": "source",
+        }
+    ]
+    assert flags["message"] == (
+        f" example text {brazil}{liberia}{brazil}{liberia}{brazil}"
+    )
+    assert [emote["name"] for emote in flags["emotes"]] == [brazil, liberia]
+
+    expected_button = {
+        "creator_name": "@ExampleCreator",
+        "creator_images": [
+            {"url": "https://yt3.ggpht.com/example-creator-avatar", "id": "source"},
+            {
+                "url": (
+                    "https://yt3.ggpht.com/example-creator-avatar"
+                    "=s48-c-k-c0x00ffffff-no-rj"
+                )
+            },
+        ],
+    }
+    assert paid["message_type"] == "paid_message"
+    assert ticker["message_type"] == "ticker_paid_message_item"
+    for message in (paid, ticker):
+        assert message["creator_heart_button"] == expected_button

@@ -83,6 +83,16 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   code when a Kick live connection drops unexpectedly.
 - Apply `--exit_on_debug`, `--pause_on_debug`, and `--testing` to
   unmatched Twitch IRC frames, as they already apply to unknown IRC tags.
+- Render YouTube skin-tone and flag emoji that arrive without a shortcut as the
+  emoji itself instead of wrapping the character in colons.
+
+### Compatibility
+
+- YouTube `creator_heart_button` now holds `creator_name` and
+  `creator_images` instead of the provider's raw view model. It does not
+  report whether the creator hearted the message.
+- YouTube image lists no longer repeat the `source` image as a size-less entry
+  at the same URL, so Unicode emoji images have a single entry.
 
 ## 2.7.3 — 2026-11-30
 
