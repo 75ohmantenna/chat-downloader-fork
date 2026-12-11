@@ -85,6 +85,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   unmatched Twitch IRC frames, as they already apply to unknown IRC tags.
 - Render YouTube skin-tone and flag emoji that arrive without a shortcut as the
   emoji itself instead of wrapping the character in colons.
+- End the CLI by the signal, without a Python traceback, when a second SIGINT
+  or SIGTERM interrupts cleanup.
 
 ### Compatibility
 

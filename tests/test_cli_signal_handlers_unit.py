@@ -12,7 +12,8 @@ import threading
 
 import pytest
 
-from chat_downloader.cli import _install_cli_signal_handlers, main
+import chat_downloader.cli as cli_module
+from chat_downloader.cli import _ForcedInterrupt, _install_cli_signal_handlers, main
 
 
 @pytest.fixture
@@ -64,9 +65,93 @@ def test_second_signal_restores_default(install_signal_handler) -> None:
     with pytest.raises(KeyboardInterrupt):
         interrupt()
 
-    with pytest.raises(KeyboardInterrupt):
+    with pytest.raises(_ForcedInterrupt) as forced:
         interrupt()
+    assert forced.value.signum == signal.SIGTERM
     assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+
+
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+def test_main_exits_by_signal_after_forced_interrupt(
+    monkeypatch, restore_signal_handlers, signum
+) -> None:
+    kills: list[tuple[int, int]] = []
+
+    def forced(_args) -> None:
+        raise _ForcedInterrupt(signum)
+
+    monkeypatch.setattr(cli_module, "_run_cli", forced)
+    monkeypatch.setattr(cli_module, "_RESEND_SIGNALS", True)
+    monkeypatch.setattr(
+        cli_module.os, "kill", lambda pid, sig: kills.append((pid, sig))
+    )
+    with pytest.raises(SystemExit) as error:
+        main([])
+    assert kills == [(cli_module.os.getpid(), signum)]
+    assert error.value.code == 128 + signum
+
+
+def test_main_does_not_resend_signal_off_posix(
+    monkeypatch, restore_signal_handlers
+) -> None:
+    def forced(_args) -> None:
+        raise _ForcedInterrupt(signal.SIGINT)
+
+    def unexpected(_pid, _sig) -> None:
+        raise AssertionError("os.kill must not terminate the process off POSIX")
+
+    monkeypatch.setattr(cli_module, "_run_cli", forced)
+    monkeypatch.setattr(cli_module, "_RESEND_SIGNALS", False)
+    monkeypatch.setattr(cli_module.os, "kill", unexpected)
+    with pytest.raises(SystemExit) as error:
+        main([])
+    assert error.value.code == 128 + signal.SIGINT
+
+
+def test_main_without_signal_delivery_uses_conventional_status(
+    monkeypatch, restore_signal_handlers
+) -> None:
+    def forced(_args) -> None:
+        raise _ForcedInterrupt(signal.SIGINT)
+
+    def unavailable(_pid, _sig) -> None:
+        raise OSError
+
+    monkeypatch.setattr(cli_module, "_run_cli", forced)
+    monkeypatch.setattr(cli_module, "_RESEND_SIGNALS", True)
+    monkeypatch.setattr(cli_module.os, "kill", unavailable)
+    with pytest.raises(SystemExit) as error:
+        main([])
+    assert error.value.code == 128 + signal.SIGINT
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signal termination")
+def test_second_sigint_in_child_exits_by_signal_without_traceback() -> None:
+    script = """
+import signal
+
+import chat_downloader.cli as cli
+
+def run(_args):
+    try:
+        signal.raise_signal(signal.SIGINT)
+    except KeyboardInterrupt:
+        pass
+    signal.raise_signal(signal.SIGINT)
+
+signal.signal(signal.SIGINT, signal.default_int_handler)
+cli._run_cli = run
+cli.main([])
+"""
+    result = subprocess.run(  # noqa: S603 - fixed local interpreter and script
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == -signal.SIGINT, result.stderr
+    assert "Traceback" not in result.stderr
 
 
 def test_sigint_delivery_in_child() -> None:

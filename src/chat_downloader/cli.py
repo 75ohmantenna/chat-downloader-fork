@@ -10,7 +10,7 @@ import os
 import signal
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 from .chat_downloader import run
 from .cli_args import (
@@ -41,6 +41,33 @@ if TYPE_CHECKING:
     from _typeshed import SupportsWrite
 
 
+# Windows os.kill() calls TerminateProcess with the signal number as exit code.
+_RESEND_SIGNALS = os.name == "posix"
+
+
+class _ForcedInterrupt(KeyboardInterrupt):
+    """Second CLI signal that ends the process after its warning is logged."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.signum = signum
+
+
+def _exit_for_signal(signum: int) -> NoReturn:
+    """End the process by ``signum`` without printing a Python traceback.
+
+    On POSIX, re-raising the signal with its default action reports the
+    termination to the parent shell the same way an uncaught interrupt does.
+    Elsewhere, or if delivery fails, exit with the conventional ``128 + signum``.
+    """
+    sys.stderr.flush()
+    if _RESEND_SIGNALS:
+        with contextlib.suppress(AttributeError, ValueError, OSError):
+            signal.signal(signum, signal.SIG_DFL)
+            os.kill(os.getpid(), signum)
+    raise SystemExit(128 + signum)
+
+
 def _install_cli_signal_handlers(restore: contextlib.ExitStack | None = None) -> None:
     """Finish the active record before interrupting and flushing CLI output.
 
@@ -53,7 +80,7 @@ def _install_cli_signal_handlers(restore: contextlib.ExitStack | None = None) ->
         if state["triggered"]:
             signal.signal(signum, signal.SIG_DFL)
             log("warning", "Second signal received; interrupting cleanup.")
-            raise KeyboardInterrupt
+            raise _ForcedInterrupt(signum)
         state["triggered"] = True
         log(
             "info",
@@ -164,3 +191,6 @@ def main(cli_args: Sequence[str] | None = None) -> None:
         with Path(os.devnull).open("w", encoding="utf-8") as devnull:
             os.dup2(devnull.fileno(), sys.stdout.fileno())
         raise SystemExit(1) from None
+    except _ForcedInterrupt as interrupt:
+        # The handler already logged the forced exit; a traceback adds nothing.
+        _exit_for_signal(interrupt.signum)

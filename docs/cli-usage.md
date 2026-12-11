@@ -521,7 +521,10 @@ It does not throttle changing updates or change either capture file.
   signal during shutdown lets cleanup, checkpoint persistence, and report writing
   finish while marking the run interrupted. Sending a second signal interrupts
   cleanup and restores the default handler for that signal, allowing a subsequent
-  signal to force termination.
+  signal to force termination. The CLI logs a warning for the second signal
+  and, once the interrupt unwinds, ends by that signal without a Python
+  traceback. On Windows, or where the signal cannot be re-sent, the exit status
+  is 128 plus the signal number.
 - When wrapping `uv run` with GNU `timeout`, use `timeout --foreground` so
   the wrapper and `uv` do not both forward the same termination signal to
   the downloader. For example, `timeout --foreground 60s uv run --locked
