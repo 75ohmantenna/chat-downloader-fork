@@ -83,7 +83,10 @@ advance returns or raises. Kick replay signals its pagination cancellation flag
 immediately, and Twitch live cancellation shuts down the active IRC socket to
 wake its receive without reconnecting. Chat configuration validates formatting
 and output paths before starting a timed worker; failed setup closes the
-partially configured chat. Successful debug summaries expose
+partially configured chat. The message limit sits inside the timed worker, so
+the worker cannot read past it. A resume checkpoint keeps that order by
+applying the timeouts after it wraps the source with overlap suppression and
+its own limit. Successful debug summaries expose
 `prefetched_after_deadline_count` so provider source-emission counters can be
 reconciled with records that crossed an overall or inactivity deadline and were
 intentionally excluded from output. `deadline_prefetch_count_complete` is false

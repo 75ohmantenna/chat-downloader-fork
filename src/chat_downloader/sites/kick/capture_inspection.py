@@ -36,6 +36,9 @@ _ANOMALIES = (
     "reconnect_backfill_truncated_microseconds",
     "deadline_accounting_incomplete",
 )
+_DEADLINE_TOTALS = frozenset(
+    ("prefetched_after_deadline_count", "deadline_accounting_incomplete")
+)
 _GAPS = (
     "unaccounted_frames",
     "emitted_minus_records",
@@ -100,6 +103,15 @@ def _type_counts(value: object) -> dict[str, int]:
     return {key: _counter(value, key) for key in value}
 
 
+def _deadline_prefetch(summary: Mapping[str, object]) -> tuple[int, bool]:
+    """Return deadline-excluded records and finality; older logs omit both."""
+    count = _counter(
+        {"prefetched_after_deadline_count": 0, **summary},
+        "prefetched_after_deadline_count",
+    )
+    return count, summary.get("deadline_prefetch_count_complete", True) is True
+
+
 def _frame_accounting(
     summary: dict[str, object], inspection: _Inspection
 ) -> dict[str, int]:
@@ -112,9 +124,7 @@ def _frame_accounting(
     if type(summary.get("success")) is not bool:
         raise ValueError(_INVALID_SUMMARY)
     result["run_failed"] = int(not summary["success"])
-    result["deadline_accounting_incomplete"] = int(
-        summary.get("deadline_prefetch_count_complete", True) is not True
-    )
+    result["deadline_accounting_incomplete"] = int(not _deadline_prefetch(summary)[1])
     result["unaccounted_frames"] = (
         result["websocket_frame_count"]
         + result["synthetic_frame_count"]
@@ -140,10 +150,7 @@ def _frame_accounting(
             )
         )
         - inspection.records
-        - _counter(
-            {"prefetched_after_deadline_count": 0, **summary},
-            "prefetched_after_deadline_count",
-        )
+        - _deadline_prefetch(summary)[0]
     )
     result["summary_minus_records"] = (
         _counter(summary, "message_count") - inspection.records
@@ -178,6 +185,8 @@ def _replay_accounting(  # noqa: C901 - validate and reconcile one replay ledger
             "duplicate_records",
             "checkpoint_overlap_suppressed",
             "message_count",
+            "prefetched_after_deadline_count",
+            "deadline_accounting_incomplete",
         ),
         0,
     )
@@ -222,7 +231,15 @@ def _replay_accounting(  # noqa: C901 - validate and reconcile one replay ledger
         needs_review |= (
             state.get("history_complete") is not True and reason != "empty_window"
         )
-        for key in totals:
+        prefetched, prefetch_complete = _deadline_prefetch(summary)
+        totals["prefetched_after_deadline_count"] += prefetched
+        totals["deadline_accounting_incomplete"] += int(not prefetch_complete)
+        # A count frozen before the worker stopped is only a lower bound, and
+        # only a deadline stop can exclude already-emitted records.
+        needs_review |= not prefetch_complete or (
+            prefetched > 0 and reason not in {"timeout", "inactivity_timeout"}
+        )
+        for key in totals.keys() - _DEADLINE_TOTALS:
             source = summary if key == "message_count" else state
             required = key in {
                 "pages",
@@ -268,7 +285,7 @@ def _replay_accounting(  # noqa: C901 - validate and reconcile one replay ledger
             _counter(state, "checkpoint_overlap_suppressed")
             if "checkpoint_overlap_suppressed" in state
             else 0
-        ) != _counter(summary, "message_count")
+        ) - prefetched != _counter(summary, "message_count")
         start, end = state.get("requested_start"), state.get("requested_end")
         if not isinstance(start, str) or not isinstance(end, str):
             raise TypeError(_INVALID_SUMMARY)
@@ -303,6 +320,7 @@ def _replay_accounting(  # noqa: C901 - validate and reconcile one replay ledger
     emitted_gap = (
         totals["emitted_records"]
         - totals["checkpoint_overlap_suppressed"]
+        - totals["prefetched_after_deadline_count"]
         - totals["message_count"]
     )
     return {

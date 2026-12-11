@@ -571,7 +571,9 @@ while JSONL retains both events. An older checkpoint without this cache keeps
 its existing audit boundaries and starts a fresh cache on the first append.
 Keep the URL, filters, selected
 start/end, format, and filenames unchanged; message limits and timeouts may
-change. Request settings, the package version, built-in format definitions,
+change. With `--resume`, `--timeout` and `--inactivity_timeout` start after the
+checkpoint is validated. They wrap the checkpoint's record limit, so the timed
+reader cannot fetch provider records past that limit. Request settings, the package version, built-in format definitions,
 and file hashes are checked before append. Checkpoints created before these
 version and format checks were added cannot be resumed; start a new capture.
 Current checkpoints use schema version 2. Version 1 checkpoints stored only

@@ -30,6 +30,7 @@ from .capture_manifest import (
 )
 from .capture_replay_order import ordered_initial_preroll
 from .capture_verification import _artifact_signature, _capture_bytes, _open_artifact
+from .chat_pipeline import _configure_timeouts
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
@@ -44,6 +45,10 @@ if TYPE_CHECKING:
 _BOUNDARY_LIMIT = 10_000
 # Allow substantial reset history beyond the roughly 1 MiB event boundary.
 _CHECKPOINT_SIZE_LIMIT = 16 * 1024 * 1024
+
+
+class _ReplayOrderError(ValueError):
+    """Replay offsets moved backwards; the checkpoint must not advance."""
 
 
 def _formatted_keys(value: object, total: int) -> list[str] | None:
@@ -208,6 +213,12 @@ class _CheckpointSource:
         self.remaining.close()
         self._close_source()
 
+    def request_stop(self) -> None:
+        """Preserve cooperative cancellation for a timer wrapping this filter."""
+        request_stop = getattr(self.source, "request_stop", None)
+        if callable(request_stop):
+            request_stop()
+
     def _close_source(self) -> None:
         self._source_close.close(lambda: self.source)
 
@@ -278,9 +289,14 @@ class CaptureCheckpoint:
         self.completed = False
         self.loaded = False
         self.ordering_failed = False
+        self._ordering_reported = False
         self._checkpoint_identity: tuple[int, int] | None = None
         self.record_loss = False
         self.limit = request.max_messages
+        # Deadlines wrap the checkpoint limit, as they wrap the ordinary limit,
+        # so a timed worker cannot read records past it.
+        self._timeouts = (request.timeout, request.inactivity_timeout)
+        self._source_exhausted = False
         self._prior_offset: float | None = None
         self._prior_events: Counter[str] = Counter()
         initial_files = [_file_state(path) for path in self.outputs]
@@ -301,6 +317,7 @@ class CaptureCheckpoint:
         self._prior_offset, self._prior_events = self.offset, self.events.copy()
         parameters["overwrite"] = False
         parameters["max_messages"] = None  # Count after overlap suppression.
+        parameters["timeout"] = parameters["inactivity_timeout"] = None
         resume_offset = cast("float | None", self.offset)
         if resume_offset is not None:
             parameters["start_time"] = math.floor(resume_offset) - 1
@@ -420,7 +437,7 @@ class CaptureCheckpoint:
                     if last_offset is not None and offset < last_offset:
                         self.ordering_failed = True
                         msg = "Replay offsets moved backwards; checkpoint not advanced."
-                        raise ValueError(msg)
+                        raise _ReplayOrderError(msg)
                     identity = _event_identity(item)
                     if self._prior_offset is not None and (
                         offset < self._prior_offset
@@ -449,15 +466,15 @@ class CaptureCheckpoint:
                     if self.limit is not None and emitted >= self.limit:
                         chat.diagnostics["termination_reason"] = "message_limit"
                         return
-                self.completed = (
-                    chat.diagnostics.get("termination_reason", "completed")
-                    == "completed"
-                )
+                # A timed worker reaches this point before the consumer takes
+                # the last record; advance() finalizes completion.
+                self._source_exhausted = True
             finally:
                 checkpoint_source._close_source()
 
         checkpoint_source = _CheckpointSource(source, remaining())
         chat.chat = checkpoint_source
+        _configure_timeouts(chat, *self._timeouts)
 
     def _observe(self, offset: float, identity: str) -> None:
         """Advance state only after all attached writers accepted a record."""
@@ -477,7 +494,14 @@ class CaptureCheckpoint:
         count = counter.message_count
         with dispatcher.record_transaction():
             try:
-                item = next(chat)
+                try:
+                    item = next(chat)
+                except StopIteration:
+                    self._finish_source(chat)
+                    raise
+                except _ReplayOrderError:
+                    self._ordering_reported = True
+                    raise
                 item_offset = float(cast("float", item["time_in_seconds"]))
                 event = _event_identity(item)
                 if item_offset == offset:
@@ -495,6 +519,13 @@ class CaptureCheckpoint:
                 raise
         return item
 
+    def _finish_source(self, chat: Chat) -> None:
+        """Mark completion only when the consumer observes source exhaustion."""
+        self.completed = (
+            self._source_exhausted
+            and chat.diagnostics.get("termination_reason", "completed") == "completed"
+        )
+
     def reset_positions(self, count: int) -> tuple[int, ...]:
         """Retain legacy rendering resets for audits of existing output."""
         return (
@@ -506,7 +537,12 @@ class CaptureCheckpoint:
     def save(self, chat: Chat, count: int) -> None:
         """Keep partial-writer failures from becoming valid resume points."""
         if self.ordering_failed:
-            return
+            if self._ordering_reported:
+                return
+            # A timed worker can find this on a prefetched record that a
+            # deadline then excludes, so report it rather than skip silently.
+            msg = "Replay offsets moved backwards; checkpoint not advanced."
+            raise _ReplayOrderError(msg)
         dispatcher = chat._output_dispatcher
         if dispatcher is None:
             msg = "Checkpoint not saved: output records disagree."

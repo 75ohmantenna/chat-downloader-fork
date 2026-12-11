@@ -44,6 +44,10 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   videos and continuation token together.
 - Resume Kick history backfill from primary chat progress when other live
   feeds or REST snapshots continue during a disconnect.
+- Stop a timed `--resume` capture at its message limit without fetching extra
+  provider records. Kick replay inspection no longer reports a false emission
+  gap for that capture. It now reconciles records excluded at a deadline and
+  requests review when that count is incomplete.
 
 ## 2.7.3 — 2026-11-30
 
