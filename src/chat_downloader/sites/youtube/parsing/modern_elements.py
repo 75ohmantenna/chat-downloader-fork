@@ -4,6 +4,9 @@
 
 from __future__ import annotations
 
+from chat_downloader.debugging import debug_log
+from chat_downloader.redaction import capture_debug_sample
+from chat_downloader.sites.youtube.constants_patterns import YOUTUBE_DEBUG_SAMPLE_LIMIT
 from chat_downloader.utils.json_types import (
     JSONDict,
     JSONList,
@@ -209,6 +212,46 @@ _STRICT_RENDERERS = {
     "liveChatMembershipItemRenderer",
     "liveChatSponsorshipsGiftPurchaseAnnouncementRenderer",
 }
+
+
+def _ticker_purchase(models: JSONDict) -> JSONDict:
+    slots = dig(models, "liveChatItemCtaOverlayModel", "slotContents", "mappings")
+    if not isinstance(slots, list) or len(slots) != 1:
+        return {}
+    slot = slots[0]
+    if not isinstance(slot, dict) or get_str(slot, "slotName") != "contents":
+        return {}
+    inner = dig(slot, "element", "type", "componentType", "model")
+    model_name = "liveChatSponsorshipsGiftPurchaseItemModel"
+    if not isinstance(inner, dict) or inner.keys() != {model_name}:
+        return {}
+    return _membership_gift_purchase(get_dict(inner, model_name))
+
+
+def sponsor_ticker_content(renderer: JSONDict, ticker: JSONDict) -> JSONDict:
+    """Read a single mobile purchase without overriding the ticker's identity."""
+    element = get_dict(renderer, "elementRenderer")
+    models = dig(element, "newElement", "type", "componentType", "model")
+    overlay = "liveChatItemCtaOverlayModel"
+    if not isinstance(models, dict) or overlay not in models:
+        return renderer
+    options = get_dict(element, "compatibilityOptions")
+    if (
+        renderer.keys() == {"elementRenderer"}
+        and models.keys() == {overlay}
+        and options.get("liveChatId", "") in ("", get_str(ticker, "id"))
+        and options.get("liveChatAuthorExternalChannelId", "")
+        in ("", get_str(ticker, "authorExternalChannelId"))
+        and (purchase := _ticker_purchase(models))
+    ):
+        return {"liveChatSponsorshipsGiftPurchaseAnnouncementRenderer": purchase}
+    capture_debug_sample(
+        "youtube-unsupported-sponsor-ticker-overlay",
+        renderer,
+        sample_limit=YOUTUBE_DEBUG_SAMPLE_LIMIT,
+    )
+    debug_log("Unsupported YouTube sponsor ticker overlay. Keeping ticker details.")
+    return {}
 
 
 def normalize_element(item: JSONDict) -> JSONDict:

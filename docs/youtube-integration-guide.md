@@ -778,6 +778,15 @@ from the normalized purchase. The curated
 and uses placeholder identities, text and images. An empty author name or
 announcement leaves the item available for diagnostics.
 
+The matching `ticker_sponsor_item` can carry that purchase inside a
+`liveChatItemCtaOverlayModel`. The sponsor ticker parser accepts a single
+`contents` slot containing the purchase model. It retains the ticker's
+identity, duration and replay offset and reads the gifter and text from the
+nested purchase. The fixture `youtube-mobile-membership-ticker.json` covers
+this layout. Within this overlay, multiple slots, unrelated models,
+conflicting IDs and invalid purchase headers keep the outer ticker details
+and trigger a debug diagnostic.
+
 `ban_user` is the normalized `message_type` for three distinct wire actions:
 `remove_chat_item`, `remove_chat_item_by_author`, and
 `mark_chat_items_by_author_as_deleted`. A `ban_user` count therefore does not

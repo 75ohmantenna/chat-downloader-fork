@@ -32,6 +32,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   prefetched message cannot cause a false verification failure.
 - Recover YouTube membership gift purchase announcements from mobile chat
   responses, including replays.
+- Preserve the gifter's name and announcement text in YouTube mobile
+  sponsorship tickers with a nested purchase.
 - Retry YouTube bootstrap with the next available profile when the player
   asks to reload the page and automatic profile fallback is enabled. With
   fallback disabled or exhausted, report that failure even if InnerTube

@@ -13,7 +13,7 @@ from chat_downloader.sites.remap import (
 )
 from chat_downloader.utils.color_utils import argb_int_to_rgba, rgba_to_hex
 from chat_downloader.utils.dict_utils import move_to_dict as _move_to_dict
-from chat_downloader.utils.dict_utils import multi_get, try_get_first_key
+from chat_downloader.utils.dict_utils import try_get_first_key
 from chat_downloader.utils.json_types import (
     JSONDict,
     get_dict,
@@ -22,7 +22,7 @@ from chat_downloader.utils.string_utils import camel_case_split
 from chat_downloader.utils.time_utils import seconds_to_time, time_to_seconds
 
 from .message_content_text_parser import _get_simple_text
-from .modern_elements import normalize_element
+from .modern_elements import normalize_element, sponsor_ticker_content
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -116,18 +116,20 @@ def _merge_nested_renderers(
     depth: int,
     *,
     preserve_wrapper_time: bool,
+    sponsor_ticker: bool,
 ) -> None:
     """Recursively merge showItemEndpoint and header renderers into *info*."""
     wrapper_time = info.get("time_in_seconds")
     merged_nested_renderer = False
-    item_endpoint = get_dict(item_info, "showItemEndpoint")
-    if item_endpoint:
-        renderer = multi_get(item_endpoint, "showLiveChatItemEndpoint", "renderer")
-        if renderer:
-            nested_info = _parse_item(renderer, depth=depth + 1)
-            if nested_info:
-                info.update(nested_info)
-                merged_nested_renderer = True
+    endpoint = get_dict(item_info, "showItemEndpoint")
+    renderer = get_dict(get_dict(endpoint, "showLiveChatItemEndpoint"), "renderer")
+    if sponsor_ticker:
+        renderer = sponsor_ticker_content(renderer, item_info)
+    if renderer:
+        nested_info = _parse_item(renderer, depth=depth + 1)
+        if nested_info:
+            info.update(nested_info)
+            merged_nested_renderer = True
 
     header = get_dict(item_info, "header")
     if header:
@@ -191,6 +193,7 @@ def _parse_item(
         item_info,
         depth,
         preserve_wrapper_time=preserve_wrapper_time,
+        sponsor_ticker=item_index == "liveChatTickerSponsorItemRenderer",
     )
     _normalize_author(info)
     _reconcile_time_fields(info, offset)
