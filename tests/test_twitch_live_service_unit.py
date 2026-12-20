@@ -575,7 +575,7 @@ def test_real_live_get_chat_reports_content_free_metadata_diagnostics(
             None,
             "offline-channel",
             "upcoming",
-            "not currently live",
+            "not currently live. Will attempt to join its chat now.",
         ),
         (
             "example",

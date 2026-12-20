@@ -361,8 +361,8 @@ def get_chat_by_stream_id(
     elif not is_live:
         log(
             "warning",
-            f'Channel "{stream_id}" is not currently live. Waiting for '
-            "stream to start...",
+            f'Channel "{stream_id}" is not currently live. '
+            "Will attempt to join its chat now.",
         )
         logger.debug(f"Stream status for {stream_id}: offline/upcoming")
 

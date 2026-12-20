@@ -150,6 +150,10 @@ def _parse_irc_matches(
         message_count += 1
         if diagnostics is not None:
             diagnostics.increment("parsed_irc_message_count")
+            if item.get("message_type") == "room_state":
+                diagnostics.increment("parsed_room_state_count")
+            elif item.get("message_type") == "text_message":
+                diagnostics.increment("parsed_text_message_count")
     if reconnect is not None:
         items.append(reconnect)
     return items, message_count
@@ -198,11 +202,12 @@ class TwitchChatIRC:
         return self.socket.recv(buffer_size) or None
 
     def join_channel(self, channel_name: str) -> None:
-        """Join unless already joined; channel may include a leading ``#``."""
+        """Send JOIN for a bare channel login unless already requested."""
         channel_lower = channel_name.lower()
         if self.current_channel != channel_lower:
             self.send_raw(f"JOIN #{channel_lower}")
             self.current_channel = channel_lower
+            log("debug", "Sent Twitch IRC JOIN request.")
 
     def set_timeout(self, message_receive_timeout: float) -> None:
         """Set the socket receive timeout to a positive number of seconds."""
@@ -270,7 +275,7 @@ def _recv_irc(irc: TwitchChatIRC, buffer_size: int) -> bytes | None:
 
 def get_chat_messages_by_stream_id(
     irc: TwitchChatIRC,
-    channel: str,  # noqa: ARG001 — part of the uniform transport callable signature
+    channel: str,
     params: ChatRequest | dict[str, Any],
     badge_set: BadgeSet | None = None,
     *,
@@ -293,6 +298,7 @@ def get_chat_messages_by_stream_id(
     last_receive_time = time.monotonic()
     last_ping_time = last_receive_time
     diagnostics.start_snapshot_clock(last_receive_time)
+    diagnostics.expect_join_reply(channel)
     ping_every = _PING_INTERVAL_SECONDS
 
     framer = _IrcFramer(_MAX_IRC_FRAME_BYTES)

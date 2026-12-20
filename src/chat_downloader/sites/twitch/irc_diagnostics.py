@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from time import monotonic
 from typing import TYPE_CHECKING, cast
 
+from chat_downloader.debugging import log
 from chat_downloader.redaction import (
     IrcDebugFrame,
     capture_debug_sample,
@@ -21,6 +22,7 @@ from chat_downloader.sites.proxy import TLS_DIAGNOSTIC_CIPHERS, TLS_DIAGNOSTIC_V
 
 from .constants import (
     ACTION_TYPE_REMAPPING,
+    IRC_ANONYMOUS_NICK,
     MESSAGE_GROUPS,
     MESSAGE_TYPE_REMAPPING,
 )
@@ -101,6 +103,7 @@ MANIFEST_FIELDS = ManifestFields(
         "reconnect_outage_max_duration_ms",
         "connection_attempt_count",
         "connection_success_count",
+        "join_confirmation_count",
         "connection_setup_failure_count",
         "reconnect_count",
         "server_reconnect_requested_count",
@@ -108,6 +111,8 @@ MANIFEST_FIELDS = ManifestFields(
         "received_irc_frame_count",
         "benign_irc_control_frame_count",
         "parsed_irc_message_count",
+        "parsed_room_state_count",
+        "parsed_text_message_count",
         "receive_timeout_count",
         "idle_watchdog_expiration_count",
         "keepalive_ping_sent_count",
@@ -144,6 +149,7 @@ class _TwitchLiveDiagnostics:
     def __init__(self) -> None:
         self.summary: dict[str, object] = dict.fromkeys(MANIFEST_FIELDS.counters, 0)
         self._outage_started: float | None = None
+        self._join_replies: tuple[str, ...] = ()
         # Snapshot timing spans reconnects; it is not part of the manifest.
         self._snapshot_started: float | None = None
         self._last_snapshot: float | None = None
@@ -209,12 +215,22 @@ class _TwitchLiveDiagnostics:
         # The GraphQL optional-service-error allowlist currently has one field.
         self.increment("optional_metadata_primary_team_service_error_count")
 
+    def expect_join_reply(self, channel: str) -> None:
+        """Watch for the server's end-of-names reply once per connection."""
+        nick = IRC_ANONYMOUS_NICK
+        reply = f"tmi.twitch.tv 366 {nick} #{channel.lower()} :"
+        self._join_replies = (f":{nick}.{reply}", f":{reply}")
+
     def record_received_frame(self, frame: str | None) -> bool:
         """Count one completed physical line and identify server PINGs."""
         self.increment("received_irc_frame_count")
         if frame is None or "\r" in frame or "\n" in frame:
             return False
         prefix = frame[:_CONTROL_FRAME_PREFIX_LIMIT]
+        if self._join_replies and prefix.lower().startswith(self._join_replies):
+            self._join_replies = ()
+            self.increment("join_confirmation_count")
+            log("debug", "Received Twitch IRC end-of-names reply (366) after JOIN.")
         control_command = _control_command(prefix)
         if _is_benign_control_frame(prefix):
             self.increment("benign_irc_control_frame_count")

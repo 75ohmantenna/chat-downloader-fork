@@ -604,19 +604,25 @@ def irc_socket(monkeypatch):
     return sock
 
 
-def test_twitch_chat_irc_join_channel_is_idempotent() -> None:
+def test_twitch_chat_irc_join_channel_is_idempotent(caplog) -> None:
     irc = irc_transport.TwitchChatIRC.__new__(irc_transport.TwitchChatIRC)
     irc.current_channel = None
     irc_any = cast("Any", irc)
     irc_any.send_raw = Mock()
 
-    irc_any.join_channel("Example")
-    irc_any.join_channel("example")
-    irc_any.join_channel("Other")
+    with caplog.at_level(logging.DEBUG, logger="chat_downloader"):
+        irc_any.join_channel("Example")
+        irc_any.join_channel("example")
+        irc_any.join_channel("Other")
+        irc_any.send_raw.side_effect = OSError
+        with pytest.raises(OSError):
+            irc_any.join_channel("Failed")
 
+    assert caplog.text.count("Sent Twitch IRC JOIN request.") == 2
     assert irc_any.send_raw.call_args_list == [
         (("JOIN #example",), {}),
         (("JOIN #other",), {}),
+        (("JOIN #failed",), {}),
     ]
 
 
@@ -847,6 +853,45 @@ def _stream_messages(irc, diagnostics=None):
         ChatRequest(url="https://www.twitch.tv/example"),
         diagnostics=diagnostics,
     )
+
+
+def test_join_confirmation_is_connection_specific_and_distinct_from_text(caplog):
+    diagnostics = irc_diagnostics._TwitchLiveDiagnostics()
+    replies = [
+        (
+            ":justinfan67420.tmi.twitch.tv 366 justinfan67420 #example "
+            ":End of /NAMES list\r\n"
+        ),
+        irc_control("366 justinfan67420 #Example :End of /NAMES list"),
+    ]
+    room = "@room-id=1;slow=0 :tmi.twitch.tv ROOMSTATE #example\r\n"
+    with caplog.at_level(logging.DEBUG, logger="chat_downloader"):
+        for count, reply in enumerate(replies, 1):
+            irc = _FakeIRC([reply[:-1], reply[-1:] + reply + room, None])
+            with pytest.raises(ConnectionError):
+                list(_stream_messages(irc, diagnostics))
+            assert diagnostics.summary["join_confirmation_count"] == count
+            assert diagnostics.summary["parsed_room_state_count"] == count
+            assert diagnostics.summary["parsed_text_message_count"] == 0
+    assert caplog.text.count("end-of-names reply") == 2
+
+
+def test_unrelated_frames_cannot_confirm_a_join():
+    diagnostics = irc_diagnostics._TwitchLiveDiagnostics()
+    reply = irc_control("366 justinfan67420 #example :End of /NAMES list")
+    irc = _FakeIRC(
+        [
+            reply.replace("#example", "#example2"),
+            reply.replace("justinfan67420", "other"),
+            irc_control("NOTICE #example :Login unsuccessful"),
+            _privmsg("1", reply.strip()) + "\r\n",
+            None,
+        ]
+    )
+    with pytest.raises(ConnectionError):
+        list(_stream_messages(irc, diagnostics))
+    assert diagnostics.summary["join_confirmation_count"] == 0
+    assert diagnostics.summary["parsed_text_message_count"] == 1
 
 
 @pytest.mark.parametrize(

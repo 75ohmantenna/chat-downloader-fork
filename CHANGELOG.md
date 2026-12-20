@@ -15,6 +15,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 - Detect missing or extra Twitch live JSONL records and message type count
   mismatches during output verification and offline inspection with a matching
   debug summary.
+- Clarify offline Twitch chat startup and distinguish join requests, server
+  replies, room state and text messages in live diagnostics.
 
 ### Security
 

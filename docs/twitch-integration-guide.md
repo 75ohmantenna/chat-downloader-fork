@@ -129,8 +129,11 @@ control characters remain in JSONL and are handled by text formatting.
 The live path looks up the channel through GraphQL. Live streams and reruns
 receive `Chat.status = "live"`. An offline channel receives `"upcoming"`.
 
-The integration keeps the live-chat entry path available even when the channel
-is not live yet, which allows callers to wait for chat activity.
+For an offline channel the downloader warns during setup and attempts to join
+chat as soon as iteration starts. It does not poll for the stream to start.
+Debug logs distinguish sending `JOIN` from receiving the server's end-of-names
+reply for the configured nick and channel. A join or room-state event alone
+does not establish that any chat text arrived.
 
 ### Badge refresh
 
@@ -236,7 +239,8 @@ Only known nonnegative integer counters and recognized TLS labels are retained.
 | `reconnect_outage_duration_ms` | Total observed outage milliseconds through the first parsed non-reconnect frame, or shutdown |
 | `reconnect_outage_max_duration_ms` | Longest observed outage in milliseconds |
 | `connection_attempt_count` | IRC setup attempts |
-| `connection_success_count` | Completed socket, timeout, and channel-join setup |
+| `connection_success_count` | Completed socket and timeout setup and sent the channel join request |
+| `join_confirmation_count` | Connections with a matching IRC 366 end-of-names reply, counted once per connection |
 | `connection_setup_failure_count` | Setup attempts that failed before use |
 | `reconnect_count` | Runtime disconnects that entered reconnect recovery |
 | `server_reconnect_requested_count` | Parsed Twitch reconnect commands |
@@ -244,6 +248,8 @@ Only known nonnegative integer counters and recognized TLS labels are retained.
 | `received_irc_frame_count` | Complete CRLF-delimited IRC frames |
 | `benign_irc_control_frame_count` | Recognized setup, join/part, and keepalive frames that do not produce messages |
 | `parsed_irc_message_count` | Frames successfully parsed as Twitch messages |
+| `parsed_room_state_count` | Parsed `room_state` messages before deduplication and filtering |
+| `parsed_text_message_count` | Parsed `text_message` messages before deduplication and filtering |
 | `receive_timeout_count` | Socket receive polls that timed out |
 | `idle_watchdog_expiration_count` | Idle watchdog expirations that forced reconnect |
 | `keepalive_ping_sent_count` | Periodic client `PING` commands sent |
