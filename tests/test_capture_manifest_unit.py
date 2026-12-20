@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -103,7 +104,8 @@ def test_manifest_keeps_presets_rendered_before_metadata_changes(tmp_path, manif
             configure_chat(
                 chat,
                 ChatRequest.from_kwargs(**kwargs),
-                SimpleNamespace(
+                Mock(
+                    spec_set=["is_live_status", "resolve_live_format"],
                     is_live_status=lambda status: status == "live",
                     resolve_live_format=lambda _: "youtube_live_default",
                 ),
@@ -505,7 +507,7 @@ def test_completed_replay_preserves_legacy_adapter_fallback() -> None:
     chat = Chat(status="completed")
     assert is_completed_replay(chat) is True
 
-    chat.site = SimpleNamespace()
+    chat.site = Mock(spec_set=[])
     assert is_completed_replay(chat) is True
 
     chat.status = "was_live"
@@ -696,6 +698,7 @@ def test_manifest_hash_rejects_replaced_fifo_without_blocking(tmp_path):
         quiet=True,
     )
     assert not result.success
+    assert result.error_message is not None
     assert "regular files" in result.error_message
     assert not manifest.exists()
 
@@ -762,6 +765,7 @@ def test_manifest_checks_appended_bytes_after_consuming_a_partial_terminator(
     written = output.read_bytes()
     assert written.startswith(b"previous\r\nunterminated\r\n")
     if edited:
+        assert result.error_message is not None
         assert "bytes differ" in result.error_message
         assert not manifest.exists()
     else:
@@ -790,6 +794,7 @@ def test_manifest_checks_bytes_again_after_parity(tmp_path, params, monkeypatch)
     assert result.parity_status == "passed"
     assert not result.success
     assert result.failure_stage == "manifest"
+    assert result.error_message is not None
     assert "bytes differ" in result.error_message
     assert not manifest.exists()
 
@@ -855,6 +860,7 @@ def test_failure_manifest_checks_resumed_bytes(
 
     retry = execute_run(Downloader, **params)
     assert not retry.success
+    assert retry.error_message is not None
     assert "changed since the checkpoint" in retry.error_message
 
 
@@ -930,6 +936,7 @@ def test_manifest_checks_the_whole_resumed_file_after_checkpoint_save(
     assert result.parity_status == "passed"
     assert not result.success
     assert result.failure_stage == "manifest"
+    assert result.error_message is not None
     assert "Manifest artifact changed after checkpoint verification" in (
         result.error_message
     )
@@ -964,8 +971,10 @@ def test_manifest_refuses_to_certify_an_output_without_byte_evidence(tmp_path):
     manifest = RunManifest(str(tmp_path / "run.json"), None)
     with Chat(iter(())) as chat:
         chat.attach_writer(
-            SimpleNamespace(
-                file_name=str(output), is_initialised=lambda: True, close=lambda: None
+            Mock(
+                spec_set=["file_name", "is_initialised", "close"],
+                file_name=str(output),
+                is_initialised=lambda: True,
             )
         )
         with pytest.raises(ValueError, match="requires recorded byte evidence"):
