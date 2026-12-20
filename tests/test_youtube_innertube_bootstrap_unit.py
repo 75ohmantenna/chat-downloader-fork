@@ -7,6 +7,7 @@ from contextlib import closing
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -94,12 +95,20 @@ def test_innertube_bootstrap_extracts_primary_live_continuation() -> None:
 
 @pytest.mark.parametrize("profile", ["youtube_android", "youtube_ios"])
 def test_innertube_bootstrap_extracts_mobile_chat_continuations(profile: str) -> None:
+    calls: list[tuple[str, dict]] = []
     yt_initial_data, ytcfg, _player_response = get_innertube_video_bootstrap(
         "CH0uI-v2Cbc",
-        _fixture_post("youtube-CH0uI-v2Cbc-next-mobile-sanitized.json"),
+        _fixture_post("youtube-CH0uI-v2Cbc-next-mobile-sanitized.json", calls),
         profile,
     )
 
+    # Indentation can push a large mobile "next" response over the decoded limit.
+    urls = [urlsplit(url) for url, _ in calls]
+    assert [url.path for url in urls] == ["/youtubei/v1/player", "/youtubei/v1/next"]
+    for url in urls:
+        query = parse_qs(url.query, keep_blank_values=True)
+        assert query["key"] == [ytcfg["INNERTUBE_API_KEY"]]
+        assert query.get("prettyPrint") == ["false"]
     assert yt_initial_data["_chat_downloader_continuation_info"] == {
         "Top chat": "mobile-top-token",
         "Live chat": "mobile-filter-live-token",

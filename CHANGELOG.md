@@ -10,6 +10,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Fixes
 
+- Request compact JSON when starting YouTube chat so large mobile
+  bootstrap responses can fit within the existing 16 MiB decoded body limit.
 - Recognize Twitch emote chest shares and gifted Drops summaries during
   filtering and verification, display their system messages, and recognize
   mystery gift match tags.

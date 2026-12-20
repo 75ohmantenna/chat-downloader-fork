@@ -164,7 +164,8 @@ def _post_innertube_json(
 
     return request_bootstrap_json(
         session_post,
-        f"{_YT_HOME}/youtubei/v1/{endpoint}?key={_DEFAULT_INNERTUBE_API_KEY}",
+        f"{_YT_HOME}/youtubei/v1/{endpoint}?key={_DEFAULT_INNERTUBE_API_KEY}"
+        "&prettyPrint=false",
         parse_response,
         params,
         json=payload,

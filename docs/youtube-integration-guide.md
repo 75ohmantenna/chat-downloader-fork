@@ -145,10 +145,15 @@ post-live, or unavailable. Incomplete metadata can leave status unknown.
 
 Unauthenticated regular video requests with an explicit Android or iOS profile
 start with InnerTube `player` and `next` requests. This avoids the mobile watch
-redirect and its incompatible initial-data layout. A transport, HTTP, decoding,
-or incomplete-response failure recovers through the watch page. A returned
-video identity must match the request. Authenticated requests and clips retain
-page bootstrap so authentication and clip bounds remain available.
+redirect and its incompatible initial-data layout. Both direct and fallback
+InnerTube bootstrap requests ask for compact JSON with `prettyPrint=false`.
+This reduces whitespace in large `next` responses without dropping fields.
+The 16 MiB decoded body limit still applies.
+
+After a transport, HTTP, decoding, or incomplete-response failure, the mobile
+bootstrap tries the watch page. A returned video identity must match the
+request. Authenticated requests and clips retain page bootstrap so
+authentication and clip bounds remain available.
 
 Mobile premieres can omit broadcast timestamps and report `isLiveContent=false`.
 When the chat renderer explicitly sets `isReplay=true`, a non-live premiere is
