@@ -97,6 +97,7 @@ _EXPECTED_OUTCOMES: dict[str, tuple[str | NonEmissionReason, ...]] = {
         "ticker_paid_message_item",
     ),
     "youtube-replay-pinned-banner-timing.json": ("text_message", "banner"),
+    "youtube-simple-text-synthetic.json": ("text_message", "text_message"),
     _RESTRICTION_FIXTURE: (
         "restricted_participation",
         "restricted_participation",

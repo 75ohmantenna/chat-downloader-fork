@@ -638,6 +638,13 @@ Mobile chat-summary banners retain their summary ID and text as
 metadata. Unsupported or malformed mobile banner content is captured for review and counted as parsing
 loss instead of being emitted as an empty banner.
 
+For message bodies, the parser renders `runs` first, preserving links and
+emoji metadata. If the runs yield no text, it uses nonempty string `content`
+and then `simpleText`. The synthetic `youtube-simple-text-synthetic.json`
+fixture exercises the plain-text fallback in live and replay output.
+Replay availability messages use the same text fallback. The disabled-chat
+check ignores capitalization and retains the original message in `ChatDisabled`.
+
 Cross-profile archives preserve provider text and emoji metadata. Web renderers
 can provide emoji shortcut labels, IDs, search terms, and image variants that
 mobile models omit or represent as Unicode text and image URLs. Matching message

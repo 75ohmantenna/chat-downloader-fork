@@ -30,8 +30,8 @@ def _get_simple_text(item: JSONDict) -> str | None:
 
 
 def _parse_text(info: JSONDict) -> str | None:
-    """Parse text from YouTube data, supporting both runs and simple text."""
-    return _parse_runs(info)["message"] or _get_simple_text(info)
+    """Return rendered text without emote metadata, or None for an empty field."""
+    return _parse_runs(info)["message"] or None
 
 
 def _emoji_name(emoji: JSONDict, emoji_id: str | None) -> str:
@@ -89,24 +89,23 @@ def _append_run(
 
 
 def _parse_runs(run_info: object, *, parse_links: bool = True) -> dict[str, Any]:
-    """Parse YouTube formatted messages (runs) with text, links, and emojis."""
+    """Render runs with links and emoji, falling back to content and simpleText."""
     message_info: dict[str, Any] = {"message": ""}
 
     if not isinstance(run_info, dict):
         return message_info
 
-    runs = get_list(run_info, "runs")
-    if "content" in run_info and not runs:
-        message_info["message"] = get_str(run_info, "content")
-        return message_info
-
     fragments: list[str] = []
     message_emotes: dict[str, dict[str, Any]] = {}
-    for run in runs:
+    for run in get_list(run_info, "runs"):
         if isinstance(run, dict):
             _append_run(fragments, run, message_emotes, parse_links=parse_links)
 
-    message_info["message"] = "".join(fragments)
+    message_info["message"] = (
+        "".join(fragments)
+        or get_str(run_info, "content")
+        or get_str(run_info, "simpleText")
+    )
     if message_emotes:
         message_info["emotes"] = list(message_emotes.values())
 

@@ -43,11 +43,11 @@ def _submenu(*items):
     )
 
 
-def _availability_message(text):
+def _availability_message(text, *, simple=False):
     return wrap(
         "contents.twoColumnWatchNextResults.conversationBar."
-        "conversationBarRenderer.availabilityMessage.messageRenderer.text.runs",
-        [{"text": text}],
+        "conversationBarRenderer.availabilityMessage.messageRenderer.text",
+        {"simpleText": text} if simple else {"runs": [{"text": text}]},
     )
 
 
@@ -195,6 +195,24 @@ def test_raise_for_error_screen_maps_playability_statuses(status, reason, error,
             _availability_message("Chat replay is disabled for this video"),
             ChatDisabled,
             "disabled for this video",
+        ),
+        (
+            _raise_for_replay_unavailable,
+            _availability_message("Chat Replay Disabled"),
+            ChatDisabled,
+            "Chat Replay Disabled",
+        ),
+        (
+            _raise_for_replay_unavailable,
+            _availability_message("Chat replay is disabled", simple=True),
+            ChatDisabled,
+            "Chat replay is disabled",
+        ),
+        (
+            _raise_for_replay_unavailable,
+            _availability_message("Members only", simple=True),
+            VideoUnplayable,
+            "Members only",
         ),
         (
             _raise_for_replay_unavailable,

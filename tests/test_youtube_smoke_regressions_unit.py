@@ -252,21 +252,11 @@ def test_mobile_summary_capture_retains_content_timing_and_parity(
             {"INNERTUBE_API_KEY": "fixture"},
         ),
     )
-    actions = [
-        _banner(),
-        item_action(
-            "liveChatTextMessageRenderer",
-            {"id": "one", "message": {"simpleText": "hello"}},
-        ),
-        item_action(
-            "liveChatTextMessageRenderer",
-            {
-                "id": "source",
-                "message": {"simpleText": "source"},
-                "timestampUsec": "1600000000000000",
-            },
-        ),
+    fixture = _FIXTURES / "live_events/youtube-simple-text-synthetic.json"
+    chat = json.loads(fixture.read_text())["continuationContents"][
+        "liveChatContinuation"
     ]
+    actions = [_banner(), *chat["actions"]]
     if replay:
         actions = [
             {
@@ -301,6 +291,10 @@ def test_mobile_summary_capture_retains_content_timing_and_parity(
         json.loads(line) for line in (tmp_path / "chat.jsonl").read_text().splitlines()
     ]
     summary = records[0]
+    assert [item["message"] for item in records[1:]] == ["hello", "source"]
+    lines = (tmp_path / "chat.txt").read_text().splitlines()
+    assert "hello" in lines[1]
+    assert "source" in lines[2]
     assert records[2]["timestamp"] == 1_600_000_000_000_000
     assert "received_timestamp" not in records[2]
     assert summary["message_type"] == "banner_chat_summary"

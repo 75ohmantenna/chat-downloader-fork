@@ -10,6 +10,9 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Fixes
 
+- Preserve YouTube `simpleText` fields including chat bodies, deletion
+  notices, video titles and replay availability messages. Recognize
+  disabled-chat notices regardless of capitalization.
 - Prevent repeated YouTube replay resumes at offset zero from appending
   the same opening notice each time its request-specific ID changes.
 - Discard decoded text left by an expired POSIX retry prompt so it cannot

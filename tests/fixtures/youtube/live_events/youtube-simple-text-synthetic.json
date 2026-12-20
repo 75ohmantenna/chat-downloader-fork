@@ -1,0 +1,29 @@
+{
+  "continuationContents": {
+    "liveChatContinuation": {
+      "actions": [
+        {
+          "addChatItemAction": {
+            "item": {
+              "liveChatTextMessageRenderer": {
+                "id": "one",
+                "message": {"simpleText": "hello"}
+              }
+            }
+          }
+        },
+        {
+          "addChatItemAction": {
+            "item": {
+              "liveChatTextMessageRenderer": {
+                "id": "source",
+                "message": {"simpleText": "source"},
+                "timestampUsec": "1600000000000000"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -223,6 +223,37 @@ def test_navigation_and_action_buttons(valid):
     )
 
 
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"simpleText": "plain"}, "plain"),
+        ({"runs": [], "simpleText": "plain"}, "plain"),
+        ({"runs": [None, {"text": ""}], "simpleText": "plain"}, "plain"),
+        ({"content": "", "simpleText": "plain"}, "plain"),
+        ({"content": 1, "simpleText": "plain"}, "plain"),
+        ({"content": "mobile", "simpleText": "plain"}, "mobile"),
+        ({"runs": [None], "content": "mobile", "simpleText": "plain"}, "mobile"),
+        (
+            {"runs": [{"text": "rich"}], "content": "mobile", "simpleText": "plain"},
+            "rich",
+        ),
+        ({"simpleText": 1}, ""),
+    ],
+)
+def test_message_text_fallbacks_preserve_rendered_runs(payload, expected):
+    assert _parse_runs(payload) == {"message": expected}
+    assert _parse_text(payload) == (expected or None)
+
+
+def test_simple_text_survives_video_and_deletion_remapping():
+    video = _parse_video({"videoId": "abc123", "title": {"simpleText": "Title"}})
+    assert video["title"] == "Title"
+    deleted = _parse_item(
+        wrap("markChatItemAsDeletedAction.deletedStateMessage.simpleText", "Deleted")
+    )
+    assert deleted["message"] == "Deleted"
+
+
 def test_text_helpers_parse_simple_text_runs_links_and_emotes():
     assert _get_simple_text({"simpleText": "hello"}) == "hello"
     assert _parse_text({"simpleText": "hello"}) == "hello"
@@ -235,6 +266,7 @@ def test_text_helpers_parse_simple_text_runs_links_and_emotes():
     }
     parsed = _parse_runs(
         {
+            "simpleText": "fallback",
             "runs": [
                 {"text": "Look "},
                 {
@@ -247,7 +279,7 @@ def test_text_helpers_parse_simple_text_runs_links_and_emotes():
                 {"emoji": emoji},
                 {"emoji": {"emojiId": "smile", "shortcuts": [":)"]}},
                 {"unknown": True},
-            ]
+            ],
         }
     )
     assert parsed == {
