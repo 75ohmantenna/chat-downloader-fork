@@ -173,7 +173,7 @@ def _iter_vod_messages(
         requested_start=start_dt.isoformat(),
         requested_end=end_dt.isoformat(),
     )
-    origin = origin if origin is not None else start_dt
+    origin_us = _epoch_microseconds(origin if origin is not None else start_dt)
     try:
         for parsed in _iter_reverse_vod_messages(
             channel_id,
@@ -186,7 +186,7 @@ def _iter_vod_messages(
         ):
             timestamp = parsed.get("timestamp")
             if isinstance(timestamp, int):
-                offset = (timestamp - int(origin.timestamp() * 1_000_000)) / 1_000_000
+                offset = (timestamp - origin_us) / 1_000_000
                 parsed["time_in_seconds"] = offset
                 parsed["time_text"] = seconds_to_time(offset)
                 state.setdefault("first_timestamp", timestamp)

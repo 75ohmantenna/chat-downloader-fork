@@ -52,7 +52,7 @@ def _message_timestamp(raw: JSONDict) -> datetime | None:
         return None
     try:
         return _as_utc(datetime.fromisoformat(created_at))
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
 
 

@@ -1,0 +1,12 @@
+{
+  "provenance": "Synthetic Kick reverse page with UTC overflow, an offset including seconds and a UTC timestamp.",
+  "data": {
+    "messages": [
+      {"id": "overflow", "type": "message", "content": "invalid", "created_at": "9999-12-31T23:59:59-08:00"},
+      {"id": "later", "type": "message", "content": "second", "created_at": "2026-01-01T00:00:02Z"},
+      {"id": "earlier", "type": "message", "content": "first", "created_at": "2026-01-01T00:00:31.000123+00:00:30"},
+      {"id": "underflow", "type": "message", "content": "invalid", "created_at": "0001-01-01T00:00:00+01:00"}
+    ],
+    "cursor": null
+  }
+}

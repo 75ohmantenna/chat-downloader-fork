@@ -2,8 +2,8 @@
 
 r"""Normalize Kick chat messages into the project's message schema.
 
-Handles both live ``App\Events\ChatMessageEvent`` payloads and preloaded
-history objects, which share the same shape.
+Live ``App\Events\ChatMessageEvent`` payloads, preloaded messages and replay
+history share the same shape. Replay supplies its validated history timestamp.
 """
 
 from __future__ import annotations
@@ -128,7 +128,11 @@ def parse_chat_message(raw: object) -> dict[str, Any]:
     if not isinstance(raw, dict):
         msg = "Kick chat message payload was not a JSON object."
         raise ParsingError(msg)
+    return _parse_timestamped_message(raw, _parse_timestamp(raw.get("created_at")))
 
+
+def _parse_timestamped_message(raw: JSONDict, timestamp: int | None) -> dict[str, Any]:
+    """Normalize a message using the timestamp selected by its source."""
     message_id = _opt_str(raw.get("id"))
     if message_id is None:
         msg = "Kick chat message payload was missing an id."
@@ -147,13 +151,12 @@ def parse_chat_message(raw: object) -> dict[str, Any]:
         )
         message_type = DEFAULT_MESSAGE_TYPE
 
-    info: dict[str, Any] = {
+    info: dict[str, object] = {
         "message_id": message_id,
         "message_type": message_type,
         "message": text,
     }
 
-    timestamp = _parse_timestamp(raw.get("created_at"))
     if timestamp is not None:
         info["timestamp"] = timestamp
 

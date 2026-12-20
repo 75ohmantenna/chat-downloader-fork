@@ -603,6 +603,13 @@ An in-flight fetch remains subject to configured HTTP timeouts and retry policy.
 Routine `max_messages` closure preserves its message-limit outcome and does not
 invalidate successfully collected history.
 
+Replay uses the same UTC timestamp for ordering, window selection, and output.
+A timestamp without a time zone is treated as UTC. An invalid timestamp or a
+date that overflows during UTC conversion increments `malformed_timestamp`.
+The downloader skips that record and continues the page. It subtracts the
+recording or clip origin in integer microseconds before converting the offset
+to seconds.
+
 ### Resource limits
 
 Internal limits are independent of `max_messages`, which limits chronological

@@ -4,13 +4,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 from chat_downloader.errors import ParsingError
 from chat_downloader.utils.time_utils import ensure_seconds
 
-from .parsing.messages import parse_chat_message
+from .history import _epoch_microseconds, _message_timestamp
+from .parsing.messages import _parse_timestamped_message
 
 if TYPE_CHECKING:
     from chat_downloader.models import ChatRequest
@@ -48,19 +49,10 @@ def _classify_message(
 ) -> tuple[dict[str, Any] | None, bool]:
     """Classify one newest-first record against the selected replay window."""
     state = diagnostics if diagnostics is not None else {}
-    reason = "malformed_timestamp"
-    created_raw = raw.get("created_at", "")
-    if not isinstance(created_raw, str):
-        _bump(state, reason)
+    msg_dt = _message_timestamp(raw)
+    if msg_dt is None:
+        _bump(state, "malformed_timestamp")
         return None, False
-    try:
-        msg_dt = datetime.fromisoformat(created_raw)
-    except (ValueError, TypeError):
-        _bump(state, reason)
-        return None, False
-
-    if msg_dt.tzinfo is None:
-        msg_dt = msg_dt.replace(tzinfo=UTC)
 
     if msg_dt < start_dt:
         _bump(state, "before_start")
@@ -70,7 +62,7 @@ def _classify_message(
         return None, False
 
     try:
-        parsed = parse_chat_message(raw)
+        parsed = _parse_timestamped_message(raw, _epoch_microseconds(msg_dt))
     except ParsingError:
         _bump(state, "parse_error")
         return None, False

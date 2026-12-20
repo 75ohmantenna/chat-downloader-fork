@@ -16,7 +16,12 @@ from chat_downloader.models import ChatRequest
 from chat_downloader.runtime.chat_pipeline import configure_chat
 from chat_downloader.sites.kick import KickError, replay_service, vod_metadata
 from chat_downloader.sites.models import Chat
-from tests.kick_helpers import deadlines_held_until, message_page, raw_message
+from tests.kick_helpers import (
+    deadlines_held_until,
+    load_fixture,
+    message_page,
+    raw_message,
+)
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
 END = START + timedelta(days=1)
@@ -183,6 +188,36 @@ def test_classify_message_timestamp(timestamp, valid, done):
 )
 def test_classify_message_missing_fields(message):
     assert replay_service._classify_message(message, START, END) == (None, False)
+
+
+def test_replay_normalizes_timestamps_before_sorting_and_emission():
+    client = _client(load_fixture("replay_timestamps.json"))
+    state = {}
+    rows = list(_iterate(client, diagnostics=state))
+    assert [
+        (row["message_id"], row["timestamp"], row["time_in_seconds"]) for row in rows
+    ] == [
+        ("earlier", 1767225601000123, 1.000123),
+        ("later", 1767225602000000, 2),
+    ]
+    assert state["skipped_records"] == state["malformed_timestamp"] == 2
+    assert state["selected_records"] == state["emitted_records"] == 2
+
+
+def test_replay_offsets_subtract_exact_origin_microseconds():
+    origin = datetime(1970, 1, 1, microsecond=249, tzinfo=UTC)
+    client = _client(message_page([raw_message("first", origin.isoformat())]))
+    rows = list(
+        replay_service._iter_vod_messages(
+            "123",
+            origin,
+            origin + timedelta(seconds=1),
+            ChatRequest(),
+            api_client=client,
+        )
+    )
+    assert rows[0]["timestamp"] == 249
+    assert rows[0]["time_in_seconds"] == 0
 
 
 def test_iter_vod_messages_spools_pages_and_preserves_chronological_order(monkeypatch):
