@@ -17,6 +17,7 @@ import pytest
 import requests
 from curl_cffi import CurlECode
 from curl_cffi.curl import CURL_WRITEFUNC_ERROR
+from curl_cffi.requests import Response as CurlResponse
 from curl_cffi.requests import Session as CurlSession
 from curl_cffi.requests.exceptions import RequestException as CurlRequestException
 
@@ -374,8 +375,8 @@ def test_history_callback_overflow_is_latched_before_further_growth():
     assert body.exceeded
 
 
-def test_real_curl_aborts_transfer_at_decoded_body_limit(history_server):
-    history_server.body = gzip.compress(b"a" * 4096)
+def test_real_curl_aborts_transfer_at_encoded_body_limit(history_server):
+    history_server.body = gzip.compress(b"a" * 4096, compresslevel=0)
     history_server.headers = {"Content-Encoding": "gzip"}
     body = http_response._ResponseBody(128, history=True)
     native_error_codes = []
@@ -389,14 +390,16 @@ def test_real_curl_aborts_transfer_at_decoded_body_limit(history_server):
                 native_error_codes.append(error.code)
                 raise
 
+        options = {"timeout": 2}
+        http_response._raw_options(session, options)
         response = http_response._fetch_curl_response(
-            request, history_server.url, {"timeout": 2}, body
+            request, history_server.url, options, body
         )
 
     assert native_error_codes == [CurlECode.WRITE_ERROR]
     assert response.status_code == 200
     assert body.exceeded
-    assert body.content == b"a" * 128
+    assert body.content == history_server.body[:128]
 
 
 @pytest.mark.parametrize(
@@ -404,6 +407,7 @@ def test_real_curl_aborts_transfer_at_decoded_body_limit(history_server):
     [
         (False, None, OSError),
         (True, None, KickResourceLimit),
+        (True, 0, KickResourceLimit),
         (True, 200, KickResourceLimit),
         (True, 503, KickServerError),
     ],
@@ -412,6 +416,7 @@ def test_native_wrapper_cannot_hide_resource_failure_or_status_precedence(
     monkeypatch, overflow, response_status, expected
 ):
     monkeypatch.setattr(http_response, "MAX_HISTORY_RESPONSE_BYTES", 2)
+    monkeypatch.setattr(http_response, "HTTP_ENCODING_OVERHEAD_BYTES", 0)
 
     class NativeSession:
         __module__ = "curl_cffi.synthetic"
@@ -421,7 +426,7 @@ def test_native_wrapper_cannot_hide_resource_failure_or_status_precedence(
                 assert kwargs["content_callback"](b"abc") == CURL_WRITEFUNC_ERROR
             response = None
             if response_status is not None:
-                response = requests.Response()
+                response = CurlResponse()
                 response.status_code = response_status
                 response.headers["Retry-After"] = "7"
             raise requests.RequestException("native write failure", response=response)

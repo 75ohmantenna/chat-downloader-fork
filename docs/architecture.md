@@ -275,7 +275,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `cookie_file.py` | UTF-8 Netscape cookie-file parsing with fixed errors for malformed content |
 | `http_policy.py` | Provider-neutral Requests adapters and response consumption with decoded-body byte limits, completion deadlines, and cooperative read cancellation |
 | `http_content.py` | Bounded decompression with gzip and deflate completion checks |
-| `http_framing.py` | HTTP/1.x status, header, chunk and trailer checks, plus response metadata and text validation |
+| `http_framing.py` | HTTP/1.x status, header, chunk and trailer checks, plus header and text validation shared with Kick's native HTTP transport |
 | `http_deadline.py` | Shared monotonic request budgets, bounded wire consumption, and cooperative socket-read ownership |
 | `http_tls.py` | Budget-aware receive boundary beneath HTTPS-proxy nested TLS |
 | `http_socks.py` | Budget-aware SOCKS connection negotiation without process-global socket changes |
@@ -376,7 +376,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `replay_window.py` | Kick replay bounds, record parsing, and skip-diagnostic updates; reverse cursors are constructed in `history.py` |
 | `replay_service.py` | VOD metadata, reverse history spooling, replay-relative timestamps, filtering, and completion diagnostics |
 | `resource_limits.py` | Finite wire/batch/replay budgets, bounded JSON encoding, incremental page hashing, and individual spool record readback |
-| `http_response.py` | Pre-buffering decoded HTTP body caps across Requests, cloudscraper, and curl-cffi |
+| `http_response.py` | Decoded HTTP body caps across Requests, cloudscraper and curl-cffi, plus bounded native input, gzip verification and deferred cookie updates |
 | `vod_metadata.py` | Legacy video lookup and validated, origin-isolated current website metadata fallback |
 | `clip_service.py` | Web/mobile clip metadata validation, clip-relative bounds, and source-VOD or absolute-time replay assembly |
 | `history.py` | Bounded reverse startup/reconnect history, cursor construction, ID deduplication, and page validation |

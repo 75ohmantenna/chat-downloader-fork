@@ -6,8 +6,9 @@ The largest recorded Kick fixture is under 46 KiB. An 8 MiB wire message and
 4096 fragments/batch entries leave ample headroom for real public events.
 Replay allows 512 MiB of serialized records, 100,000 pages and 10 million raw
 records; cursor metadata has a separate 8 MiB ceiling and 4096-character keys.
-History HTTP bodies are capped at 8 MiB decoded bytes before JSON parsing;
-spool expansion is capped at 16 MiB per record and 64 MiB per page. Strings
+HTTP JSON bodies allow 8 MiB decoded for history and 2 MiB elsewhere.
+The native callback allows 64 KiB of additional space for encoded input.
+Spool expansion is capped at 16 MiB per record and 64 MiB per page. Strings
 are escaped in 2048-character slices (at most 24 KiB per escaped chunk).
 Limits reject incomplete captures rather than silently discarding records.
 """
@@ -44,6 +45,8 @@ MAX_REPLAY_CURSOR_CHARS = 4096
 MAX_REPLAY_CURSOR_BYTES = 8 * 1024 * 1024
 MAX_HISTORY_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_OTHER_RESPONSE_BYTES = 2 * 1024 * 1024
+# Allow for gzip overhead even when the provider data is incompressible.
+HTTP_ENCODING_OVERHEAD_BYTES = 64 * 1024
 MAX_REPLAY_RECORD_BYTES = 16 * 1024 * 1024
 MAX_REPLAY_PAGE_BYTES = 64 * 1024 * 1024
 _JSON_STRING_CHARS = 2048

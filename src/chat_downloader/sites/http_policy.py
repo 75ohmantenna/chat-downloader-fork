@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, cast
 from urllib.parse import urljoin, urlsplit
@@ -39,6 +40,7 @@ from chat_downloader.sites.http_waits import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Generator
     from typing import Protocol
     from weakref import ReferenceType
 
@@ -58,6 +60,25 @@ MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 _ACTIVE_SESSION: ContextVar[requests.Session | None] = ContextVar(
     "bounded_http_session", default=None
 )
+
+type _ResponseConsumer = Callable[[requests.Response], requests.Response]
+_CONSUMER: ContextVar[tuple[HTTPAdapter, _ResponseConsumer] | None] = ContextVar(
+    "http_consumer", default=None
+)
+
+
+@contextmanager
+def bounded_consumer(
+    adapter: HTTPAdapter, timeout: object, consume: _ResponseConsumer
+) -> Generator[None]:
+    """Use a provider's stricter body policy on this adapter within one budget."""
+    _configure_adapter(adapter)
+    with request_budget(timeout):
+        token = _CONSUMER.set((adapter, consume))
+        try:
+            yield
+        finally:
+            _CONSUMER.reset(token)
 
 
 # Built-in pool classes are a fixed vocabulary; custom classes have weak keys
@@ -203,6 +224,9 @@ class _BoundedAdapter(HTTPAdapter):
     ) -> requests.Response:
         """Consume and release the body before requests dispatches user hooks."""
         response = super().build_response(req, resp)
+        consumer = _CONSUMER.get()
+        if consumer is not None and consumer[0] is self:
+            return consumer[1](response)
         try:
             return _buffer_response(response)
         except _DecodedLimit:

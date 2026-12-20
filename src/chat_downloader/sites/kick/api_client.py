@@ -42,7 +42,7 @@ from .errors import (
     KickVideoNotFound,
     KickVideoRestricted,
 )
-from .http_response import fetch_bounded_response, response_limit_error
+from .http_response import BodyFailure, fetch_bounded_response
 from .http_session import _KickSession, create_kick_session
 
 if TYPE_CHECKING:
@@ -235,7 +235,7 @@ class KickApiClient:
         )
         status_key = "transport_error"
         try:
-            response, response_exceeded = fetch_bounded_response(
+            response, body_error = fetch_bounded_response(
                 session, "GET", url, request_kwargs, history=resource == "messages"
             )
             status_key = str(response.status_code)
@@ -256,7 +256,7 @@ class KickApiClient:
             context=context,
             resource=resource,
             forward_history=forward_history,
-            response_exceeded=response_exceeded,
+            body_error=body_error,
         )
 
     def _require_open_session(
@@ -309,7 +309,7 @@ def _classify_response(
     context: str,
     resource: _ResourceKind,
     forward_history: bool = False,
-    response_exceeded: bool = False,
+    body_error: BodyFailure | None = None,
 ) -> None:
     """Apply Kick's shared redirect, access, history, and status precedence."""
     if 300 <= response.status_code < 400:
@@ -318,14 +318,17 @@ def _classify_response(
     if response.status_code == _KICK_COUNTRY_BLOCKED_STATUS:
         # Kick's explicit country-block status outranks body heuristics.
         _check_status(response, context=context, resource=resource)
-    if _body_looks_like_challenge(response):
+    # Only a bounded overflow prefix can still identify an HTML challenge.
+    verified = body_error is None
+    prefix = body_error is BodyFailure.LIMIT and bool(response.content)
+    if (verified or prefix) and _body_looks_like_challenge(response):
         _raise_for_challenge(response, context)
-    if forward_history and _response_rejects_start_time(response):
+    if verified and forward_history and _response_rejects_start_time(response):
         msg = f"Kick rejected forward message history for {context!r}."
         raise KickForwardHistoryRejected(msg)
-    _check_status(response, context=context, resource=resource)
-    if response_exceeded:
-        raise response_limit_error(history=resource == "messages")
+    _check_status(response, context=context, resource=resource, allow_json=verified)
+    if body_error is not None:
+        raise body_error.exception(history=resource == "messages")
 
 
 def _interpret_response(
@@ -334,7 +337,7 @@ def _interpret_response(
     context: str,
     resource: _ResourceKind,
     forward_history: bool,
-    response_exceeded: bool,
+    body_error: BodyFailure | None,
 ) -> JSONDict:
     """Classify a response before parsing its bounded JSON object."""
     _classify_response(
@@ -342,7 +345,7 @@ def _interpret_response(
         context=context,
         resource=resource,
         forward_history=forward_history,
-        response_exceeded=response_exceeded,
+        body_error=body_error,
     )
     data = _decode_json(response, context=context, resource=resource)
     if not isinstance(data, dict):
@@ -405,6 +408,7 @@ def _check_status(
     *,
     context: str,
     resource: _ResourceKind,
+    allow_json: bool = True,
 ) -> None:
     """Classify endpoint status codes consistently."""
     status = response.status_code
@@ -424,7 +428,11 @@ def _check_status(
         msg = f"Kick {resource} not found: {context}"
         raise KickError(msg)
     if status == HTTPStatus.FORBIDDEN:
-        if resource == "video" and _is_restricted_video(response, context):
+        if (
+            allow_json
+            and resource == "video"
+            and _is_restricted_video(response, context)
+        ):
             msg = f"Kick video {context!r} requires a channel subscription (HTTP 403)."
             raise KickVideoRestricted(msg)
         _raise_for_challenge(response, context)

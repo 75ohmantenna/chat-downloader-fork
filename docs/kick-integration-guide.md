@@ -198,8 +198,17 @@ the edges of the window.
   credential-shaped user headers and cookies from the main origin.
 - `http_session.py`: constructs the client's isolated curl-cffi,
   cloudscraper, or requests transport and defines its narrow session Protocol.
-- `http_response.py`: decoded HTTP body limits before buffering or parsing,
-  using bounded response hooks or a synchronous native content callback.
+- `http_response.py` enforces decoded body limits before parsing. Requests
+  and cloudscraper use the [shared HTTP reader](python-api-reference.md#chatdownloader)
+  with Kick's smaller body limits. On curl-cffi, libcurl handles wire framing
+  and a synchronous callback bounds the encoded body. Kick checks the reported
+  status, header fields, [content encoding](#cloudflare-dependency) and
+  text encoding before applying native cookie changes or interpreting JSON.
+  History pages must also be valid UTF-8 regardless of the declared charset.
+  Libcurl can normalize folded headers and remove chunk extensions before
+  the client sees them. The shared Requests reader checks those bytes directly.
+  Framing errors detected by Kick raise a retryable `KickServerError`
+  without including reply data.
 - `websocket_transport.py`: the *only* module that imports `websocket-client`.
   Exposes a small parsing-free interface (`connect` / `subscribe` / `recv` /
   `send_pong` / `close`) plus the `read_frames` generator. The connector is
@@ -574,10 +583,11 @@ Internal limits are independent of `max_messages`, which limits chronological
 output rather than reverse-history collection. Wire and replay resource errors
 stop capture explicitly and leave history incomplete; live preload and recovery
 do not downgrade a resource rejection into another best-effort request.
-Kick bounds decoded HTTP bodies before full buffering or JSON parsing.
+Kick bounds decoded HTTP bodies before JSON parsing. Its curl-cffi path also
+limits the encoded body after HTTP transfer framing.
 The smaller HTTP limit applies to channel, VOD and clip metadata, public
-snapshots, and realtime negotiation and token responses. String escaping and hashing use bounded chunks, and the
-spool checks expansion limits before writing.
+snapshots, and realtime negotiation and token responses. String escaping and
+hashing use bounded chunks, and the spool checks expansion limits before writing.
 
 | Resource | Limit |
 | --- | --- |
@@ -588,6 +598,7 @@ spool checks expansion limits before writing.
 | Merged socket publication queue | 1,024 frames and 64 MiB of wire payload |
 | Decoded history HTTP response | 8 MiB |
 | Decoded metadata, snapshot, or realtime HTTP response | 2 MiB |
+| Encoded curl-cffi HTTP body | Corresponding decoded limit plus 64 KiB |
 | Serialized replay record, including newline | 16 MiB |
 | Serialized replay page | 64 MiB |
 | Total replay spool | 512 MiB |
@@ -798,12 +809,28 @@ environments diagnosable:
 The package requires curl-cffi 0.17.1 or later. The offline transport checks
 require libcurl 8.23.0 or later. When the corresponding decoders are
 available, they also require at least Brotli 1.2.1 and Zstandard 1.6.0.
-They exercise valid identity, gzip, Brotli, and supported Zstandard JSON
-responses through the real Kick session. Standard installations retain
-automatic response decoding and require certifi 2026.11.20 or later.
+They exercise the session's native identity, gzip, Brotli and supported
+Zstandard decoders directly. Standard installations require certifi
+2026.11.20 or later.
 Curl-cffi also honors custom CA configuration and can select Python's default
 trust store. Refresh any configured operating-system or custom bundles
 separately; upgrading certifi does not replace those stores.
+
+Kick JSON requests through curl-cffi set a single `Accept-Encoding: gzip`
+header, overriding custom encoding preferences for those requests. They accept
+uncompressed replies or one complete gzip member. The client checks its
+checksum, size and end of stream before parsing JSON. A truncated member,
+trailing data or a second member on HTTP 200 raises `KickServerError` under
+the existing retry policy. An empty, stacked or unsupported coding on HTTP 200
+raises `KickError` without an HTTP retry. Repeated encoding fields are framing
+errors. The client never falls back to automatic decompression.
+
+The native client discards cookie changes on framing, decoding, text and size
+failures, redirects and HTTP 423. Cookie updates precede JSON schema checks.
+On overflow, a bounded decoded prefix may still
+identify an HTML challenge. The client requires a verified body for
+subscriber-only and forward-history JSON checks. A corrupt body on HTTP 429
+or 5xx preserves status handling and the parsed `Retry-After` delay.
 
 When a response body looks like a challenge page (Cloudflare markers, or an HTML
 body where JSON was expected) or returns HTTP 403, the client raises

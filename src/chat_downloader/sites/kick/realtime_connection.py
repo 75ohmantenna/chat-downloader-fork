@@ -127,7 +127,7 @@ class KickRealtimeClient:
             "realtime_auth" if path == "/auth/connection" else "realtime_connection"
         )
         try:
-            response, response_exceeded = fetch_bounded_response(
+            response, body_error = fetch_bounded_response(
                 self._session,
                 "POST",
                 _BASE + path,
@@ -148,7 +148,7 @@ class KickRealtimeClient:
             response,
             context="realtime",
             resource="realtime",
-            response_exceeded=response_exceeded,
+            body_error=body_error,
         )
         data = _decode_json(response, context="realtime", resource="realtime")
         if not isinstance(data, dict):

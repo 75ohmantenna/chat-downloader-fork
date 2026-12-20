@@ -35,6 +35,8 @@ def create_kick_session(
         session = _try_cloudscraper()
     if session is None:
         session = _make_plain_session()
+    if isinstance(session, requests.sessions.Session):
+        session.headers["Accept-Encoding"] = "gzip, deflate"
     session.trust_env = trust_env
     if proxy:
         session.proxies.update(proxy)

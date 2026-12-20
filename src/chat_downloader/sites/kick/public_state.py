@@ -106,7 +106,7 @@ class KickPublicState:
         started = monotonic()
         status = "transport_error"
         try:
-            response, response_exceeded = fetch_bounded_response(
+            response, body_error = fetch_bounded_response(
                 self._session,
                 "GET",
                 url,
@@ -124,7 +124,7 @@ class KickPublicState:
             response,
             context="public state",
             resource="realtime",
-            response_exceeded=response_exceeded,
+            body_error=body_error,
         )
         return _decode_json(response, context="public state", resource="realtime")
 
