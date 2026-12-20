@@ -27,7 +27,7 @@ from urllib3.connectionpool import HTTPConnectionPool
 from urllib3.util import Timeout
 
 from chat_downloader.errors import ParsingError
-from chat_downloader.sites import http_deadline, http_policy
+from chat_downloader.sites import http_content, http_deadline, http_policy
 from chat_downloader.sites.session import ChatDownloaderSession
 from chat_downloader.sites.youtube.client_requests_continuation import (
     _get_continuation_info,
@@ -108,6 +108,10 @@ def local_http():
                     mode = state.mode
                     state.stop.wait(state.response_delay)
                     try:
+                        if mode == "raw":
+                            self.close_connection = True
+                            self.wfile.write(state.body)
+                            return
                         if mode == "headers":
                             self.wfile.write(b"HTTP/1.1 200 OK\r\nX-Trickle: ")
                         else:
@@ -385,6 +389,7 @@ def test_unsupported_coding_fails_before_decoding_and_cannot_be_bypassed_by_hook
             )
         assert "PRIVATE_BODY_SENTINEL" not in str(error.value)
         assert calls == []
+        assert http.get_cookie("sample") is None
         assert closed_responses[-1].raw.closed
     finally:
         http.close()
@@ -748,13 +753,12 @@ def test_deflate_empty_blocks_cannot_retain_unbounded_fallback_history(
 ):
     server = local_http()
     server.encoding = "deflate"
-    # Valid zlib header followed by non-final, empty stored blocks. urllib3
-    # otherwise retains every byte while deciding whether raw-deflate fallback
-    # is required, and read1 does not return until decoded output or EOF.
+    # A zlib header and non-final empty blocks consume input without output.
+    # The bounded reader must not retain them for speculative raw fallback.
     server.body = b"\x78\x9c" + b"\x00\x00\x00\xff\xff" * 40000
     # Allow for the fixture headers, socket read-ahead and the first body read
     # so the wire quota can only trip after the decoder has received data.
-    wire_limit = 1024 + io.DEFAULT_BUFFER_SIZE + http_policy._READ_BYTES
+    wire_limit = 1024 + io.DEFAULT_BUFFER_SIZE + http_content.READ_BYTES
     assert len(server.body) > wire_limit
     monkeypatch.setattr(http_deadline, "MAX_WIRE_BYTES", wire_limit)
     http = _http()
@@ -763,9 +767,8 @@ def test_deflate_empty_blocks_cannot_retain_unbounded_fallback_history(
             http.get(server.url)
         response = closed_responses[-1]
         assert response.raw.closed
-        assert response.raw._decoder is not None
-        retained = getattr(response.raw._decoder, "_first_try_data", b"")
-        assert len(retained) <= wire_limit
+        assert 0 < response.raw.tell() <= wire_limit
+        assert response.raw._decoder is None
     finally:
         http.close()
 

@@ -274,6 +274,8 @@ parsing subpackages. The Kick table lists individual parsers.
 | `session.py` | `ChatDownloaderSession`: cohesive HTTP adapter, timeout, proxy, header/profile, cookie, and close ownership |
 | `cookie_file.py` | UTF-8 Netscape cookie-file parsing with fixed errors for malformed content |
 | `http_policy.py` | Provider-neutral Requests adapters and response consumption with decoded-body byte limits, completion deadlines, and cooperative read cancellation |
+| `http_content.py` | Bounded decompression with gzip and deflate completion checks |
+| `http_framing.py` | HTTP/1.x status, header, chunk and trailer checks, plus response metadata and text validation |
 | `http_deadline.py` | Shared monotonic request budgets, bounded wire consumption, and cooperative socket-read ownership |
 | `http_tls.py` | Budget-aware receive boundary beneath HTTPS-proxy nested TLS |
 | `http_socks.py` | Budget-aware SOCKS connection negotiation without process-global socket changes |

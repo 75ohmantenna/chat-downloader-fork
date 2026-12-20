@@ -4,8 +4,6 @@
 
 from __future__ import annotations
 
-import http.client
-import io
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, cast
 from urllib.parse import urljoin, urlsplit
@@ -22,15 +20,15 @@ from urllib3.contrib.socks import (
     SOCKSHTTPSConnectionPool,
     SOCKSProxyManager,
 )
-from urllib3.exceptions import HTTPError
 from urllib3.poolmanager import PoolManager, ProxyManager
 from urllib3.util import Timeout
 
 from chat_downloader.errors import ParsingError
-from chat_downloader.sites.http_deadline import (
-    DeadlineReader,
-    current_budget,
-    request_budget,
+from chat_downloader.sites.http_content import decoded_chunks
+from chat_downloader.sites.http_deadline import current_budget, request_budget
+from chat_downloader.sites.http_framing import (
+    FramedResponse,
+    validate_text,
 )
 from chat_downloader.sites.http_socks import SOCKSDeadlineMixin
 from chat_downloader.sites.http_tls import HTTPSProxyDeadlineMixin
@@ -41,7 +39,6 @@ from chat_downloader.sites.http_waits import (
 )
 
 if TYPE_CHECKING:
-    import socket
     from typing import Protocol
     from weakref import ReferenceType
 
@@ -58,32 +55,9 @@ if TYPE_CHECKING:
 
 
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
-_READ_BYTES = 64 * 1024
 _ACTIVE_SESSION: ContextVar[requests.Session | None] = ContextVar(
     "bounded_http_session", default=None
 )
-
-
-class _ResponseSocket:
-    def __init__(self, sock: socket.socket) -> None:
-        self._socket = sock
-
-    def makefile(self, _mode: str) -> io.BufferedReader:
-        """Supply http.client with a deadline-aware buffered reader."""
-        return io.BufferedReader(DeadlineReader(self._socket))
-
-
-class _DeadlineResponse(http.client.HTTPResponse):
-    def __init__(
-        self,
-        sock: socket.socket,
-        debuglevel: int = 0,
-        method: str | None = None,
-        url: str | None = None,
-    ) -> None:
-        super().__init__(
-            cast("socket.socket", _ResponseSocket(sock)), debuglevel, method, url
-        )
 
 
 # Built-in pool classes are a fixed vocabulary; custom classes have weak keys
@@ -152,7 +126,7 @@ def _bounded_pool(pool: type[HTTPConnectionPool]) -> type[HTTPConnectionPool]:
     bounded_connection = type(
         f"Bounded{connection.__name__}",
         tuple(bases),
-        {"response_class": _DeadlineResponse},
+        {"response_class": FramedResponse},
     )
     bounded_pool = type(
         f"Bounded{pool.__name__}",
@@ -177,6 +151,10 @@ def _configure_manager(manager: PoolManager) -> None:
         manager.clear()
         # The deadline subclasses preserve each original pool's base class.
         manager.pool_classes_by_scheme = bounded  # ty: ignore[invalid-assignment]
+
+
+class _DecodedLimit(ParsingError):
+    """The declared representation was readable but exceeded the local limit."""
 
 
 class _BoundedAdapter(HTTPAdapter):
@@ -227,9 +205,9 @@ class _BoundedAdapter(HTTPAdapter):
         response = super().build_response(req, resp)
         try:
             return _buffer_response(response)
-        except BaseException:
-            # Requests normally extracts cookies before consuming the body.
-            # Preserve that ordering's result when bounded consumption fails.
+        except _DecodedLimit:
+            # Preserve the session's existing cookie policy for local overflow.
+            # Malformed or unsupported responses never take this path.
             session = _ACTIVE_SESSION.get()
             if session is not None:
                 extract_cookies_to_jar(session.cookies, req, resp)
@@ -320,41 +298,21 @@ def redirect_destination(
 def _buffer_response(response: requests.Response) -> requests.Response:
     """Materialize only a bounded decoded body, always releasing its response."""
     try:
-        budget = current_budget()
-        budget.remaining()
+        current_budget().remaining()
         if 300 <= response.status_code < 400:
-            # requests prepares Response.next even with allow_redirects=False,
-            # consuming the body in resolve_redirects. Close before that path.
-            content = b""
+            # Requests prepares Response.next even with allow_redirects=False.
+            response._content = b""
             response.raw.close()
         else:
-            encoding = (
-                response.headers.get("Content-Encoding", "").strip().lower()
-                or "identity"
-            )
-            if encoding not in {"identity", "gzip", "x-gzip", "deflate"}:
-                msg = "Unsupported provider HTTP content encoding."
-                raise ParsingError(msg)
-            content_buffer = bytearray()
-            while True:
-                budget.remaining()
-                chunk = response.raw.read1(
-                    min(_READ_BYTES, MAX_RESPONSE_BYTES - len(content_buffer) + 1),
-                    decode_content=True,
-                )
-                budget.remaining()
-                if not chunk:
-                    break
-                if len(chunk) > MAX_RESPONSE_BYTES - len(content_buffer):
+            content = bytearray()
+            for chunk in decoded_chunks(response, MAX_RESPONSE_BYTES):
+                if len(chunk) > MAX_RESPONSE_BYTES - len(content):
                     msg = "Provider HTTP decoded response exceeds the 16 MiB limit."
-                    raise ParsingError(msg)
-                content_buffer.extend(chunk)
-            content = bytes(content_buffer)
-        response._content = content
+                    raise _DecodedLimit(msg)
+                content.extend(chunk)
+            validate_text(content, response.encoding)
+            response._content = bytes(content)
         response._content_consumed = True
-    except HTTPError:
-        msg = "Unable to read provider HTTP response."
-        raise requests.exceptions.ConnectionError(msg) from None
     finally:
         response.close()
     return response

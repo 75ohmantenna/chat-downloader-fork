@@ -112,6 +112,11 @@ class DeadlineReader(io.RawIOBase):
         self._timeout = sock.gettimeout()
         self._received = 0
 
+    @property
+    def received(self) -> int:
+        """Return the wire byte count, including buffered read-ahead."""
+        return self._received
+
     def readable(self) -> bool:
         """Allow buffered readers to consume this socket stream."""
         return True

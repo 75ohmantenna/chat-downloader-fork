@@ -209,13 +209,11 @@ before transport. Initial pages follow at most five same-origin HTTPS redirects;
 provider API requests reject redirects. Matched HTTP channel `/live` shortcuts
 are reconstructed as canonical HTTPS requests before credentials are sent.
 
-Shared YouTube/Twitch HTTP requests stream and decode at most 16 MiB before any
-HTML or JSON parsing. Gzip and deflate are advertised; unsupported or stacked
-content encodings fail explicitly before decoding. A second 32 MiB HTTP-wire
-quota, including headers and chunk framing, bounds retained compressed decoder
-input even when a deflate stream produces no output. Oversized decoded bodies
-or wire input raise `ParsingError`, including compressed bodies with a small
-wire size.
+Shared YouTube/Twitch HTTP requests enforce a 16 MiB decoded limit before
+HTML or JSON parsing. The [shared HTTP reader](python-api-reference.md#chatdownloader)
+checks gzip and deflate completion and rejects unsupported or stacked codings.
+A second 32 MiB HTTP-wire quota includes headers and chunk framing, even when
+compressed input produces no output. Exceeding either limit raises `ParsingError`.
 Responses are released on success, redirect rejection, decode errors, deadline
 expiry, and timed-worker cancellation; a failed request does not close its
 reusable session.

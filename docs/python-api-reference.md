@@ -82,9 +82,30 @@ YouTube SID promotion preserves the selected cookie's scope and does not extend
 its existing expiration. Provider API requests reject HTTP redirects; YouTube
 initial pages permit at most five same-origin HTTPS redirects.
 
-Shared YouTube/Twitch requests consume at most 16 MiB of decoded HTTP body before
-`.text` or `.json()` can parse it. Gzip and deflate are supported; unsupported
-or stacked content encodings and decoded-body overflow raise `ParsingError`.
+The shared Requests transport checks HTTP/1.0 and HTTP/1.1 replies before
+response hooks run. It rejects malformed status lines, invalid field names,
+forbidden control bytes, repeated or nondecimal `Content-Length`, conflicting
+length and transfer coding, malformed chunk extensions and invalid trailers.
+It also rejects invalid cookie lifetimes and ambiguous charset declarations. Each field
+block permits up to 99 fields and 128 KiB in total, with a 64 KiB line limit.
+The reader rejects surplus bytes already buffered with the headers and never
+waits for extra bytes beyond a declared length. Framing violations raise
+`ParsingError` without including response data. An early disconnect can
+instead raise a Requests connection error.
+
+For responses with a selected text encoding, the downloader accepts UTF-8,
+ASCII, Latin-1 and Windows-1252. It rejects invalid UTF-8, raw NUL and escape
+bytes, and unsupported character sets before passing text to provider code.
+Escaped characters in JSON strings remain valid.
+
+Shared YouTube/Twitch requests retain at most 16 MiB of decoded HTTP body before
+`.text` or `.json()` can parse it. The decoder checks one extra byte for overflow.
+Every gzip member must finish. Deflate accepts a zlib wrapper or raw DEFLATE
+and rejects trailing bytes. Unsupported or stacked content encodings,
+incomplete streams and decoded-body overflow raise `ParsingError`. A decoder
+error can also raise a Requests connection error. Malformed and unsupported
+replies do not update session cookies. A local decoded-size rejection retains
+the existing Requests cookie behavior.
 A separate 32 MiB HTTP-wire quota, including headers and framing, also bounds
 compressed decoder input that produces no output.
 Responses are released on every exit, while their owning sessions remain
