@@ -104,6 +104,12 @@ def _sleep_delay(seconds: float, sleep: Callable[[float], None]) -> None:
     _check_polling_cancelled()
 
 
+def _timed_wait_text(seconds: float, *, interruptible: bool) -> str:
+    """Describe a resolved delay and any available terminal shortcut."""
+    shortcut = " or press Enter" if interruptible else ""
+    return f"(sleep for {seconds}s{shortcut})"
+
+
 @dataclass(frozen=True)
 class RetryPolicy:
     """Unified retry policy for backoff and retry decision logic."""
@@ -128,18 +134,18 @@ class RetryPolicy:
     def sleep_text(
         self, attempt_number: int, *, interruptible: bool | None = None
     ) -> str:
-        """Return human-readable sleep text used in retry logs."""
+        """Preview policy settings without checking stdin or reserving jitter.
+
+        Use the wait callback to log the actual delay and terminal shortcut.
+        """
         seconds = self.sleep_seconds(attempt_number)
         if seconds is None:
             if isinstance(self.retry_timeout, (int, float)) and self.retry_timeout < 0:
                 return "(press Enter to continue)"
             return ""
-        use_interruptible = (
-            self.interruptible_retry if interruptible is None else interruptible
-        )
-        if use_interruptible:
-            return f"(sleep for {seconds}s or press Enter)"
-        return f"(sleep for {seconds}s)"
+        if interruptible is None:
+            interruptible = self.interruptible_retry
+        return _timed_wait_text(seconds, interruptible=interruptible)
 
     def wait(
         self,
@@ -148,36 +154,51 @@ class RetryPolicy:
         interruptible: bool | None = None,
         sleep_func: Callable[[float], None] | None = None,
         server_minimum: float | None = None,
+        on_wait: Callable[[str], None] | None = None,
     ) -> None:
-        """Wait without allowing Enter to bypass a valid server minimum."""
+        """Report the selected wait, then honor any mandatory server delay.
+
+        If supplied, on_wait receives the description before sleeping or
+        prompting. An exception from that callback aborts the retry.
+        """
         _check_polling_cancelled()
         seconds = self.sleep_seconds(attempt_number)
         minimum = _finite_delay(server_minimum) or 0.0
         sleep = sleep_func or (
             time.sleep if _POLLING_STOP_EVENT.get() is None else polling_sleep
         )
-        if minimum > 0:
-            _sleep_delay(max(seconds or 0.0, minimum), sleep)
-            if seconds is not None:
-                return
         if seconds is None:
-            if not stdin_is_interactive():
-                msg = "Manual retry requires an interactive terminal."
-                raise ChatDownloaderError(msg)
-            try:
-                timed_input(prompt="Press Enter to continue...")
-            except EOFError as error:
-                msg = "Manual retry input closed before Enter was pressed."
-                raise ChatDownloaderError(msg) from error
-            _check_polling_cancelled()
+            if on_wait is not None:
+                prefix = f"sleep for {minimum}s then " if minimum else ""
+                on_wait(f"({prefix}require interactive input)")
+            if minimum:
+                _sleep_delay(minimum, sleep)
+            _wait_for_enter()
             return
 
-        use_interruptible = (
+        # Sample jitter once and report the same delay that we apply.
+        seconds = max(seconds, minimum)
+        allow_enter = (
             self.interruptible_retry if interruptible is None else interruptible
         )
-        if use_interruptible and stdin_is_interactive():
+        can_skip = not minimum and allow_enter and stdin_is_interactive()
+        if on_wait is not None:
+            on_wait(_timed_wait_text(seconds, interruptible=can_skip))
+        if can_skip:
             timed_input(seconds)
             _check_polling_cancelled()
             return
-
         _sleep_delay(seconds, sleep)
+
+
+def _wait_for_enter() -> None:
+    """Prompt only after any mandatory server delay has elapsed."""
+    if not stdin_is_interactive():
+        msg = "Manual retry requires an interactive terminal."
+        raise ChatDownloaderError(msg)
+    try:
+        timed_input(prompt="Press Enter to continue...")
+    except EOFError as error:
+        msg = "Manual retry input closed before Enter was pressed."
+        raise ChatDownloaderError(msg) from error
+    _check_polling_cancelled()

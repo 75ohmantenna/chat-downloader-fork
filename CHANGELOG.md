@@ -10,6 +10,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Fixes
 
+- Show the selected delay in retry and reconnect logs, including jitter
+  and server minimums. Offer the Enter shortcut only when available.
 - Measure gaps in Kick reconnect history from the rounded start of the
   query, so the first recovered second no longer triggers a false gap or
   inflates the reported interval.

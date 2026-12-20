@@ -349,9 +349,13 @@ def test_manual_enter_waits_until_server_minimum_has_elapsed(monkeypatch):
         lambda **kwargs: events.append(("input", kwargs)),
     )
     RetryPolicy(retry_timeout=-1).wait(
-        1, server_minimum=5, sleep_func=lambda delay: events.append(("sleep", delay))
+        1,
+        server_minimum=5,
+        sleep_func=lambda delay: events.append(("sleep", delay)),
+        on_wait=lambda text: events.append(("log", text)),
     )
     assert events == [
+        ("log", "(sleep for 5.0s then require interactive input)"),
         ("sleep", 5.0),
         ("input", {"prompt": "Press Enter to continue..."}),
     ]
@@ -359,9 +363,11 @@ def test_manual_enter_waits_until_server_minimum_has_elapsed(monkeypatch):
 
 def test_server_zero_still_allows_interactive_local_backoff(monkeypatch):
     entered = Mock()
+    log = Mock()
     monkeypatch.setattr(retry_utils, "stdin_is_interactive", lambda: True)
     monkeypatch.setattr(retry_utils, "timed_input", entered)
-    RetryPolicy(retry_timeout=2).wait(1, server_minimum=0)
+    RetryPolicy(retry_timeout=2).wait(1, server_minimum=0, on_wait=log)
+    log.assert_called_once_with("(sleep for 2.0s or press Enter)")
     entered.assert_called_once_with(2.0)
 
 
@@ -413,13 +419,15 @@ def test_server_minimum_does_not_sleep_when_already_cancelled():
     stopped = threading.Event()
     stopped.set()
     sleep = Mock()
+    log = Mock()
     token = _POLLING_STOP_EVENT.set(stopped)
     try:
         with pytest.raises(_PollingCancelled):
-            RetryPolicy().wait(1, server_minimum=5, sleep_func=sleep)
+            RetryPolicy().wait(1, server_minimum=5, sleep_func=sleep, on_wait=log)
     finally:
         _POLLING_STOP_EVENT.reset(token)
     sleep.assert_not_called()
+    log.assert_not_called()
 
 
 def test_integer_delays_round_up_rather_than_retry_early():

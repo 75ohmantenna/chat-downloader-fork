@@ -301,8 +301,10 @@ such as `--logging` are defined in `cli_args.py`.
 - `--max_attempts` defaults to 15 attempts per retry loop, including the first
   attempt.
 - `--retry_timeout` sets the retry delay in seconds. The default uses exponential
-  backoff. Use `0` to retry immediately or a negative value to wait for input
-  from an interactive terminal.
+  backoff. The base delay starts at zero, then doubles from one second
+  up to 60 seconds. Only the default backoff adds up to half a second of
+  random jitter per wait. Use `0` to retry immediately or a negative value
+  to wait for input from an interactive terminal.
 - `--interruptible_retry` defaults to true and lets an interactive user press
   Enter to skip supported timed retry waits. Pass `--interruptible_retry false`
   to disable that shortcut. Timed YouTube HTTP request retries wait out their
@@ -312,8 +314,9 @@ such as `--logging` are defined in `cli_args.py`.
   line. It preserves any following line already decoded by Python.
 
 HTTP retries honor valid `Retry-After` integer seconds and HTTP dates as a
-minimum wait, alongside the configured backoff or fixed retry delay. Enter
-cannot shorten that minimum; manual retry prompts appear only after it.
+minimum wait, alongside the configured backoff or fixed retry delay. A
+positive server minimum disables the Enter shortcut for the full timed
+wait. For manual retries, the prompt appears after the minimum elapses.
 Capture cancellation still interrupts the wait, and server hints do not add
 attempts to the configured retry budget. Invalid hints use the normal policy.
 

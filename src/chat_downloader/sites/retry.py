@@ -61,23 +61,20 @@ def retry(
     elif not isinstance(text, (tuple, list)):
         text = [text]
 
-    sleep_text = policy.sleep_text(attempt_number, interruptible=interruptible_retry)
-
-    retry_text = f"Retry #{attempt_number}/{max_attempts} {sleep_text}."
-
-    if isinstance(error, Exception):
-        retry_text += f" {error} ({error.__class__.__name__})"
-
-    if isinstance(error, JSONDecodeError):
-        log("debug", f"JSONDecodeError at pos={error.pos!r}")
-
-    log("warning", [*text, retry_text])
+    def report_wait(description: str) -> None:
+        retry_text = f"Retry #{attempt_number}/{max_attempts} {description}."
+        if isinstance(error, Exception):
+            retry_text += f" {error} ({error.__class__.__name__})"
+        if isinstance(error, JSONDecodeError):
+            log("debug", f"JSONDecodeError at pos={error.pos!r}")
+        log("warning", [*text, retry_text])
 
     policy.wait(
         attempt_number,
         interruptible=interruptible_retry,
         sleep_func=polling_sleep,
         server_minimum=get_retry_after(error),
+        on_wait=report_wait,
     )
 
 
@@ -102,14 +99,17 @@ def wait_for_reconnect(
         )
         raise RetriesExceeded(msg) from error
 
-    log(
-        "debug",
-        f"{provider} connection interrupted; reconnect "
-        f"{attempt_number}/{policy.max_attempts} {policy.sleep_text(attempt_number)}. "
-        f"{type(error).__name__}: {error}",
-    )
+    def report_wait(description: str) -> None:
+        log(
+            "debug",
+            f"{provider} connection interrupted; reconnect "
+            f"{attempt_number}/{policy.max_attempts} {description}. "
+            f"{type(error).__name__}: {error}",
+        )
+
     policy.wait(
         attempt_number,
         sleep_func=polling_sleep,
         server_minimum=get_retry_after(error),
+        on_wait=report_wait,
     )

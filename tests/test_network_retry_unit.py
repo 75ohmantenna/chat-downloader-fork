@@ -28,7 +28,7 @@ from chat_downloader.utils.retry_utils import RetryPolicy
 @pytest.mark.parametrize(
     ("attempt", "retry_timeout", "expected"),
     [
-        (1, None, 0.0),  # first retry: no sleep
+        (1, None, 0.0),  # First retry has only jitter, fixed to zero below.
         (2, None, 1.0),  # second retry: 2^0 = 1 s
         (3, None, 2.0),  # third retry:  2^1 = 2 s
         (4, None, 4.0),  # fourth retry: 2^2 = 4 s
