@@ -28,6 +28,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   its limit, including a rejected initial request.
 - Preserve the interruption reason during automatic verification of partial
   Kick captures, including stops while delivering recovered history.
+- Check timed worker completion before copying provider counters so the last
+  prefetched message cannot cause a false verification failure.
 
 ### Security
 

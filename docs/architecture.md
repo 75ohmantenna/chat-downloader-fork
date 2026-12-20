@@ -92,8 +92,11 @@ reconciled with records that crossed an overall or inactivity deadline and were
 intentionally excluded from output. `deadline_prefetch_count_complete` is false
 when bounded shutdown returns while the provider worker is still advancing; in
 that case the recorded count is a frozen lower bound, even if the worker finishes
-later. The run result, inspection, manifest, and debug summary share that one
-observation. This is the common Ctrl-C/SIGTERM and early-stop cleanup path.
+later. The runtime checks worker completion before copying provider counters
+so a final prefetch count includes only emissions already visible to that copy.
+With an incomplete count the provider copy may include newer emissions.
+The run result, inspection, manifest, and debug summary share these observations.
+This is the common Ctrl-C/SIGTERM and early-stop cleanup path.
 Provider diagnostics remain available on the returned `Chat` and appear in
 debug summaries, including failed runs; normal message output and file formats
 are unchanged.

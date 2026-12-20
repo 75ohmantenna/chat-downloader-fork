@@ -565,8 +565,10 @@ def _execute_run(  # noqa: C901 — one capture error/finalization lifecycle
                 log("error", result.error_message)
                 checkpoint_bound = False
                 verification_bound = False
-            result.observe_provider(chat, downloader)
+            # A worker may finish after the bounded join. Observe finality first
+            # so a final prefetch count cannot include a later, uncounted emission.
             result.observe_shutdown(chat)
+            result.observe_provider(chat, downloader)
             result.elapsed_seconds = monotonic() - started
             phase = "verification"
             _verify_capture_outputs(

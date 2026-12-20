@@ -323,7 +323,12 @@ def test_run_console_cache_limit_leaves_txt_cache_unchanged(
     assert path.read_text().splitlines() == ["one", "two"]
 
 
-def test_execute_run_marks_deadline_prefetch_summary_incomplete(downloader, logged):
+@pytest.mark.parametrize(
+    "complete", [False, True], ids=["still-running", "just-exited"]
+)
+def test_execute_run_freezes_prefetch_before_provider_counters(
+    downloader, logged, monkeypatch, complete
+):
     advance_started = threading.Event()
     allow_item = threading.Event()
     non_emission_counts = {"invalid messages": 0}
@@ -344,6 +349,20 @@ def test_execute_run_marks_deadline_prefetch_summary_incomplete(downloader, logg
         yield {"message_type": "text_message", "message_id": "late"}
 
     timed_source = TimedGenerator(blocked_source())
+    original_summary = timed_source.deadline_prefetch_summary
+
+    def observe_worker_exit():
+        allow_item.set()
+        timed_source._worker.join(timeout=5)
+        return original_summary()
+
+    if complete:
+        monkeypatch.setattr(
+            timed_source, "deadline_prefetch_summary", observe_worker_exit
+        )
+        observed["live_emitted_count"] = 1
+        observed["non_emission_counts"] = {"invalid messages": 1}
+        observed["malformed_event_type_counts"] = {"text_message": 1}
     try:
         assert advance_started.wait(timeout=5)
         timed_source._timeout_deadline = 0.0
@@ -353,23 +372,23 @@ def test_execute_run_marks_deadline_prefetch_summary_incomplete(downloader, logg
         assert result.success is True
         assert result.message_count == 0
         summary = _summary(logged)
-        assert summary["prefetched_after_deadline_count"] == 0
-        assert summary["deadline_prefetch_count_complete"] is False
+        assert summary["prefetched_after_deadline_count"] == int(complete)
+        assert summary["deadline_prefetch_count_complete"] is complete
         assert summary["provider_diagnostics"] == observed
     finally:
         allow_item.set()
         timed_source._worker.join(timeout=5)
 
     assert not timed_source._worker.is_alive()
-    assert timed_source.deadline_prefetch_summary() == (1, True)
+    assert original_summary() == (1, True)
     assert diagnostics == {
         "live_emitted_count": 1,
         "non_emission_counts": {"invalid messages": 1},
         "malformed_event_type_counts": {"text_message": 1},
     }
     assert result.provider_diagnostics == observed
-    assert result.prefetched_after_deadline_count == 0
-    assert result.deadline_prefetch_count_complete is False
+    assert result.prefetched_after_deadline_count == int(complete)
+    assert result.deadline_prefetch_count_complete is complete
     assert _summary(logged)["provider_diagnostics"] == observed
 
 

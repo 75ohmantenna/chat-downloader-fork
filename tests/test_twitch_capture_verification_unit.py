@@ -206,6 +206,33 @@ def test_all_reports_share_one_shutdown_deadline_observation(tmp_path, monkeypat
     assert result.deadline_prefetch_count_complete is False
 
 
+def test_final_prefetch_includes_emission_at_worker_completion(tmp_path):
+    class FinalEmission(LiveDownloader):
+        def get_chat(self, **kwargs):
+            chat = super().get_chat(**kwargs)
+
+            def observe_completion():
+                # Model the last worker emission just before observing its exit.
+                for name in (
+                    "received_irc_frame_count",
+                    "parsed_irc_message_count",
+                    "live_emitted_count",
+                ):
+                    chat.diagnostics[name] += 1
+                return 1, True
+
+            chat.chat.deadline_prefetch_summary = observe_completion
+            return chat
+
+    result = execute_run(FinalEmission, **_params(tmp_path))
+    assert result.message_count == 1
+    assert result.prefetched_after_deadline_count == 1
+    assert result.deadline_prefetch_count_complete
+    assert result.provider_diagnostics["live_emitted_count"] == 2
+    assert result.provider_inspection["run_accounting"]["emitted_minus_records"] == 0
+    assert result.success
+
+
 def test_inspection_error_does_not_mask_partial_capture_failure(tmp_path):
     class Failed(LiveDownloader):
         failure = ValueError("primary")
