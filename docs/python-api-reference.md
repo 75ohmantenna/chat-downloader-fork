@@ -116,8 +116,14 @@ configured connect plus read timeouts. The configured read timeout remains an
 inactivity limit, not a 0.1-second polling timeout. Timed-worker cancellation is
 checked during socket reads, SOCKS negotiation, nested HTTPS-proxy TLS reads,
 urllib3 retry sleeps, and blocking connection-pool acquisition without spawning
-body-reader threads. Direct exposed-session requests share one budget across
-their complete redirect chain. Unused intermediate retry bodies close without
+body-reader threads. When an HTTPS proxy forwards an HTTP request, the
+shared Requests adapter applies the request's certificate verification
+settings to the connection to that proxy. The destination still uses HTTP.
+For a private CA, set the Requests session's `verify` to the path of the
+trusted CA bundle. Custom `cert_verify` hooks receive the proxy's HTTPS
+address for this forwarding case.
+Direct exposed-session requests share one budget across their complete
+redirect chain. Unused intermediate retry bodies close without
 being drained into memory. Host-specific adapter mounts retain supported
 Requests TLS, retry, and pool settings under the same bounds; custom senders,
 response builders, connection readers, retry implementations, and pool policies

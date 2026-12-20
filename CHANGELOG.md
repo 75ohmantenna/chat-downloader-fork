@@ -25,6 +25,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Security
 
+- Apply the configured certificate verification settings to HTTPS proxies
+  when the shared Requests adapter forwards HTTP requests.
 - Require urllib3 2.8.1 or later within the 2.x series for fixes to proxy
   header leaks on low-level redirects and denial of service in streamed
   responses.

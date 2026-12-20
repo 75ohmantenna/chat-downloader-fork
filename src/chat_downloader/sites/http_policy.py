@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, cast, override
 from urllib.parse import urljoin, urlsplit
 from weakref import WeakKeyDictionary, ref
 
@@ -179,6 +179,26 @@ class _DecodedLimit(ParsingError):
 
 
 class _BoundedAdapter(HTTPAdapter):
+    @override
+    def cert_verify(
+        self,
+        conn: HTTPConnectionPool,
+        url: str,
+        verify: bool | str,
+        cert: str | tuple[str, str] | None,
+    ) -> None:
+        """Apply the request's trust settings to the TLS peer for HTTP forwarding."""
+        # Requests chooses verification from the destination scheme. For HTTP
+        # over an HTTPS proxy, the pool instead connects to the proxy with TLS.
+        if (
+            url.lower().startswith("http://")
+            and isinstance(conn, HTTPSConnectionPool)
+            and conn.proxy is not None
+            and conn.proxy.scheme == "https"
+        ):
+            url = f"https://{conn.proxy.netloc}"
+        super().cert_verify(conn, url, verify, cert)
+
     def add_headers(self, request: requests.PreparedRequest, **_kwargs: object) -> None:
         """Offer gzip and deflate when the request omits Accept-Encoding."""
         super().add_headers(request, **_kwargs)

@@ -78,8 +78,8 @@ def local_http():
                     pass
 
                 def handle(self):
-                    # A test can close its client during a handshake or read.
-                    with suppress(ConnectionError):
+                    # Tests may reject this server's CA or close during a read.
+                    with suppress(ConnectionError, ssl.SSLError):
                         super().handle()
 
                 def do_POST(self):
@@ -391,6 +391,28 @@ def test_unsupported_coding_fails_before_decoding_and_cannot_be_bypassed_by_hook
         assert calls == []
         assert http.get_cookie("sample") is None
         assert closed_responses[-1].raw.closed
+    finally:
+        http.close()
+
+
+@pytest.mark.parametrize("tls", [False, True], ids=["forward", "tunnel"])
+def test_https_proxy_trust_is_checked_before_forwarding_or_connect(local_http, tls):
+    target = local_http(tls=tls)
+    proxy = local_http(tls=True)
+    http = ChatDownloaderSession(proxy=proxy.url, connect_timeout=1, read_timeout=1)
+    http.session.trust_env = False
+    try:
+        for attempt in range(2):
+            with pytest.raises(
+                requests.exceptions.RequestException, match="CERTIFICATE_VERIFY_FAILED"
+            ):
+                http.get(target.url)
+            assert len(proxy.requests) + len(proxy.tunnels) == attempt
+            if attempt == 0:
+                http.session.verify = str(TLS_FIXTURES / "certificate.pem")
+                assert http.get_json(target.url) == {"ok": True}
+                http.session.verify = True
+        assert len(target.requests) == int(tls)
     finally:
         http.close()
 
