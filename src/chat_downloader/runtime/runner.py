@@ -45,10 +45,7 @@ from .capture_verification import (
 )
 from .cli_bridge import categorize_parameters
 
-SITE_CHANGE_ERROR_HINT = (
-    "This usually means the site response changed. Re-run with "
-    "--logging debug for details."
-)
+DEBUG_RERUN_HINT = "Re-run with --logging debug for details."
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -74,12 +71,16 @@ def _select_testing_mode(run_config: RunConfig) -> TestingModes:
 def _classify_run_error(e: Exception) -> str:
     """Return the user-facing error string for a run-loop exception.
 
-    Parser, dispatch, and testing failures include site-change guidance;
-    connection failures use proxy or connection guidance. Other errors keep
+    Parser, dispatch, and testing failures include debug logging guidance.
+    Connection failures use proxy or connection guidance. Other errors keep
     their text.
     """
     if isinstance(e, (ChatGeneratorError, ParsingError, TestingException)):
-        return f"{e}. {SITE_CHANGE_ERROR_HINT}"
+        detail = str(e).rstrip()
+        if not detail:
+            return DEBUG_RERUN_HINT
+        separator = " " if detail.endswith((".", "!", "?", "…")) else ". "
+        return f"{detail}{separator}{DEBUG_RERUN_HINT}"
     if is_http_proxy_failure(e) or (
         isinstance(e, RetriesExceeded)
         and is_http_proxy_failure(e.__cause__ or e.__context__)

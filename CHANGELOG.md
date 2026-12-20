@@ -10,6 +10,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Fixes
 
+- Give neutral `--logging debug` guidance for parser, dispatch, and testing
+  errors. Avoid adding a second period or assuming the site changed.
 - Request compact JSON when starting YouTube chat so large mobile
   bootstrap responses can fit within the existing 16 MiB decoded body limit.
 - Recognize Twitch emote chest shares and gifted Drops summaries during

@@ -33,7 +33,7 @@ from chat_downloader.runtime.capture_manifest import RunManifest
 from chat_downloader.runtime.capture_verification import inspect_provider_capture
 from chat_downloader.runtime.chat_pipeline import _configure_timeouts
 from chat_downloader.runtime.runner import (
-    SITE_CHANGE_ERROR_HINT,
+    DEBUG_RERUN_HINT,
     RunResult,
     _log_run_summary,
     create_message_callback,
@@ -164,9 +164,9 @@ def test_run_result_preserves_existing_positional_field_order() -> None:
 @pytest.mark.parametrize(
     ("error", "fragment"),
     [
-        (ChatGeneratorError("gen"), SITE_CHANGE_ERROR_HINT),
-        (ParsingError("parse"), SITE_CHANGE_ERROR_HINT),
-        (RuntimeTestingException("test"), SITE_CHANGE_ERROR_HINT),
+        (ChatGeneratorError("gen"), DEBUG_RERUN_HINT),
+        (ParsingError("parse"), DEBUG_RERUN_HINT),
+        (RuntimeTestingException("test"), DEBUG_RERUN_HINT),
         (ConnectionError("offline"), "internet connection"),
         (RetriesExceeded("failed"), "failed"),
         (SiteNotSupported("no site"), "no site"),
@@ -194,6 +194,30 @@ def test_execute_run_reports_acquisition_errors(downloader, logged, error, fragm
         )
     assert _summary(logged)["success"] is False
     assert factory.instance.closed is True
+
+
+@pytest.mark.parametrize(
+    ("error", "prefix"),
+    [
+        (
+            ParsingError("Provider HTTP decoded response exceeds the 16 MiB limit."),
+            "Provider HTTP decoded response exceeds the 16 MiB limit. ",
+        ),
+        (ChatGeneratorError("Missing generator"), "Missing generator. "),
+        (RuntimeTestingException("Missing field!  "), "Missing field! "),
+        (ParsingError("Unexpected type?"), "Unexpected type? "),
+        (ParsingError("Truncated…"), "Truncated… "),
+        (ParsingError(), ""),
+        (ParsingError("  "), ""),
+    ],
+)
+def test_execute_run_adds_neutral_debug_hint(downloader, logged, error, prefix):
+    result = execute_run(downloader(error=error))
+
+    expected = prefix + "Re-run with --logging debug for details."
+    assert result.success is False
+    assert result.error_message == expected
+    assert ("error", expected) in logged
 
 
 def test_execute_run_reports_proxy_failure_after_retry_exhaustion(downloader, logged):
@@ -858,7 +882,7 @@ def test_execute_run_preserves_primary_error_when_cleanup_fails(downloader, logg
 
     assert result.success is False
     assert "generator failed" in result.error_message
-    assert SITE_CHANGE_ERROR_HINT in result.error_message
+    assert DEBUG_RERUN_HINT in result.error_message
     assert ("error", result.error_message) in logged
     for fragment in ("chat cleanup failed", "downloader cleanup failed"):
         assert any(
