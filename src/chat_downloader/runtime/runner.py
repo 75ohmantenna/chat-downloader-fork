@@ -55,6 +55,8 @@ if TYPE_CHECKING:
 
     from chat_downloader.sites.models import Chat
 
+    from .capture_evidence import CheckpointEvidence
+
 
 class _ClosableDownloader(Protocol):
     def close(self) -> None: ...
@@ -349,9 +351,7 @@ def _complete_run_record(
     run_config: RunConfig,
     result: RunResult,
     manifest: RunManifest | None,
-    checkpoint: CaptureCheckpoint | None,
-    *,
-    checkpoint_bound: bool,
+    evidence: CheckpointEvidence | None,
 ) -> None:
     """Finalize counts, completeness, manifest writing, and the summary log."""
     result.message_type_counts = dict(sorted(result.message_type_counts.items()))
@@ -366,14 +366,8 @@ def _complete_run_record(
         log("error", result.error_message)
     try:
         if manifest is not None and manifest.valid:
-            manifest.write(
-                chat,
-                result,
-                verified_artifacts=checkpoint.artifacts
-                if checkpoint is not None and checkpoint_bound
-                else None,
-            )
-    except (OSError, ValueError) as error:
+            manifest.write(chat, result, evidence=evidence)
+    except (ChatDownloaderError, OSError, ValueError) as error:
         result.success = False
         result.failure_stage = result.failure_stage or "manifest"
         message = f"Unable to write run manifest: {error}"
@@ -425,6 +419,7 @@ def _execute_run(  # noqa: C901 — one capture error/finalization lifecycle
     primary_error = False
     checkpoint = None
     manifest = None
+    manifest_evidence = None
     checkpoint_resources = ExitStack()
     checkpoint_bound = False
     verification_bound = False
@@ -474,6 +469,8 @@ def _execute_run(  # noqa: C901 — one capture error/finalization lifecycle
         if checkpoint is not None:
             checkpoint.bind(chat)
             checkpoint_bound = True
+            # Cleanup can disallow a save without invalidating the bound prefix.
+            manifest_evidence = checkpoint.manifest_evidence
         callback = create_message_callback(
             quiet=run_config.quiet,
             chat=chat,
@@ -583,14 +580,7 @@ def _execute_run(  # noqa: C901 — one capture error/finalization lifecycle
             )
 
             phase = "manifest"
-            _complete_run_record(
-                chat,
-                run_config,
-                result,
-                manifest,
-                checkpoint,
-                checkpoint_bound=checkpoint_bound,
-            )
+            _complete_run_record(chat, run_config, result, manifest, manifest_evidence)
 
     if result.interrupted:
         result.error_message = result.error_message or "Keyboard Interrupt"

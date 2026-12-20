@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
     from chat_downloader.sites.models import Chat
 
-    from .capture_evidence import ArtifactSignature
+    from .capture_evidence import CheckpointEvidence
     from .runner import RunResult
 
 
@@ -137,7 +137,7 @@ class RunManifest:
         chat: Chat | None,
         result: RunResult,
         *,
-        verified_artifacts: Mapping[Path, ArtifactSignature] | None = None,
+        evidence: CheckpointEvidence | None = None,
     ) -> None:
         """Write closed artifacts and outcome using the observed provider counters."""
         if not self.valid:
@@ -146,9 +146,7 @@ class RunManifest:
         dispatcher = getattr(chat, "_output_dispatcher", None)
         outputs = dispatcher.output_artifacts() if dispatcher is not None else []
         self._check_output_paths([artifact.path for artifact in outputs])
-        digests = manifest_digests(
-            outputs, verified_artifacts, succeeded=lambda: result.success
-        )
+        digests = manifest_digests(outputs, evidence, succeeded=lambda: result.success)
         artifacts = [
             {**output.summary, "sha256": digest}
             for output, digest in zip(outputs, digests, strict=True)

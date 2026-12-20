@@ -40,6 +40,14 @@ class ArtifactSignature:
     modified_ns: int = field(compare=False)
 
 
+@dataclass(slots=True)
+class CheckpointEvidence:
+    """Keep verified output prefixes separate from complete post-capture files."""
+
+    prefixes: Mapping[Path, ArtifactSignature | None]
+    verified: Mapping[Path, ArtifactSignature] | None = None
+
+
 @contextmanager
 def open_artifact(
     path: Path, expected: _Identity | None = None
@@ -135,7 +143,7 @@ def _accepted_bytes(
     if prefix is None:
         return accepted
     if accepted.offset != prefix.size:
-        raise ValueError(_CHECKPOINT_CHANGED)
+        raise _ArtifactContentError(_CHECKPOINT_CHANGED)
     return replace(accepted, prefix_digest=prefix.digest)
 
 
@@ -197,9 +205,36 @@ def checkpoint_artifacts(
     return signatures
 
 
+def _manifest_signature(
+    output: _OutputArtifact, checkpoint: CheckpointEvidence | None
+) -> ArtifactSignature | None:
+    """Require a whole verified file or check the append against its prefix."""
+    prefix = whole = None
+    if checkpoint is not None:
+        path = output.path.absolute()
+        if checkpoint.verified is not None:
+            whole = checkpoint.verified.get(path)
+        elif output.summary["file_created"]:
+            prefix = checkpoint.prefixes.get(path)
+        else:
+            # No writer activated, so the saved prefix is the entire file.
+            whole = checkpoint.prefixes.get(path)
+    if not output.summary["file_created"] and whole is None:
+        return None
+    identity = (
+        _append_identity(output, whole or prefix) if checkpoint else output.identity
+    )
+    contents = _accepted_bytes(output, prefix)
+    current = _signature(output.path, identity, contents)
+    if whole is not None and current != whole:
+        msg = "Manifest artifact changed after checkpoint verification."
+        raise ValueError(msg)
+    return current
+
+
 def manifest_digests(
-    outputs: Iterable[_OutputArtifact],
-    verified: Mapping[Path, ArtifactSignature] | None,
+    outputs: list[_OutputArtifact],
+    checkpoint: CheckpointEvidence | None,
     *,
     succeeded: Callable[[], bool],
 ) -> list[str | None]:
@@ -208,27 +243,23 @@ def manifest_digests(
     A failed capture can report an accepted-byte mismatch without certifying
     those bytes. An interrupt during hashing can change the capture outcome.
     """
-    verified = verified or {}
+    if checkpoint is not None:
+        paths = {output.path.absolute() for output in outputs}
+        if len(paths) != len(outputs) or paths != checkpoint.prefixes.keys():
+            msg = "Resume output paths changed during capture."
+            raise ValueError(msg)
     certified = []
     digests: list[str | None] = []
     for output in outputs:
-        whole = verified.get(output.path.absolute())
-        if not output.summary["file_created"] and whole is None:
-            digests.append(None)
-            continue
-        identity = output.identity or (whole.identity if whole else None)
         capture_succeeded = succeeded()
         try:
-            current = _signature(output.path, identity, _accepted_bytes(output))
+            current = _manifest_signature(output, checkpoint)
         except _ArtifactContentError:
             if capture_succeeded:
                 raise
-            digests.append(None)
-            continue
-        if whole is not None and current != whole:
-            msg = "Manifest artifact changed after checkpoint verification."
-            raise ValueError(msg)
-        certified.append((output.path, current))
-        digests.append(current.digest)
+            current = None
+        if current is not None:
+            certified.append((output.path, current))
+        digests.append(current.digest if current is not None else None)
     _recheck_group(certified)
     return digests

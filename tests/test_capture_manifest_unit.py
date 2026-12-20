@@ -774,6 +774,118 @@ def test_manifest_checks_bytes_again_after_parity(tmp_path, params, monkeypatch)
     assert not manifest.exists()
 
 
+@pytest.mark.parametrize("failure", ["shutdown", "publication"])
+@pytest.mark.parametrize("edit", [None, "prefix", "suffix"])
+def test_failure_manifest_checks_resumed_bytes(
+    tmp_path, monkeypatch, params, failure, edit
+):
+    assert execute_run(Downloader, **params, max_messages=1).success
+    checkpoint = Path(params["resume"])
+    previous = checkpoint.read_bytes()
+    manifest = tmp_path / "run.json"
+    raw, text = map(Path, params["output"])
+    replace = Path.replace
+
+    def fail():
+        if edit:
+            number = b"1" if edit == "prefix" else b"2"
+            original = raw.read_bytes()
+            changed = original.replace(b"Record " + number, b"Edited " + number)
+            assert changed != original
+            raw.write_bytes(changed)
+        raise OSError(f"{failure} failed")
+
+    class Capture(Downloader):
+        def close(self):
+            if failure == "shutdown":
+                fail()
+
+    def refuse_publication(path, target):
+        if target == checkpoint:
+            fail()
+        return replace(path, target)
+
+    if failure == "publication":
+        monkeypatch.setattr(Path, "replace", refuse_publication)
+    result = execute_run(Capture, **params, run_manifest=str(manifest))
+
+    assert not result.success
+    assert result.error_message == f"{failure} failed"
+    assert result.message_count == 3
+    assert result.failure_stage == (
+        "verification" if failure == "publication" else "shutdown"
+    )
+    assert result.parity_status == ("passed" if failure == "publication" else "not_run")
+    assert checkpoint.read_bytes() == previous
+    assert not Path(params["resume"] + ".lock").exists()
+    if failure == "publication" and edit == "prefix":
+        # The complete file changed after successful group verification.
+        assert not manifest.exists()
+    else:
+        report = load_json(manifest)
+        assert not report["success"]
+        assert report["failure_stage"] == result.failure_stage
+        assert report["prior_message_count"] == 1
+        assert report["message_count"] == 3
+        first, second = report["outputs"]
+        assert first["sha256"] == (
+            None if edit else hashlib.sha256(raw.read_bytes()).hexdigest()
+        )
+        assert second["sha256"] == hashlib.sha256(text.read_bytes()).hexdigest()
+
+    retry = execute_run(Downloader, **params)
+    assert not retry.success
+    assert "changed since the checkpoint" in retry.error_message
+
+
+@pytest.mark.parametrize("case", ["idle", "idle-edit", "offset", "replace", "rename"])
+def test_failed_shutdown_requires_the_bound_checkpoint_files(tmp_path, params, case):
+    idle = case.startswith("idle")
+    options = {} if idle else {"max_messages": 1}
+    assert execute_run(Downloader, **params, **options).success
+    checkpoint = Path(params["resume"])
+    previous = checkpoint.read_bytes()
+    raw, text = map(Path, params["output"])
+    manifest = tmp_path / "run.json"
+
+    class Capture(Downloader):
+        def get_chat(self, **kwargs):
+            self.chat = super().get_chat(**kwargs)
+            if case == "offset":
+                # The writer will start beyond the verified prefix.
+                with raw.open("ab") as target:
+                    target.write(b"{}\n")
+            return self.chat
+
+        def close(self):
+            if case == "idle-edit":
+                raw.write_bytes(raw.read_bytes().replace(b"Record 1", b"Edited 1"))
+            elif case == "replace":
+                raw.write_bytes(raw.rename(tmp_path / "original").read_bytes())
+            elif case == "rename":
+                moved = raw.rename(tmp_path / "moved.jsonl")
+                moved.write_bytes(moved.read_bytes().replace(b"Record 1", b"Edited 1"))
+                self.chat._output_dispatcher.writers[0].file_name = str(moved)
+            raise OSError("shutdown failed")
+
+    result = execute_run(Capture, **params, run_manifest=str(manifest))
+    assert not result.success
+    assert result.failure_stage == "shutdown"
+    assert result.error_message == "shutdown failed"
+    assert result.message_count == (0 if idle else 3)
+    assert checkpoint.read_bytes() == previous
+    if case in {"idle-edit", "replace", "rename"}:
+        assert not manifest.exists()
+    else:
+        report = load_json(manifest)
+        assert not report["success"]
+        first, second = report["outputs"]
+        assert first["sha256"] == (
+            None if case == "offset" else hashlib.sha256(raw.read_bytes()).hexdigest()
+        )
+        assert second["sha256"] == hashlib.sha256(text.read_bytes()).hexdigest()
+
+
 def test_manifest_checks_the_whole_resumed_file_after_checkpoint_save(
     tmp_path, params, monkeypatch
 ):

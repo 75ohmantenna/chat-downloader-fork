@@ -720,8 +720,15 @@ identity, type, link count, length or modification time. Keep the files
 unchanged until the command exits. A same-size edit with an unchanged
 timestamp or a change after the final check can escape detection.
 If a writer never activates, the manifest only includes a hash for a file
-verified against a resume checkpoint. The manifest must be a new path distinct
-from outputs, checkpoint, and checkpoint lock. Use a new manifest filename on
+verified against a resume checkpoint. If shutdown prevents a checkpoint
+save, the manifest still checks any resumed append against the saved prefix.
+If checkpoint publication fails after output verification, the failure
+report can include hashes of the complete files. Those hashes do not imply
+that the checkpoint advanced. If the accepted writes match but the whole
+file differs from the verified file, the run withholds the manifest.
+
+The manifest must be a new path distinct from outputs, checkpoint, and
+checkpoint lock. Use a new manifest filename on
 every resume. Create its parent directory before running. The CLI reports a
 missing directory before starting capture. Failure to write
 the manifest fails the run.

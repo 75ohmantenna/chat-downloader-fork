@@ -43,13 +43,18 @@ Validate the offset, event identities, occurrence counts, and total together
 before binding a source. The module is narrowly allowlisted above 400 lines;
 separating validation from this state would obscure the append contract.
 
-Parity and checkpoint saving both need to verify an append against the
-previously observed prefix. A manifest instead compares the entire file
-with any checkpoint signature supplied at publication. These callers share
-the rules for interpreting [capture evidence](../GLOSSARY.md#capture-evidence)
-in `runtime/capture_evidence.py`. Each checks the bytes it reads during
-its own scan. The checkpoint still decides which outputs belong to the
-request and when progress can advance.
+Parity, checkpoints, and manifests share the rules for interpreting
+[capture evidence](../GLOSSARY.md#capture-evidence) in
+`runtime/capture_evidence.py`. Each checks the bytes it reads during its
+own scan. The checkpoint decides which outputs belong to the request and
+when progress can advance.
+
+After binding, the manifest retains the prefixes verified at checkpoint
+load even when shutdown errors prevent a save. Without them a failure
+report could certify an edit to the earlier part of a resumed file. Once
+checkpoint verification succeeds, the manifest rechecks the complete
+files, including when publishing the checkpoint fails. Comparing those
+files with the shorter startup prefixes would reject a valid append.
 
 **Revisit when:** checkpoint validation has an independent consumer or a new
 ownership boundary removes coupling without splitting its integrity checks.

@@ -24,6 +24,7 @@ from chat_downloader.utils.atomic_files import sync_directory
 from chat_downloader.utils.filename_utils import output_path_identity
 
 from .capture_evidence import (
+    CheckpointEvidence,
     checkpoint_artifacts,
     existing_signature,
     initial_artifacts,
@@ -265,6 +266,9 @@ class CaptureCheckpoint:
         if not self.loaded and self.artifacts:
             msg = "A new checkpoint requires absent output files."
             raise ValueError(msg)
+        self.manifest_evidence = CheckpointEvidence(
+            {path: self.artifacts.get(path) for path in self.outputs}
+        )
         self._prior_offset, self._prior_events = self.offset, self.events.copy()
         parameters["overwrite"] = False
         parameters["max_messages"] = None  # Count after overlap suppression.
@@ -520,6 +524,9 @@ class CaptureCheckpoint:
         ):
             msg = "Checkpoint and output paths must be distinct."
             raise ValueError(msg)
+        # Publication can fail after verification. The manifest still needs
+        # the whole-file signatures even if the checkpoint stays unchanged.
+        self.manifest_evidence.verified = artifacts
         directories = {
             directory
             for path in artifacts.keys() - self.artifacts.keys()
