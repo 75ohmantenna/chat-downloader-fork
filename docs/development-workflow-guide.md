@@ -342,16 +342,20 @@ uv run python scripts/smoke_kick_live.py --run-network \
 ```
 
 Use `--channel` to override the environment selection for one run.
-The artifact directory must not exist. The runner creates it with mode `0700` and checks CLI help and version output.
-It runs an all-groups capture and a separate messages-only `realtime` capture,
-each for eight minutes by default. The remaining cases check quiet and compact
-output, text filtering, custom headers, inactivity shutdown, and rejection of
-unsupported output extensions and live replay-only options. Each capture requests JSONL,
-TXT, and a manifest with output verification. A zero-record run can leave
-both output files uncreated. The quiet case checks stdout and the
-five-message cap. The filtered case checks text-only records and sorted JSON
-keys. The inactivity case requires an inactivity timeout and checks any
-delivered records against its goal-event filter.
+The artifact directory must not exist. The runner creates it with mode `0700`
+and checks CLI help and version output. It runs an all-groups capture and a
+separate messages-only `realtime` capture, each for eight minutes by default.
+Each capture requests JSONL, TXT, and a manifest with output verification.
+The `compact` and `headers` cases require a successful, verified, nonempty
+capture. They do not check whether stdout suppressed unchanged state updates
+or whether the server received the custom headers.
+
+The quiet case checks stdout and the five-message cap. The filtered case
+checks text-only records and sorted JSON keys. The inactivity case requires
+an inactivity timeout and checks any delivered records against its goal-event
+filter. A zero-record run can leave both output files uncreated. Separate
+cases check rejection of unsupported output extensions and replay-only
+options on channel URLs.
 
 Child processes have independent wall-clock limits and cannot wait for stdin.
 Short cases default to ten seconds. The inactivity case allows at least six
