@@ -383,6 +383,10 @@ class CaptureCheckpoint:
             emitted = 0
             last_offset: int | float | None = None
             overlap = self._prior_events.copy()
+            # The timed producer can run ahead of _accept(). Check capacity
+            # against its own boundary, including IDs already on disk.
+            boundary_offset = self._prior_offset
+            boundary_ids = set(self._prior_events)
             try:
                 for item in ordered_initial_preroll(source, _BOUNDARY_LIMIT):
                     # Provider-generated end markers carry no replay position
@@ -424,11 +428,11 @@ class CaptureCheckpoint:
                             + 1
                         )
                         continue
-                    if (
-                        offset == self.offset
-                        and identity not in self.events
-                        and len(self.events) >= _BOUNDARY_LIMIT
-                    ):
+                    if offset != boundary_offset:
+                        boundary_offset = offset
+                        boundary_ids.clear()
+                    boundary_ids.add(identity)
+                    if len(boundary_ids) > _BOUNDARY_LIMIT:
                         msg = "Checkpoint timestamp has too many message IDs."
                         raise ValueError(msg)
                     last_offset = offset

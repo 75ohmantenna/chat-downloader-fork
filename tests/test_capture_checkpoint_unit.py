@@ -523,6 +523,49 @@ def test_invalid_replay_checkpoints_only_safe_prefix(
     assert (tmp_path / "chat.jsonl").exists() == bool(count)
 
 
+def test_checkpoint_source_checks_capacity_before_consumer_accepts(monkeypatch, params):
+    monkeypatch.setattr(checkpoints, "_BOUNDARY_LIMIT", 1)
+    checkpoint = CaptureCheckpoint(params["resume"], {"output": params["output"]})
+    records = [message(1, 10), message(2, 11), message(3, 11)]
+    with Chat(iter(records), status="completed", id="id") as chat:
+        checkpoint.bind(chat)
+        # Advance the producer alone to model a consumer still writing a row.
+        assert chat.chat is not None
+        source = iter(chat.chat)
+        assert next(source) == records[0]
+        assert next(source) == records[1]
+        with pytest.raises(ValueError, match="too many message IDs"):
+            next(source)
+        assert not checkpoint.events
+
+
+def test_timed_checkpoint_limits_distinct_ids_before_prefetch(monkeypatch, params):
+    class SameTime(Downloader):
+        records: ClassVar[list] = [message(1, 10), message(1, 10), message(2, 10)]
+
+    monkeypatch.setattr(checkpoints, "_BOUNDARY_LIMIT", 1)
+    first = execute_run(SameTime, **params, timeout=10)
+    assert not first.success
+    assert first.error_message == "Checkpoint timestamp has too many message IDs."
+    assert first.message_count == 2
+    path = Path(params["resume"])
+    state = load_json(path)
+    assert state["total"] == 2
+    assert list(state["events"].values()) == [2]
+
+    # The saved prefix must be readable with the same limit on a later run.
+    retry = execute_run(SameTime, **params, timeout=10)
+    assert not retry.success
+    assert retry.error_message == first.error_message
+    assert retry.message_count == 0
+    assert load_json(path)["events"] == state["events"]
+    monkeypatch.setattr(checkpoints, "_BOUNDARY_LIMIT", 2)
+    final = execute_run(SameTime, **params, timeout=10, require_complete=True)
+    assert final.success, final.error_message
+    assert final.message_count == 1
+    assert load_json(path)["total"] == 3
+
+
 def test_atomic_checkpoint_failure_keeps_previous_file(tmp_path, monkeypatch) -> None:
     path = tmp_path / "checkpoint"
     path.write_text("previous")

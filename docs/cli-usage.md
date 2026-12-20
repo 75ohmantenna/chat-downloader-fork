@@ -573,6 +573,12 @@ for YouTube preroll items. Kick VODs and clips provide both fields.
 Provider-generated terminal
 markers without replay offsets are omitted from checkpointed captures.
 
+At one replay offset, a checkpoint can store up to 10,000 distinct event
+identities. Repeated occurrences of the same identity share a counter.
+The limit includes identities saved by an earlier run and applies before
+the timed worker queues another record. Exceeding it stops capture and
+leaves the accepted prefix available for inspection.
+
 Checkpoints advance after output writers close and synchronize on normal,
 message-limited, or interrupted shutdown. A one-second overlap preserves
 messages at the saved timestamp while suppressing already-written occurrences
