@@ -898,6 +898,32 @@ def test_missing_video_mid_pagination_raises(downloader, fallback):
         )
 
 
+def test_checkpoint_limit_at_zero_avoids_fetching_next_twitch_page(
+    tmp_path, monkeypatch
+):
+    comments, _ = _response([_edge("first")], has_next=True)
+    download = Mock(
+        side_effect=[
+            [{"data": {"video": {"lengthSeconds": 10}}}],
+            [{"data": {"video": {"comments": comments}}}],
+            AssertionError("Fetched past the message limit"),
+        ]
+    )
+    monkeypatch.setattr(TwitchChatDownloader, "_download_gql", download)
+    result = execute_run(
+        ChatDownloader,
+        url="https://www.twitch.tv/videos/123",
+        output=str(tmp_path / "chat.jsonl"),
+        resume=str(tmp_path / "checkpoint.json"),
+        max_messages=1,
+        quiet=True,
+    )
+    assert result.success, result.error_message
+    assert result.termination_reason == "message_limit"
+    assert result.message_count == 1
+    assert download.call_count == 2
+
+
 @pytest.mark.parametrize("require_complete", [False, True])
 def test_malformed_replay_timestamps_preserve_text_offsets_and_report_loss(
     tmp_path, monkeypatch, require_complete

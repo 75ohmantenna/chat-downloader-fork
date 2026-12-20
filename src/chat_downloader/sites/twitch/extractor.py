@@ -52,6 +52,7 @@ class TwitchChatDownloader(BaseChatDownloader):
     """Download Twitch VOD, clip, and live chat via GraphQL/IRC with badge caching."""
 
     _NAME = "twitch.tv"
+    _REORDER_INITIAL_PREROLL = False
     _MANIFEST_FIELDS = replace(
         IRC_MANIFEST_FIELDS,
         counters=(*IRC_MANIFEST_FIELDS.counters, "parse_error", "malformed_timestamp"),

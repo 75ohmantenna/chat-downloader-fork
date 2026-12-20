@@ -378,6 +378,13 @@ class CaptureCheckpoint:
                 formatted_keys=self.formatted_keys,
             )
         source = chat.chat
+        # Reading past real zero-offset comments can fetch another page and
+        # count provider emissions beyond the checkpoint's message limit.
+        records = (
+            ordered_initial_preroll(source, _BOUNDARY_LIMIT)
+            if getattr(self._site, "_REORDER_INITIAL_PREROLL", True)
+            else source
+        )
 
         def remaining() -> Generator[JSONDict, None, None]:
             emitted = 0
@@ -388,7 +395,7 @@ class CaptureCheckpoint:
             boundary_offset = self._prior_offset
             boundary_ids = set(self._prior_events)
             try:
-                for item in ordered_initial_preroll(source, _BOUNDARY_LIMIT):
+                for item in records:
                     # Provider-generated end markers carry no replay position
                     # and do not represent an archival chat record.
                     if (

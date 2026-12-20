@@ -228,6 +228,40 @@ def test_kick_replay_manifest_reports_record_selection_and_loss(monkeypatch, tmp
     }
 
 
+def test_checkpoint_limits_kick_emissions_at_clip_start(monkeypatch, tmp_path):
+    client = _client()
+    client.fetch_message_page.return_value = message_page(
+        [
+            raw_message("later", "2026-08-18T22:54:26Z"),
+            raw_message("second", "2026-08-18T22:54:23Z"),
+            raw_message("first", "2026-08-18T22:54:23Z"),
+        ]
+    )
+    monkeypatch.setattr(KickChatDownloader, "_kick_client", property(lambda _: client))
+    output = tmp_path / "clip.jsonl"
+    params = {
+        "url": f"https://kick.com/n3on/clips/{CLIP_ID}",
+        "output": [str(output), str(tmp_path / "clip.txt")],
+        "resume": str(tmp_path / "checkpoint.json"),
+        "verify_output": True,
+        "quiet": True,
+    }
+    first = execute_run(ChatDownloader, **params, max_messages=1)
+    assert first.success, first.error_message
+    assert first.termination_reason == "message_limit"
+    assert first.provider_diagnostics["selected_records"] == 3
+    assert first.provider_diagnostics["emitted_records"] == first.message_count == 1
+
+    second = execute_run(ChatDownloader, **params, require_complete=True)
+    assert second.success, second.error_message
+    assert second.provider_diagnostics["checkpoint_overlap_suppressed"] == 1
+    assert second.provider_diagnostics["emitted_records"] == 3
+    assert second.message_count == 2
+    rows = [json.loads(line) for line in output.read_text().splitlines()]
+    assert [row["message_id"] for row in rows] == ["first", "second", "later"]
+    assert [row["time_in_seconds"] for row in rows] == [0, 0, 3]
+
+
 def test_empty_clip_window_completes_on_capture_and_resume(monkeypatch, tmp_path):
     client = _client()
     monkeypatch.setattr(KickChatDownloader, "_kick_client", property(lambda _: client))

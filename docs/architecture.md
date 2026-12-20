@@ -86,7 +86,12 @@ and output paths before starting a timed worker; failed setup closes the
 partially configured chat. The message limit sits inside the timed worker, so
 the worker cannot read past it. A resume checkpoint keeps that order by
 applying the timeouts after it wraps the source with overlap suppression and
-its own limit. Successful debug summaries expose
+its own limit. By default the checkpoint buffers opening zero-offset records
+to place them after any negative preroll. Twitch and Kick set
+`_REORDER_INITIAL_PREROLL` to false so their first zero-offset message can
+reach the limit without pulling another provider record. Both paths still
+check for backwards offsets and bound the IDs saved at a timestamp.
+Successful debug summaries expose
 `prefetched_after_deadline_count` so provider source-emission counters can be
 reconciled with records that crossed an overall or inactivity deadline and were
 intentionally excluded from output. `deadline_prefetch_count_complete` is false

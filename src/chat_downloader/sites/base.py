@@ -135,6 +135,9 @@ class BaseChatDownloader:
     _NAME: str | None = None
     _MANIFEST_FIELDS = ManifestFields()
 
+    # Buffer opening notices for providers that send negative offsets later.
+    _REORDER_INITIAL_PREROLL: ClassVar[bool] = True
+
     # Status values that mark an ongoing or recently-ended live broadcast.
     # Sites that distinguish live from replay override this; the base default is
     # empty so the generic runtime never needs site-specific knowledge.

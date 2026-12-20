@@ -44,6 +44,7 @@ class KickChatDownloader(BaseChatDownloader):
 
     _NAME = "kick.com"
     _MANIFEST_FIELDS = MANIFEST_FIELDS
+    _REORDER_INITIAL_PREROLL = False
 
     _SITE_DEFAULT_PARAMS: ClassVar[dict[str, str]] = {
         "format": "kick",

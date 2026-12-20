@@ -584,8 +584,12 @@ message-limited, or interrupted shutdown. A one-second overlap preserves
 messages at the saved timestamp while suppressing already-written occurrences
 of each message ID, message type, and action type. Paid chat and ticker events
 sharing an ID remain separate raw records across a resume boundary. The
-checkpoint writer places opening zero-offset replay notices after any negative
-preroll messages so their saved offsets remain chronological. YouTube generates
+checkpoint writer places YouTube's opening zero-offset replay notices after
+negative preroll messages so their saved offsets remain chronological.
+Twitch and Kick stream the opening records in replay order, including those
+at second zero. The checkpoint stops after the requested number of new
+messages without reading ahead to find a positive offset. Kick still collects
+the selected pages before emitting any records. YouTube generates
 a new ID for its replay welcome notice on each request. At offset zero the
 checkpoint matches [recognized notices](youtube-integration-guide.md#replays-and-completed-streams)
 by text, preserving the original ID in JSONL. If an earlier build of the same
