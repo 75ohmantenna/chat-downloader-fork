@@ -23,7 +23,12 @@ from chat_downloader.utils._source_close import _SourceClose
 from chat_downloader.utils.atomic_files import sync_directory
 from chat_downloader.utils.filename_utils import output_path_identity
 
-from .capture_evidence import checkpoint_artifacts, existing_signature, open_artifact
+from .capture_evidence import (
+    checkpoint_artifacts,
+    existing_signature,
+    initial_artifacts,
+    open_artifact,
+)
 from .capture_manifest import (
     has_record_loss,
     is_completed_replay,
@@ -36,6 +41,8 @@ if TYPE_CHECKING:
 
     from chat_downloader.sites.models import Chat
     from chat_downloader.utils.json_types import JSONDict
+
+    from .capture_evidence import ArtifactSignature
 
 _BOUNDARY_LIMIT = 10_000
 # Allow substantial reset history beyond the roughly 1 MiB event boundary.
@@ -253,19 +260,9 @@ class CaptureCheckpoint:
         self._source_exhausted = False
         self._prior_offset: float | None = None
         self._prior_events: Counter[str] = Counter()
-        initial_files = [existing_signature(path) for path in self.outputs]
-        self.artifacts = {
-            path: state
-            for path, state in zip(self.outputs, initial_files, strict=True)
-            if state is not None
-        }
-        self._initial_signatures = [
-            state.digest if state is not None else None for state in initial_files
-        ]
+        self.artifacts = initial_artifacts(self.outputs)
         self._load()
-        if not self.loaded and any(
-            value is not None for value in self._initial_signatures
-        ):
+        if not self.loaded and self.artifacts:
             msg = "A new checkpoint requires absent output files."
             raise ValueError(msg)
         self._prior_offset, self._prior_events = self.offset, self.events.copy()
@@ -275,6 +272,13 @@ class CaptureCheckpoint:
         resume_offset = cast("float | None", self.offset)
         if resume_offset is not None:
             parameters["start_time"] = math.floor(resume_offset) - 1
+
+    def _digests(self, artifacts: Mapping[Path, ArtifactSignature]) -> list[str | None]:
+        """Keep hashes in request order even when writers attach in another order."""
+        return [
+            artifacts[path].digest if path in artifacts else None
+            for path in self.outputs
+        ]
 
     def _load(self) -> None:
         try:
@@ -299,7 +303,7 @@ class CaptureCheckpoint:
                 "program version, or built-in formats."
             )
             raise ValueError(msg)
-        if state.get("artifacts") != self._initial_signatures:
+        if state.get("artifacts") != self._digests(self.artifacts):
             msg = "Capture files changed since the checkpoint; refusing to append."
             raise ValueError(msg)
         self.record_loss = state.get("record_loss", False)
@@ -540,10 +544,7 @@ class CaptureCheckpoint:
                 "formatted_keys": formatted_keys,
                 "completed": self.completed and not record_loss,
                 "record_loss": record_loss,
-                "artifacts": [
-                    artifacts[path].digest if path in artifacts else None
-                    for path in self.outputs
-                ],
+                "artifacts": self._digests(artifacts),
             },
             self._checkpoint_identity,
         )

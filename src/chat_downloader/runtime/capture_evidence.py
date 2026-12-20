@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import stat
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from chat_downloader.errors import ChatDownloaderError
@@ -36,6 +36,8 @@ class ArtifactSignature:
     identity: _Identity
     digest: str
     size: int
+    # Detect edits during this scan. Separate scans compare identity and bytes.
+    modified_ns: int = field(compare=False)
 
 
 @contextmanager
@@ -77,6 +79,7 @@ def _signature(
             identity=(opened.st_dev, opened.st_ino),
             digest=artifact_hash.require_match(),
             size=source.tell(),
+            modified_ns=opened.st_mtime_ns,
         )
 
 
@@ -86,6 +89,37 @@ def existing_signature(path: Path) -> ArtifactSignature | None:
         return _signature(path)
     except FileNotFoundError:
         return None
+
+
+def _recheck_group(
+    observations: Iterable[tuple[Path, ArtifactSignature | None]],
+) -> None:
+    """Check paths together after the last read, including required absences."""
+    for path, observed in observations:
+        try:
+            current = path.lstat()
+        except FileNotFoundError:
+            current = None
+        if observed is None and current is None:
+            continue
+        if (
+            observed is None
+            or current is None
+            or not stat.S_ISREG(current.st_mode)
+            or current.st_nlink != 1
+            or (current.st_dev, current.st_ino) != observed.identity
+            or current.st_size != observed.size
+            or current.st_mtime_ns != observed.modified_ns
+        ):
+            msg = "Capture output changed while hashing the output group."
+            raise ValueError(msg)
+
+
+def initial_artifacts(paths: Iterable[Path]) -> dict[Path, ArtifactSignature]:
+    """Check all requested outputs before accepting a checkpoint prefix."""
+    observed = {path: existing_signature(path) for path in paths}
+    _recheck_group(observed.items())
+    return {path: state for path, state in observed.items() if state is not None}
 
 
 def _accepted_bytes(
@@ -159,6 +193,7 @@ def checkpoint_artifacts(
             raise ValueError(_CHECKPOINT_CHANGED)
         if current is not None:
             signatures[path] = current
+    _recheck_group((path, signatures.get(path)) for path in outputs)
     return signatures
 
 
@@ -174,6 +209,7 @@ def manifest_digests(
     those bytes. An interrupt during hashing can change the capture outcome.
     """
     verified = verified or {}
+    certified = []
     digests: list[str | None] = []
     for output in outputs:
         whole = verified.get(output.path.absolute())
@@ -192,5 +228,7 @@ def manifest_digests(
         if whole is not None and current != whole:
             msg = "Manifest artifact changed after checkpoint verification."
             raise ValueError(msg)
+        certified.append((output.path, current))
         digests.append(current.digest)
+    _recheck_group(certified)
     return digests

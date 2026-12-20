@@ -145,7 +145,13 @@ checkpointed captures use the locked descriptors for
 [record recovery](../GLOSSARY.md#record-recovery). They record file lengths
 after activation, immediately before writing. A source error before dispatch
 therefore leaves previously accepted records alone.
-Manifests reject replaced output identities before hashing.
+Checkpoint saves and manifests verify file identities before hashing.
+Checkpoint loading and saving recheck each output path after hashing the
+entire group, including paths expected to be absent. Manifests recheck only
+the files they certify. Each scan compares the final directory entry with
+the opened file's identity, link count, length and modification time. This
+catches a path replaced while another file was being read. Modification
+times apply only within a scan. The checkpoint stores whole-file hashes.
 Input inspection and parity reads cap physical record content at 16 MiB,
 excluding LF/CRLF. JSONL append repair applies the same cap to unterminated
 tails before decoding or changing bytes; these are read limits, not a general

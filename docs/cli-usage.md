@@ -605,6 +605,10 @@ If replay offsets move backwards after reaching the saved timestamp or accepting
 a new record, the run fails and leaves the previous checkpoint in place.
 Before publishing the next checkpoint, the run checks the previously verified
 output prefix and hashes newly written bytes against the records it emitted.
+When loading or saving a checkpoint, the run rechecks all output paths
+after hashing the group. If an output changed or an expected missing file
+appeared during the scan, the check can stop a resume before capture or
+prevent a new checkpoint from replacing the previous one.
 Checkpoint files are limited to 16 MiB.
 
 A process crash, power failure, or shutdown failure that withholds a
@@ -710,6 +714,11 @@ It contains no chat messages, request headers, cookies, or input URL. Hashes
 cover whole files, and writer counts cover the current run. Publication checks
 the accepted writes against the bytes it hashes. A failure report leaves the
 hash empty for an output whose bytes differ from the accepted writes.
+After hashing all outputs, the manifest rechecks each file it will certify.
+Both checkpoint and manifest scans reject changes they observe in file
+identity, type, link count, length or modification time. Keep the files
+unchanged until the command exits. A same-size edit with an unchanged
+timestamp or a change after the final check can escape detection.
 If a writer never activates, the manifest only includes a hash for a file
 verified against a resume checkpoint. The manifest must be a new path distinct
 from outputs, checkpoint, and checkpoint lock. Use a new manifest filename on
