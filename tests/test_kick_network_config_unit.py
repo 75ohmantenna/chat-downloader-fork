@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MIT
 
-"""Offline validation of the opt-in Kick realtime check's channel selection."""
+"""Offline validation of Kick live channel selection and replay contracts."""
 
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from unittest.mock import Mock
 
 import pytest
@@ -87,6 +88,27 @@ def test_invalid_replay_contract_never_creates_downloader(
     with pytest.raises(pytest.fail.Exception, match=reason):
         replay_check.test_external_replay_matches_independently_recorded_message_contract()
     create_downloader.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("fixture", "origin_key"),
+    [
+        ("replay_network_case_sam.json", "recording_start"),
+        ("replay_network_case_destiny_clip.json", "clip_start"),
+    ],
+)
+def test_bundled_replay_offsets_match_independent_utc_origin(fixture, origin_key):
+    case = load_fixture(fixture)
+    replay_check._validate_case(case)
+    assert case["url"] == case["provenance"]["url"]
+    origin = datetime.fromisoformat(case["provenance"][origin_key])
+    assert origin.utcoffset() is not None
+    start = round(origin.timestamp() * 1_000_000)
+    for record in case["expected"].values():
+        assert record["timestamp"] - start == round(
+            record["time_in_seconds"] * 1_000_000
+        )
+    assert all(case["text_probes"].values())
 
 
 def test_replay_accepts_seconds_and_colon_separated_offsets():

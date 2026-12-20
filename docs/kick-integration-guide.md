@@ -1066,8 +1066,11 @@ The external replay check requires an explicitly selected contract because
 Kick assets can expire. A contract contains a VOD or clip URL, its matching
 recording ID, relative start/end, independently observed message IDs and
 timestamps, and plain-text probes. Clip bounds are relative to the clip start.
-While the recorded Sam VOD or Destiny clip remains available, run the
-corresponding contract:
+The Sam network example uses a different recording from the offline fixture.
+Its provenance records when the history was checked in both directions.
+The offline tests also compare the bundled examples' offsets with their UTC
+origins. While the selected Sam VOD or Destiny clip remains available, run
+the corresponding contract.
 
 ```bash
 KICK_TEST_REPLAY_CASE=tests/fixtures/kick/replay_network_case_sam.json \
@@ -1098,7 +1101,7 @@ requests. The temporary directory stores private responses.
 umask 077
 kick_case_dir=$(mktemp -d)
 slug=sam
-video_id=01a1f339-d8e8-736b-bf17-aba704594bb3
+video_id=01a28de4-48b0-772b-bdfd-2efb9ced2c31
 begin=714
 end=734
 

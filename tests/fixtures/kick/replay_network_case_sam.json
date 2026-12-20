@@ -1,53 +1,53 @@
 {
   "provenance": {
-    "url": "https://kick.com/sam/videos/01a1f339-d8e8-736b-bf17-aba704594bb3",
-    "captured_at": "2026-11-20T13:21:05.391688+00:00",
+    "url": "https://kick.com/sam/videos/01a28de4-48b0-772b-bdfd-2efb9ced2c31",
+    "captured_at": "2026-12-20T14:57:56.300995+00:00",
     "source": "Direct curl-cffi HTTP requests for website video metadata and channel message history. Exact window matched between reverse cursor and forward UTC start_time responses.",
-    "metadata_endpoint": "https://web.kick.com/api/v1/channels/328683/videos/01a1f339-d8e8-736b-bf17-aba704594bb3",
+    "metadata_endpoint": "https://web.kick.com/api/v1/channels/328683/videos/01a28de4-48b0-772b-bdfd-2efb9ced2c31",
     "history_endpoint": "https://kick.com/api/v2/channels/328683/messages",
-    "recording_start": "2026-11-19T09:53:37Z"
+    "recording_start": "2026-12-19T10:41:18Z"
   },
-  "url": "https://kick.com/sam/videos/01a1f339-d8e8-736b-bf17-aba704594bb3",
-  "recording_id": "01a1f339-d8e8-736b-bf17-aba704594bb3",
+  "url": "https://kick.com/sam/videos/01a28de4-48b0-772b-bdfd-2efb9ced2c31",
+  "recording_id": "01a28de4-48b0-772b-bdfd-2efb9ced2c31",
   "start_time": 714,
   "end_time": 734,
   "expected": {
-    "455264e0-3a12-4da7-9233-137c577a95ce": {
-      "timestamp": 1795082732000000,
-      "time_in_seconds": 715
+    "01a28def-35d3-7926-b152-62f0f4b0f52f": {
+      "timestamp": 1797677594000000,
+      "time_in_seconds": 716
     },
-    "a5b00eb6-b52c-47dd-ba78-a896171670ab": {
-      "timestamp": 1795082732000000,
-      "time_in_seconds": 715
+    "01a28def-3bb2-789f-8fcb-f06bf82a1733": {
+      "timestamp": 1797677595000000,
+      "time_in_seconds": 717
     },
-    "06918f94-d3cf-4c62-849c-bd8d43361595": {
-      "timestamp": 1795082739000000,
-      "time_in_seconds": 722
+    "eee5eb89-1c85-44f5-ab71-9c0647230e57": {
+      "timestamp": 1797677595000000,
+      "time_in_seconds": 717
     },
-    "8b57aebe-5533-4678-8c54-33ada523d501": {
-      "timestamp": 1795082740000000,
-      "time_in_seconds": 723
+    "01a28def-57e9-7b60-9f1e-b32f81249636": {
+      "timestamp": 1797677602000000,
+      "time_in_seconds": 724
     },
-    "8898cf72-ed05-447e-bea2-f0c45bee8ba6": {
-      "timestamp": 1795082744000000,
-      "time_in_seconds": 727
+    "01a28def-5aa8-7b27-8350-571bae2cf113": {
+      "timestamp": 1797677603000000,
+      "time_in_seconds": 725
     },
-    "60c78116-689b-47b1-9df9-5525fc8a34f4": {
-      "timestamp": 1795082745000000,
+    "01a28def-5b0e-77db-807e-bdec30745440": {
+      "timestamp": 1797677603000000,
+      "time_in_seconds": 725
+    },
+    "01a28def-5c1c-7f41-bde0-23efe2f0b9d1": {
+      "timestamp": 1797677603000000,
+      "time_in_seconds": 725
+    },
+    "01a28def-6640-768f-9c72-171ae60f3448": {
+      "timestamp": 1797677606000000,
       "time_in_seconds": 728
-    },
-    "d31b279e-572c-43c0-872f-58e8dc4ff587": {
-      "timestamp": 1795082746000000,
-      "time_in_seconds": 729
-    },
-    "791e8784-bb5b-4c95-9f67-79cc69aa0f0d": {
-      "timestamp": 1795082748000000,
-      "time_in_seconds": 731
     }
   },
   "text_probes": {
-    "791e8784-bb5b-4c95-9f67-79cc69aa0f0d": "gobi",
-    "d31b279e-572c-43c0-872f-58e8dc4ff587": "brb i gotta see too",
-    "a5b00eb6-b52c-47dd-ba78-a896171670ab": "wow"
+    "01a28def-35d3-7926-b152-62f0f4b0f52f": ":collectiblesKEKL:",
+    "01a28def-57e9-7b60-9f1e-b32f81249636": ":Sadge:",
+    "01a28def-6640-768f-9c72-171ae60f3448": "kick hired you"
   }
 }
