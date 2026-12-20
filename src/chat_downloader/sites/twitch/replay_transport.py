@@ -58,7 +58,11 @@ def get_chat_messages_by_vod_id(
     if cursor:
         variables["cursor"] = cursor
     else:
-        variables["contentOffsetSeconds"] = math.floor(content_offset_seconds or 0)
+        # A checkpoint at second zero resumes with a one-second overlap.
+        # Twitch rejects negative seeks, but the local filter keeps exact bounds.
+        variables["contentOffsetSeconds"] = max(
+            0, math.floor(content_offset_seconds or 0)
+        )
 
     query: JSONList = [
         {

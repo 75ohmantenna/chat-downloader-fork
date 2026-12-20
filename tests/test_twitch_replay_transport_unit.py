@@ -38,6 +38,7 @@ def _replay(download, *, cursor=None, offset=0, session_post=None):
     [
         (False, "cursor-1", 99, {"cursor": "cursor-1"}, [], {"id": "vod"}, None),
         (False, None, None, {"contentOffsetSeconds": 0}, [1], {}, None),
+        (True, None, -1, {"contentOffsetSeconds": 0}, [], {}, False),
         (
             True,
             "legacy-cursor",
@@ -61,6 +62,7 @@ def _replay(download, *, cursor=None, offset=0, session_post=None):
     ids=[
         "cursor-precedes-offset",
         "missing-offset-defaults-to-zero",
+        "negative-resume-seek-mobile",
         "continuing-cursor",
         "empty-cursor-terminal",
         "empty-edges-terminal",

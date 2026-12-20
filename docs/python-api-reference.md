@@ -304,7 +304,10 @@ Replay/preloaded records are unchanged.
 Twitch channel URLs also reject `start_time` and `end_time`, including offline
 channels and reruns, with `InvalidParameter` before metadata or IRC access.
 Use a Twitch VOD or clip URL for replay offsets, or `timeout` to limit live
-capture duration.
+capture duration. Twitch rounds the initial seek down to a nonnegative whole
+second and applies the original VOD bounds locally. Clip bounds are relative
+to the clip when its source offset is known. Otherwise they apply to the
+backing recording. See [Twitch clip handling](twitch-integration-guide.md#clip-handling).
 
 Validation raises `ValueError` for non-positive or non-integer message, retry,
 or buffer counts; malformed or non-finite start/end times; a non-finite

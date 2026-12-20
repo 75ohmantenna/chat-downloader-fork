@@ -16,6 +16,7 @@ from requests.exceptions import RequestException
 
 from chat_downloader import ChatDownloader
 from chat_downloader.errors import (
+    InvalidParameter,
     NoChatReplay,
     ParsingError,
     RetriesExceeded,
@@ -1037,6 +1038,84 @@ def test_invalid_clip_video_id_fails_before_requesting_comments(downloader, vide
     downloader._update_badge_info.assert_not_called()
 
 
+def test_negative_seek_preserves_local_bounds_and_comments_past_duration(downloader):
+    edges = [_edge("before"), _edge("zero"), _edge("late"), _edge("outside")]
+    for edge, seconds in zip(edges, (-2, 0, 300, 301), strict=True):
+        edge["node"]["contentOffsetSeconds"] = seconds
+    comments, _ = _response(edges)
+    downloader._download_gql.return_value = [
+        {"data": {"video": {"comments": comments}}}
+    ]
+    messages = _run(
+        downloader,
+        get_chat_messages_by_vod_id,
+        _request(start_time=-1, end_time=300),
+        duration=280,
+    )
+    variables = downloader._download_gql.call_args.args[0][0]["variables"]
+    assert variables["contentOffsetSeconds"] == 0
+    assert [message["message_id"] for message in messages] == ["zero", "late"]
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "boundary", "empty"),
+    [(-10, -2, 0, True), (400, 405, 39, True), (0, 0, 0, False), (39, 39, 39, False)],
+)
+def test_clip_window_distinguishes_disjoint_ranges_from_inclusive_endpoints(
+    monkeypatch, tmp_path, start, end, boundary, empty
+):
+    clip = {"video": {"id": "123"}, "videoOffsetSeconds": 10, "durationSeconds": 39}
+    monkeypatch.setattr(
+        TwitchChatDownloader,
+        "_download_base_gql",
+        Mock(return_value={"data": {"clip": clip}}),
+    )
+    monkeypatch.setattr(TwitchChatDownloader, "_update_badge_info", Mock())
+    edge = _edge("endpoint")
+    edge["node"]["contentOffsetSeconds"] = 10 + boundary
+    comments, _ = _response([edge])
+    download = Mock(return_value=[{"data": {"video": {"comments": comments}}}])
+    monkeypatch.setattr(TwitchChatDownloader, "_download_gql", download)
+    manifest = tmp_path / "manifest.json"
+    result = execute_run(
+        ChatDownloader,
+        url="https://clips.twitch.tv/example",
+        start_time=start,
+        end_time=end,
+        require_complete=True,
+        run_manifest=str(manifest),
+        quiet=True,
+    )
+    assert result.success, result.error_message
+    assert result.termination_reason == ("empty_window" if empty else "completed")
+    assert result.message_count == download.call_count == (0 if empty else 1)
+    report = json.loads(manifest.read_text())
+    assert report["selected_window"] == {"start_time": start, "end_time": end}
+    assert report["effective_window"] == {
+        "time_basis": "clip",
+        "start_time": boundary,
+        "end_time": boundary,
+    }
+    assert report["replay_complete"]
+
+
+def test_disjoint_clip_still_validates_filters(downloader):
+    request = _request(start_time=20, message_types=["unknown"])
+    fetch = Mock()
+    with pytest.raises(InvalidParameter, match="Invalid message types"):
+        list(
+            replay_service.iter_vod_chat_messages(
+                downloader,
+                "123",
+                request,
+                max_duration=10,
+                offset=0,
+                fetch_messages=fetch,
+            )
+        )
+    fetch.assert_not_called()
+
+
 def test_fractional_replay_start_uses_integer_seek_and_exact_filter(downloader):
     edges = [_edge("before"), _edge("at-start"), _edge("after")]
     for edge, offset in zip(edges, (12, 12.5, 13), strict=True):
@@ -1066,26 +1145,34 @@ def test_oversized_clip_timing_fails_before_requesting_comments(downloader, fiel
     downloader._get_chat_messages_by_vod_id.assert_not_called()
 
 
-@pytest.mark.parametrize("end_time", [None, 90])
-def test_clip_without_offset_reports_recording_relative_window(downloader, end_time):
-    downloader._download_base_gql.return_value = {
-        "data": {"clip": {"video": {"id": "vod123"}, "durationSeconds": 15}}
-    }
+@pytest.mark.parametrize("end_time", [None, 3690])
+def test_clip_without_offset_seeks_and_reports_recording_relative_window(
+    end_time, caplog
+):
+    clip = {"video": {"id": "vod123"}, "durationSeconds": 15}
     request = _request(
-        url="https://clips.twitch.tv/clip123", start_time=10, end_time=end_time
+        url="https://clips.twitch.tv/clip123", start_time=3600, end_time=end_time
     )
-
-    with closing(
-        replay_service.get_chat_by_clip_id(downloader, "clip123", request)
-    ) as chat:
-        assert chat._request_window == {
-            "start_time": 10,
-            "end_time": end_time,
-            "time_basis": "recording",
+    edge = _edge("requested")
+    edge["node"]["contentOffsetSeconds"] = 3601
+    comments, _ = _response([edge])
+    with closing(TwitchChatDownloader()) as provider:
+        provider._download_base_gql = Mock(return_value={"data": {"clip": clip}})
+        provider._update_badge_info = Mock()
+        provider._download_gql = Mock(
+            return_value=[{"data": {"video": {"comments": comments}}}]
+        )
+        with provider.get_chat_by_clip_id("clip123", request) as chat:
+            assert chat.duration == 15
+            assert chat._request_window == {
+                "start_time": 3600,
+                "end_time": end_time,
+                "time_basis": "recording",
+            }
+            assert [item["time_in_seconds"] for item in chat] == [3601]
+        provider._download_gql.assert_called_once()
+        assert provider._download_gql.call_args.args[0][0]["variables"] == {
+            "videoID": "vod123",
+            "contentOffsetSeconds": 3600,
         }
-    assert downloader._get_chat_messages_by_vod_id.call_args.args == (
-        "vod123",
-        request,
-        15.0,
-        None,
-    )
+    assert "Replay bounds apply to the source VOD" in caplog.text

@@ -286,7 +286,7 @@ def test_get_user_videos_raises_user_not_found_on_empty_user_id() -> None:
     ("cursor", "offset", "expected"),
     [
         (None, 12.5, {"contentOffsetSeconds": 12}),
-        (None, -0.5, {"contentOffsetSeconds": -1}),
+        (None, -0.5, {"contentOffsetSeconds": 0}),
         ("cursor123", 99.0, {"cursor": "cursor123"}),
     ],
 )

@@ -378,19 +378,28 @@ IRC. The replay service:
 
 The legacy `VideoCommentsByOffsetOrCursor` operation remains primary. If
 Twitch reports that its persisted hash is unavailable, replay retries through
-the Android client's `VideoCommentsQuery` operation. The transport normalizes
-that operation's explicit `from`/`to` emote positions and cursor-only terminal
-signal into the existing replay contract before parsing. If Twitch also rejects
-the mobile persisted hash, the client retries that operation once with the
+the Android client's `VideoCommentsQuery` operation. The transport uses the
+last edge's cursor to infer whether another page exists. The message parser
+reads explicit `from`/`to` emote positions or positions encoded in the legacy
+emote ID. If Twitch also rejects the mobile persisted hash, the client
+retries that operation once with the
 exact full query document shipped by the Android client. Both replay
-operations round the initial seek down to a whole second for GraphQL. Local
-filtering still uses the requested time at its original precision.
+operations round the initial seek down to a whole second and send zero for a
+negative seek, including checkpoint overlap at the start of a VOD. Local
+filtering still uses the requested time at its original precision. The reported
+VOD duration caps the initial seek. Comments can extend beyond that duration,
+so only an explicit end bound limits their offsets.
 
 ### Clip handling
 
-Clips do not have their own standalone chat stream. The integration maps a clip
-back to its source VOD and uses the clip offset plus clip duration to slice the
-replay comment stream.
+Clips use their source VOD's replay comments. With a known source offset,
+the downloader intersects the requested interval with the clip, including both
+endpoints. Disjoint intervals finish with `empty_window` before any comments
+request. A request for exactly the first or last instant still retrieves
+comments. When Twitch supplies no source offset, the downloader warns that
+bounds apply to the backing recording. The clip duration remains available as
+`Chat.duration` and sets neither the initial seek limit nor a default end in
+that case. Specify an end time to avoid downloading the rest of the VOD chat.
 
 If the source VOD has expired, the integration raises `NoChatReplay`. A present
 backing video ID must be a nonempty string, or the integration raises

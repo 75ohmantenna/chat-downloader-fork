@@ -249,6 +249,9 @@ def iter_vod_chat_messages(  # noqa: C901 — cursor-advance guard, first-iterat
     state = diagnostics if diagnostics is not None else {}
 
     plan = _init_vod_loop(request, max_duration, offset)
+    if plan.empty_window:
+        state["termination_reason"] = "empty_window"
+        return
 
     message_count = 0
     cursor = ""
@@ -466,9 +469,12 @@ def get_chat_by_clip_id(
     )
 
     diagnostics: dict[str, object] = {}
+    # Without an offset the seek is relative to the recording, whose length
+    # cannot be inferred from the clip duration.
+    seek_limit = duration if offset is not None else None
     chat = Chat(
         downloader._get_chat_messages_by_vod_id(
-            vod_id, request, duration, offset, diagnostics=diagnostics
+            vod_id, request, seek_limit, offset, diagnostics=diagnostics
         ),
         title=f"{get_str(clip, 'title')} ({clip_id})",
         duration=duration,
@@ -478,10 +484,18 @@ def get_chat_by_clip_id(
         diagnostics=diagnostics,
     )
     if offset is None:
+        log(
+            "warning",
+            "Twitch did not supply a clip offset. Replay bounds apply to the "
+            "source VOD and an omitted end time includes the rest of its chat.",
+        )
         start_time = ensure_seconds(request.start_time, 0)
         end_time = ensure_seconds(request.end_time)
     else:
         start_time, end_time = _clip_time_bounds(request, duration)
+        if end_time is not None and start_time > end_time:
+            # Report the nearest boundary without selecting a message there.
+            start_time = end_time = max(0.0, end_time)
     chat._request_window = {
         "start_time": start_time,
         "end_time": end_time,

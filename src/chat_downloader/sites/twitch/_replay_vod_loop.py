@@ -23,6 +23,7 @@ class _VodLoopPlan:
     offset: float
     msg_filter: MessageFilter
     time_filter: TimeRangeFilter
+    empty_window: bool
 
 
 def _clip_time_bounds(
@@ -55,7 +56,11 @@ def _init_vod_loop(
         content_offset_seconds = seek_time + offset
     msg_filter = MessageFilter.from_request(MESSAGE_GROUPS, request)
     time_filter = TimeRangeFilter(start_time, end_time, skip_mode="always")
-    return _VodLoopPlan(content_offset_seconds, offset, msg_filter, time_filter)
+    # Equal bounds select a single instant. Only disjoint bounds are empty.
+    empty_window = end_time is not None and start_time > end_time
+    return _VodLoopPlan(
+        content_offset_seconds, offset, msg_filter, time_filter, empty_window
+    )
 
 
 def _classify_empty_page(
