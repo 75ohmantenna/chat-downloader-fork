@@ -16,6 +16,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from chat_downloader.metadata import __program__, __version__
+from chat_downloader.sites.kick.live_counters import (
+    DELIVERY_COUNTERS,
+    LIVE_OUTCOMES,
+    PARTIAL_LIVE_STOPS,
+)
 from chat_downloader.utils.atomic_files import atomic_text_file
 from chat_downloader.utils.capture_reader import open_capture_input, read_capture_lines
 
@@ -107,6 +112,7 @@ def _realtime_fields(manifest: dict[str, object]) -> dict[str, object]:
         "startup_backfill_emitted_count",
         "live_emitted_count",
         "reconnect_backfill_emitted_count",
+        *DELIVERY_COUNTERS,
     )
     counts = {key: diagnostics[key] for key in keys}
     prefetched = manifest["prefetched_after_deadline_count"]
@@ -126,6 +132,7 @@ def _realtime_fields(manifest: dict[str, object]) -> dict[str, object]:
             type(accounting[key]) is not int or accounting[key] != 0
             for key in (
                 "unaccounted_frames",
+                "unaccounted_live_events",
                 "emitted_minus_records",
                 "summary_minus_records",
                 "malformed_type_count_gap",
@@ -158,7 +165,13 @@ def _realtime_fields(manifest: dict[str, object]) -> dict[str, object]:
             )
         )
         != records + prefetched
-        or counts["live_emitted_count"] > counts["parsed_event_count"]
+        or counts["live_pending_count"] > 1
+        or (
+            counts["live_pending_count"]
+            and manifest["termination_reason"] not in PARTIAL_LIVE_STOPS
+        )
+        or sum(counts[key] for key in LIVE_OUTCOMES) + counts["live_pending_count"]
+        != counts["parsed_event_count"]
         or counts["public_subscription_count"] > counts["control_frame_count"]
         or counts["control_frame_count"] > counts["websocket_frame_count"]
     ):

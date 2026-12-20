@@ -17,6 +17,9 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   debug summary.
 - Clarify offline Twitch chat startup and distinguish join requests, server
   replies, room state and text messages in live diagnostics.
+- Account for Kick duplicate suppression and filtering by source. Flag
+  unexplained differences between parsed live events and delivery counts
+  during capture verification.
 
 ### Security
 

@@ -98,6 +98,13 @@ def test_initial_subscription_recovers_recorded_dense_history_before_live(filter
     assert chat.diagnostics["startup_backfill_emitted_count"] == (
         0 if filtered else len(retained) - 1
     )
+    assert chat.diagnostics["preloaded_filtered_count"] == int(filtered)
+    assert chat.diagnostics["startup_backfill_duplicate_count"] == 1
+    assert chat.diagnostics["startup_backfill_filtered_count"] == (
+        len(retained) - 1 if filtered else 0
+    )
+    assert chat.diagnostics["live_duplicate_count"] == 1
+    assert chat.diagnostics["live_filtered_count"] == 0
     assert chat.diagnostics["history_recovery_failure_count"] == 0
     assert chat.diagnostics["reconnect_backfill_emitted_count"] == 0
 
@@ -133,6 +140,36 @@ def test_startup_recovers_capture_start_after_slow_connection_without_preload(pr
         )
         assert [row["message_id"] for row in chat.chat] == ["boundary", "during-setup"]
     assert chat.diagnostics["startup_backfill_emitted_count"] == 2
+
+
+def test_stop_during_backfill_leaves_one_confirming_live_event_pending():
+    epoch = 1_767_225_600
+    first = raw_message("first", "2026-01-01T00:00:02Z")
+    live = raw_message("live", "2026-01-01T00:00:04Z")
+    session = FakeKickSession(
+        [
+            FakeResponse(200, load_fixture("channel_live.json")),
+            empty_response(),
+            FakeResponse(200, message_page([first])),
+            empty_response(),
+        ]
+    )
+    with (
+        session_patch(session),
+        patch.object(live_service, "time", return_value=epoch),
+        patch.object(live_service, "time_ns", return_value=(epoch + 4) * 10**9),
+    ):
+        chat = build_live_chat(
+            FakeDownloader(),
+            transport_factory=FakeTransport,
+            frame_iterator=lambda _: iter([pusher_frame(CHAT_MESSAGE_EVENT, live)]),
+        )
+        assert next(chat.chat)["message_id"] == "first"
+        chat.close()
+    assert chat.diagnostics["startup_backfill_emitted_count"] == 1
+    assert chat.diagnostics["parsed_event_count"] == 1
+    assert chat.diagnostics["live_pending_count"] == 1
+    assert chat.diagnostics["live_emitted_count"] == 0
 
 
 def test_current_pin_does_not_advance_startup_recovery():

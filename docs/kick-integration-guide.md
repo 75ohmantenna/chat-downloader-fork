@@ -491,6 +491,15 @@ the offline inspector uses the debug summary for reconciliation.
 | `reconnect_backfill_emitted_count` | Emitted reconnect history and current pin records |
 | `reconnect_backfill_truncated_count` | Outages extending beyond the bounded recovery window |
 | `reconnect_backfill_truncated_microseconds` | Accumulated uncovered time before the recovery floor |
+| `preloaded_duplicate_count` | Initial history and pins suppressed by ID |
+| `preloaded_filtered_count` | Initial history and pins excluded by filters |
+| `startup_backfill_duplicate_count` | Startup recovery records suppressed by ID |
+| `startup_backfill_filtered_count` | Startup recovery records excluded by filters |
+| `reconnect_backfill_duplicate_count` | Reconnect recovery records suppressed by ID |
+| `reconnect_backfill_filtered_count` | Reconnect recovery records excluded by filters |
+| `live_duplicate_count` | Socket and synthetic REST events suppressed by ID |
+| `live_filtered_count` | Socket and synthetic REST events excluded by filters |
+| `live_pending_count` | One parsed live event awaiting a delivery decision during recovery, otherwise zero |
 | `last_websocket_frame_timestamp` | UTC receive microseconds of the last decoded WebSocket frame |
 | `last_rest_snapshot_timestamp` | UTC receive microseconds of the last synthetic frame from a changed public REST snapshot |
 
@@ -505,6 +514,13 @@ Before yielding, the live service:
 - deduplicates against a bounded `_SeenMessageCache`
   (`_KICK_LIVE_SEEN_MESSAGE_LIMIT = 10_000`) keyed on `message_id`
 - filters through configured message groups and types via `MessageFilter`
+
+Each record reaching this step counts once for its source. The first copy of
+a filtered ID counts as filtered. A repeat while the ID remains cached counts
+as a duplicate. Overlaps removed while assembling history never reach this
+step. Only live decisions reconcile with `parsed_event_count`. A confirming
+text event can remain pending when capture stops during a backfill yield.
+Deadline prefetch is separate and applies to records already emitted.
 
 ### Startup recovery
 

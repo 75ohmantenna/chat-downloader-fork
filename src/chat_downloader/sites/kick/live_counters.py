@@ -33,9 +33,26 @@ LIVE_COUNTER_DEFAULTS: dict[str, int | None] = {
     "reconnect_backfill_truncated_microseconds": 0,
 }
 
+# Keep this group fixed. Older summaries lack the entire group and cannot
+# establish that the run filtered or suppressed zero records.
+DELIVERY_COUNTERS = (
+    "preloaded_duplicate_count",
+    "preloaded_filtered_count",
+    "startup_backfill_duplicate_count",
+    "startup_backfill_filtered_count",
+    "reconnect_backfill_duplicate_count",
+    "reconnect_backfill_filtered_count",
+    "live_duplicate_count",
+    "live_filtered_count",
+    "live_pending_count",
+)
+LIVE_OUTCOMES = ("live_emitted_count", "live_duplicate_count", "live_filtered_count")
+PARTIAL_LIVE_STOPS = ("message_limit", "timeout", "inactivity_timeout", "interrupted")
+
 MANIFEST_FIELDS = ManifestFields(
     counters=(
         *LIVE_COUNTER_DEFAULTS,
+        *DELIVERY_COUNTERS,
         "last_websocket_frame_timestamp",
         "last_rest_snapshot_timestamp",
     )

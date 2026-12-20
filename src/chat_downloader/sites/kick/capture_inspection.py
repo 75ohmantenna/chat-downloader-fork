@@ -16,7 +16,12 @@ from chat_downloader.sites.kick.constants import MESSAGE_GROUPS
 from chat_downloader.utils.capture_reader import read_capture_lines, read_debug_summary
 from chat_downloader.utils.json_types import get_dict, get_str
 
-from .live_counters import LIVE_COUNTER_DEFAULTS
+from .live_counters import (
+    DELIVERY_COUNTERS,
+    LIVE_COUNTER_DEFAULTS,
+    LIVE_OUTCOMES,
+    PARTIAL_LIVE_STOPS,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -41,6 +46,7 @@ _DEADLINE_TOTALS = frozenset(
 )
 _GAPS = (
     "unaccounted_frames",
+    "unaccounted_live_events",
     "emitted_minus_records",
     "summary_minus_records",
     "malformed_type_count_gap",
@@ -121,6 +127,15 @@ def _frame_accounting(
         key: _counter(counters, key, default=default)
         for key, default in LIVE_COUNTER_DEFAULTS.items()
     }
+    if counters.keys() & DELIVERY_COUNTERS:
+        result.update({key: _counter(counters, key) for key in DELIVERY_COUNTERS})
+        if result["live_pending_count"] > 1:
+            raise ValueError(_INVALID_SUMMARY)
+        result["unaccounted_live_events"] = (
+            result["parsed_event_count"]
+            - sum(result[key] for key in LIVE_OUTCOMES)
+            - result["live_pending_count"]
+        )
     if type(summary.get("success")) is not bool:
         raise ValueError(_INVALID_SUMMARY)
     result["run_failed"] = int(not summary["success"])
@@ -476,7 +491,14 @@ def _review_reasons(
             )
         if accounting["deadline_accounting_incomplete"]:
             reasons.append("deadline_accounting_incomplete")
-        if any(accounting[key] != 0 for key in _GAPS):
+        if accounting.get("live_pending_count"):
+            counters = get_dict(summary, "provider_diagnostics")
+            reason = summary.get(
+                "termination_reason", counters.get("termination_reason")
+            )
+            if reason not in PARTIAL_LIVE_STOPS:
+                reasons.append("unexpected_pending_event")
+        if any(accounting.get(key, 0) != 0 for key in _GAPS):
             reasons.append("accounting_gaps")
         if any(
             accounting[key] != 0

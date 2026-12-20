@@ -802,6 +802,7 @@ def test_get_chat_by_channel_reconnects_on_disconnect(transports, diagnostics) -
         "last_websocket_frame_timestamp": None,
     }
     assert diagnostics_without_timestamp == {
+        **dict.fromkeys(live_service.DELIVERY_COUNTERS, 0),
         "websocket_frame_count": 5,
         "control_frame_count": 1,
         "parsed_event_count": 2,
@@ -1090,6 +1091,8 @@ def test_get_chat_by_channel_backfills_messages_missed_during_reconnect() -> Non
     assert chat.diagnostics["preloaded_emitted_count"] == 0
     assert chat.diagnostics["live_emitted_count"] == 1
     assert chat.diagnostics["reconnect_backfill_emitted_count"] == 3
+    assert chat.diagnostics["reconnect_backfill_duplicate_count"] == 1
+    assert chat.diagnostics["live_duplicate_count"] == 1
 
 
 @pytest.mark.parametrize("snapshot_selected", [True, False])
@@ -1125,6 +1128,7 @@ def test_rest_snapshot_preserves_reconnect_receive_time(snapshot_selected):
         item["message"] for item in messages if item["message_type"] == "viewer_count"
     ] == (["viewer count: 42"] if snapshot_selected else [])
     assert chat.diagnostics["synthetic_frame_count"] == 1
+    assert chat.diagnostics["live_filtered_count"] == int(not snapshot_selected)
     assert chat.diagnostics["history_recovery_failure_count"] == 0
     assert chat.diagnostics["reconnect_backfill_emitted_count"] == 1
 

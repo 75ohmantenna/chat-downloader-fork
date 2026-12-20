@@ -302,9 +302,14 @@ Receive timestamps, when present, must be nonnegative integers.
 
 With a log, it reconciles decoded frames against control, parsed, unsupported,
 malformed, and Pusher-error counts. Unknown chat subtypes overlap parsed events
-and are not subtracted twice. It compares preloaded/startup/live/reconnect
-source totals,
-the run message count, and per-type counts with JSONL. Recorded parser drops,
+and are not subtracted twice. For current logs, `unaccounted_live_events`
+subtracts live emissions, duplicates, filtered events and any pending event
+from parsed events. A pending event requires a message limit, deadline or
+interruption. Older logs omit this check when the entire group of delivery
+counters is absent. A partial group is invalid.
+
+The inspector compares combined preloaded, startup, live and reconnect
+emissions, the run message count and per-type counts with JSONL. Recorded parser drops,
 unknown types, invalid frames, incomplete history recovery, failed runs, and
 inconsistent totals require
 review even when frame accounting balances and TXT parity passes. Truncated
@@ -355,7 +360,8 @@ is required except for quiet and inactivity cases.
 
 The `realtime` case additionally requires a negotiated connection, confirmed
 subscription, complete deadline accounting, and consistent provider/inspection
-counters. Its conservative lower bound subtracts every synthetic REST frame and
+counters, including the live delivery check. Its conservative lower bound
+subtracts every synthetic REST frame and
 discarded deadline prefetch from live emissions; the result must be positive.
 Preload, startup/reconnect history, and protocol controls alone cannot satisfy
 this gate. The report includes `realtime_delivery`, `confirmed_subscriptions`,

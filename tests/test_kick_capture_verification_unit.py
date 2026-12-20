@@ -123,7 +123,14 @@ def test_filters_and_duplicate_suppression_do_not_create_inspection_gaps(tmp_pat
     accounting = result.provider_inspection["frame_accounting"]
     assert accounting["parsed_event_count"] == 3
     assert accounting["live_emitted_count"] == 1
+    assert accounting["live_duplicate_count"] == 1
+    assert accounting["live_filtered_count"] == 1
+    assert accounting["live_pending_count"] == 0
+    assert accounting["unaccounted_live_events"] == 0
     assert accounting["emitted_minus_records"] == 0
+    manifest = json.loads((tmp_path / "run.json").read_text())
+    assert manifest["provider_diagnostics"]["live_duplicate_count"] == 1
+    assert manifest["provider_diagnostics"]["live_filtered_count"] == 1
 
 
 def test_accounted_parser_loss_fails_run_while_parity_passes(tmp_path):
@@ -251,6 +258,8 @@ def test_deadline_prefetch_is_subtracted_and_incomplete_accounting_requires_revi
 
                 def close(self):
                     source.close()
+                    chat.diagnostics["websocket_frame_count"] += 1
+                    chat.diagnostics["parsed_event_count"] += 1
                     chat.diagnostics["live_emitted_count"] += 1
 
                 def deadline_prefetch_summary(self):

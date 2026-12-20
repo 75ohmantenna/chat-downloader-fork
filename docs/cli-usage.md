@@ -797,7 +797,8 @@ run summary. It compares emissions with saved records after allowing for
 deadline prefetch. Incomplete prefetch accounting requires review.
 
 Kick inspection additionally reconciles preloaded/live/backfill emission totals
-and per-type output counts, accounts for synthetic REST snapshot events, and
+and per-type output counts. It checks parsed live events against emitted,
+duplicate, filtered and pending events, includes synthetic REST snapshots, and
 flags known parser drops, truncated reconnect backfill, or incomplete deadline
 accounting for review. Use `scripts/inspect_kick_capture.py` with each run's
 debug log for replay archives.

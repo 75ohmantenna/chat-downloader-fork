@@ -47,7 +47,7 @@ from .errors import (
     disconnect_details,
 )
 from .history import iter_reverse_history
-from .live_counters import LIVE_COUNTER_DEFAULTS
+from .live_counters import DELIVERY_COUNTERS, LIVE_COUNTER_DEFAULTS, LIVE_OUTCOMES
 from .live_iterator import KickLiveIterator
 from .live_recovery import LiveHistoryRecovery, provider_timestamp
 from .parsing.events import (
@@ -121,7 +121,7 @@ class _KickLiveDiagnostics:
     def __init__(self) -> None:
         self._counter_lock = Lock()
         self.summary: dict[str, object] = {}
-        for name in LIVE_COUNTER_DEFAULTS:
+        for name in (*LIVE_COUNTER_DEFAULTS, *DELIVERY_COUNTERS):
             self.summary[name] = 0
             if name == "malformed_event_count":
                 self.summary["malformed_event_type_counts"] = {}
@@ -142,6 +142,12 @@ class _KickLiveDiagnostics:
             value = self.summary.get(name)
             if isinstance(value, int):
                 self.summary[name] = value + 1
+                # A confirming frame can trigger history yields before its own
+                # delivery decision. A limit or cancellation can stop us there.
+                if name == "parsed_event_count":
+                    self.summary["live_pending_count"] = 1
+                elif name in LIVE_OUTCOMES:
+                    self.summary["live_pending_count"] = 0
 
     def record_backfill_gap(self, microseconds: int) -> None:
         """Record the part of an outage beyond the recovery window."""
@@ -398,7 +404,6 @@ def _iter_preloaded_chat(
     emit: Callable[[JSONDict], bool],
     *,
     observe_history: Callable[[JSONDict], None] | None = None,
-    record_diagnostic: Callable[[str], None] | None = None,
 ) -> Generator[JSONDict, None, None]:
     """Yield recent HTTP history and current pin state without duplicates."""
     preloaded = _fetch_preloaded_state(downloader, channel_id, username)
@@ -409,12 +414,8 @@ def _iter_preloaded_chat(
         if observe_history is not None:
             observe_history(message)
         if emit(message):
-            if record_diagnostic is not None:
-                record_diagnostic("preloaded_emitted_count")
             yield message
     if pinned_message is not None and emit(pinned_message):
-        if record_diagnostic is not None:
-            record_diagnostic("preloaded_emitted_count")
         yield pinned_message
 
 
@@ -573,14 +574,19 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
     )
     started_timestamp = int(time() * 1_000_000)
 
-    def emit(message: dict[str, Any]) -> bool:
+    def emit(message: JSONDict, *, source: str) -> bool:
         message_id = message.get("message_id")
         if isinstance(message_id, str) and message_id:
             is_new, _evicted = seen_message_cache.register(message_id)
             if not is_new:
+                diagnostics.increment(f"{source}_duplicate_count")
                 return False
         deleted_message_cache.observe(message)
-        return msg_filter.should_add(message)
+        if not msg_filter.should_add(message):
+            diagnostics.increment(f"{source}_filtered_count")
+            return False
+        diagnostics.increment(f"{source}_emitted_count")
+        return True
 
     # Ordinary preload failures are best-effort; resource failures are terminal.
     try:
@@ -588,9 +594,8 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
             downloader,
             channel_id,
             username,
-            emit,
+            partial(emit, source="preloaded"),
             observe_history=recovery.observe_history,
-            record_diagnostic=diagnostics.increment,
         )
     except KickResourceLimit:
         diagnostics.summary["history_complete"] = False
@@ -651,6 +656,11 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                                 "Kick reconnect backfill cannot cover the "
                                 f"earliest {gap / 1_000_000:.3f}s of the outage.",
                             )
+                        source = (
+                            "startup_backfill"
+                            if window.startup
+                            else "reconnect_backfill"
+                        )
                         for backfilled_message in _iter_reconnect_backfill(
                             downloader,
                             channel_id,
@@ -661,12 +671,7 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                             cancelled=control.stopped if control is not None else None,
                         ):
                             recovery.observe_history(backfilled_message)
-                            if emit(backfilled_message):
-                                diagnostics.increment(
-                                    "startup_backfill_emitted_count"
-                                    if window.startup
-                                    else "reconnect_backfill_emitted_count"
-                                )
+                            if emit(backfilled_message, source=source):
                                 yield backfilled_message
                     if live_message is not None:
                         if "timestamp" not in live_message:
@@ -684,8 +689,7 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                                 successful_frame_capture.capture(prefix + label, frame)
                         if not rest_snapshot:
                             pusher_error_recoveries = 0
-                        if emit(live_message):
-                            diagnostics.increment("live_emitted_count")
+                        if emit(live_message, source="live"):
                             yield live_message
             except (ConnectionError, KickError) as error:
                 transport.close()

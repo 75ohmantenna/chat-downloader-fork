@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from chat_downloader.sites.kick.capture_inspection import inspect_capture
+from chat_downloader.sites.kick.live_counters import DELIVERY_COUNTERS
 from chat_downloader.sites.kick.live_service import _KickLiveDiagnostics
 from scripts.inspect_kick_capture import main
 
@@ -160,19 +161,25 @@ def test_in_memory_run_summary_matches_offline_log_report(capture, tmp_path):
     )
 
 
-def test_legacy_live_summary_matches_current_counter_accounting(capture, tmp_path):
+def test_legacy_live_summary_omits_unavailable_delivery_checks(capture, tmp_path):
     log = _log(tmp_path / "debug.log")
     legacy = ast.literal_eval(log.read_text().split("Run summary: ", 1)[1])
     diagnostics = _KickLiveDiagnostics().summary
     current = legacy | {
         "provider_diagnostics": diagnostics
         | legacy["provider_diagnostics"]
-        | {"PRIVATE_SENTINEL": 1},
+        | {"PRIVATE_SENTINEL": 1, "live_duplicate_count": 1},
     }
     report = inspect_capture(capture, run_summary=current)
-    assert report == inspect_capture(capture, log)
+    previous = inspect_capture(capture, log)
+    assert report["status"] == previous["status"] == "ok"
+    assert report["frame_accounting"]["unaccounted_live_events"] == 0
+    assert "unaccounted_live_events" not in previous["frame_accounting"]
+    assert not previous["frame_accounting"].keys() & DELIVERY_COUNTERS
+    assert previous["frame_accounting"].items() <= report["frame_accounting"].items()
     assert list(report["frame_accounting"]) == [
         *(name for name, value in diagnostics.items() if type(value) is int),
+        "unaccounted_live_events",
         "run_failed",
         "deadline_accounting_incomplete",
         "unaccounted_frames",
@@ -181,6 +188,36 @@ def test_legacy_live_summary_matches_current_counter_accounting(capture, tmp_pat
         "malformed_type_count_gap",
         "message_type_count_mismatches",
     ]
+
+
+@pytest.mark.parametrize(("pending", "gap"), [(0, 1), (1, 0)])
+def test_live_gap_excludes_pending_but_not_history(capture, tmp_path, pending, gap):
+    delivery = dict.fromkeys(DELIVERY_COUNTERS, 0)
+    delivery.update(live_pending_count=pending, preloaded_duplicate_count=1)
+    log = _log(tmp_path / "log", termination_reason="message_limit", **delivery)
+    report = inspect_capture(capture, log)
+    assert report["frame_accounting"]["unaccounted_live_events"] == gap
+    assert report["status"] == ("review" if gap else "ok")
+
+
+def test_pending_event_after_normal_completion_needs_review(capture, tmp_path):
+    delivery = dict.fromkeys(DELIVERY_COUNTERS, 0)
+    delivery["live_pending_count"] = 1
+    report = inspect_capture(capture, _log(tmp_path / "log", **delivery))
+    assert report["status"] == "review"
+    assert report["review_reasons"] == ["unexpected_pending_event"]
+
+
+@pytest.mark.parametrize("bad", [None, True, -1, 2])
+def test_incomplete_or_invalid_delivery_group_is_rejected(
+    capture, tmp_path, capsys, bad
+):
+    delivery = dict.fromkeys(DELIVERY_COUNTERS, 0)
+    if bad is None:
+        del delivery["live_pending_count"]
+    else:
+        delivery["live_pending_count"] = bad
+    _assert_bad_summary(capture, _log(tmp_path / "log", **delivery), capsys)
 
 
 def test_live_summary_requires_original_counters(capture, tmp_path, capsys):

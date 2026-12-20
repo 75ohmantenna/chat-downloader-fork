@@ -377,6 +377,31 @@ def test_realtime_case_requires_a_recorded_socket_application_publication(
     assert "PRIVATE" not in json.dumps(result)
 
 
+def test_realtime_checks_allow_one_pending_live_frame_at_deadline(tmp_path):
+    manifest = _manifest(
+        tmp_path,
+        diagnostics={
+            "parsed_event_count": 3,
+            "websocket_frame_count": 4,
+            "live_pending_count": 1,
+        },
+    )
+    assert smoke._realtime_fields(manifest)["realtime_delivery"]
+    manifest["termination_reason"] = "completed"
+    with pytest.raises(ValueError, match="Invalid realtime accounting"):
+        smoke._realtime_fields(manifest)
+    manifest["termination_reason"] = "timeout"
+    for section in (
+        manifest["provider_diagnostics"],
+        manifest["provider_inspection"]["frame_accounting"],
+    ):
+        section.update(
+            live_pending_count=2, parsed_event_count=4, websocket_frame_count=5
+        )
+    with pytest.raises(ValueError, match="Invalid realtime accounting"):
+        smoke._realtime_fields(manifest)
+
+
 def test_socket_publication_discarded_at_deadline_is_not_recorded_delivery(
     tmp_path, monkeypatch
 ):
@@ -619,6 +644,9 @@ def test_help_rejects_renamed_option_with_expected_prefix(tmp_path, monkeypatch)
         "public_subscription_count",
         "synthetic_frame_count",
         "live_emitted_count",
+        "live_duplicate_count",
+        "live_filtered_count",
+        "live_pending_count",
     ],
 )
 @pytest.mark.parametrize("value", [None, True, -1, 1.5, "PRIVATE", [], {}])
@@ -669,6 +697,8 @@ def test_realtime_case_requires_complete_frozen_accounting(
     [
         ("provider_diagnostics", "live_emitted_count", 3),
         ("frame_accounting", "unaccounted_frames", 1),
+        ("frame_accounting", "unaccounted_live_events", 1),
+        ("provider_diagnostics", "live_duplicate_count", 1),
         ("frame_accounting", "emitted_minus_records", True),
         ("provider_diagnostics", "public_subscription_count", 2),
         ("provider_diagnostics", "control_frame_count", 4),
