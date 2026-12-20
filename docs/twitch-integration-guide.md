@@ -674,7 +674,8 @@ timeout. See the [network test workflow](development-workflow-guide.md#daily-wor
 For Twitch live channels (including upcoming streams), `--verify_output` also
 runs the Twitch capture inspector after outputs close. `provider_inspection` in
 the run result, debug summary, and run manifest contains the same content-free
-JSONL findings and IRC frame accounting as the offline inspector. Its `status`
+JSONL findings, IRC frame accounting and run totals as the offline inspector
+with a matching debug log. Its `status`
 is `ok`, `review`, or `error`; a review or inspection error makes the run
 unsuccessful even when `parity_status` is `passed`. Parity is still checked if
 inspection fails, and its independent status remains available. YouTube captures
@@ -690,6 +691,12 @@ must contain exactly one summary, no larger than 65,536 bytes including its
 prefix and line ending. Literal summaries reject duplicate dictionary keys at
 every nesting level; long unrelated physical lines are drained in bounded
 chunks. Provider record rules and ledger accounting remain in their site packages.
+
+The automatic inspector checks the shutdown snapshot against the JSONL record
+total and counts by message type. It compares live emissions after filtering
+and deduplication with the records plus deadline prefetch. A failed retrieval
+or incomplete prefetch count requires review. The latter prevents a reliable
+emission comparison, so the inspector omits that check.
 
 The report also records `prefetched_after_deadline_count` and
 `deadline_prefetch_count_complete`. Parsed IRC messages need not equal output

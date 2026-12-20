@@ -49,6 +49,7 @@ class LiveDownloader:
         for row in rows:
             diagnostics.increment("received_irc_frame_count")
             diagnostics.increment("parsed_irc_message_count")
+            diagnostics.increment("live_emitted_count")
             yield row
         if self.failure:
             raise self.failure
@@ -142,7 +143,8 @@ def test_primary_retrieval_error_preserves_inspection_report(tmp_path):
     result = execute_run(Failed, **_params(tmp_path))
     assert not result.success
     assert result.error_message == "primary"
-    assert result.provider_inspection["status"] == "ok"
+    assert result.provider_inspection["status"] == "review"
+    assert result.provider_inspection["run_accounting"]["run_failed"] == 1
     assert result.parity_status == "not_run"
 
 
@@ -195,6 +197,11 @@ def test_all_reports_share_one_shutdown_deadline_observation(tmp_path, monkeypat
     for report in (result.provider_inspection, manifest, summary):
         assert report["prefetched_after_deadline_count"] == 1
         assert report["deadline_prefetch_count_complete"] is False
+    assert not result.success
+    assert (
+        result.provider_inspection["run_accounting"]["deadline_accounting_incomplete"]
+        == 1
+    )
     assert result.prefetched_after_deadline_count == 1
     assert result.deadline_prefetch_count_complete is False
 
@@ -260,3 +267,19 @@ def test_broken_pipe_verifies_finalized_artifacts_without_masking_error(
         result.parity_status
         == {"clean": "passed", "corrupt": "failed", "failed": "not_run"}[shutdown]
     )
+
+
+def test_automatic_inspection_rejects_missing_emissions_despite_matching_files(
+    tmp_path,
+):
+    class Gap(LiveDownloader):
+        def get_chat(self, **kwargs):
+            chat = super().get_chat(**kwargs)
+            chat.diagnostics["live_emitted_count"] = 1
+            return chat
+
+    result = execute_run(Gap, **_params(tmp_path))
+    assert not result.success
+    assert result.failure_stage == "verification"
+    assert result.parity_status == "passed"
+    assert result.provider_inspection["run_accounting"]["emitted_minus_records"] == 1

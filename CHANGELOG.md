@@ -12,6 +12,9 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 - Discard decoded text left by an expired POSIX retry prompt so it cannot
   appear in the next response.
+- Detect missing or extra Twitch live JSONL records and message type count
+  mismatches during output verification and offline inspection with a matching
+  debug summary.
 
 ### Security
 

@@ -792,6 +792,10 @@ than proving lost output. Empty lazy captures are inspected without creating
 files. Run manifests identify the recording through its configured provider's
 name, or `null` when provider metadata is unavailable.
 
+Twitch live inspection checks JSONL totals and per-type counts against the
+run summary. It compares emissions with saved records after allowing for
+deadline prefetch. Incomplete prefetch accounting requires review.
+
 Kick inspection additionally reconciles preloaded/live/backfill emission totals
 and per-type output counts, accounts for synthetic REST snapshot events, and
 flags known parser drops, truncated reconnect backfill, or incomplete deadline

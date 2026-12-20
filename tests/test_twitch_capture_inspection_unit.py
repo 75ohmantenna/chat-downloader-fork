@@ -311,3 +311,113 @@ def test_summary_line_limit_counts_header_and_newline(tmp_path, capsys, line_siz
         assert report["frame_accounting"]["unaccounted_frames"] == 0
     else:
         assert report == {"error": "invalid_run_summary"}
+
+
+def _live_summary():
+    return {
+        "success": True,
+        "message_count": 1,
+        "message_type_counts": {"text_message": 1},
+        "prefetched_after_deadline_count": 1,
+        "deadline_prefetch_count_complete": True,
+        "provider_diagnostics": {
+            "received_irc_frame_count": 6,
+            "benign_irc_control_frame_count": 2,
+            "parsed_irc_message_count": 4,
+            "live_emitted_count": 2,
+            "filtered_message_count": 1,
+            "duplicate_message_suppressed_count": 1,
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("rows", "count_gap", "type_gap"),
+    [
+        ([_text()], 0, 0),
+        ([], 1, 1),
+        ([_text(), _text("two")], -1, 1),
+        ([{"message_type": "room_state"}], 0, 2),
+    ],
+)
+def test_offline_run_accounting_checks_saved_rows_independently_of_irc_frames(
+    tmp_path, capsys, rows, count_gap, type_gap
+):
+    path = _write(tmp_path / "chat.jsonl", rows)
+    summary = _live_summary()
+    log = tmp_path / "debug.log"
+    log.write_text(f"[DEBUG] Run summary: {summary!r}\n", encoding="utf-8")
+    assert main([str(path), "--debug-log", str(log)]) == int(
+        bool(count_gap or type_gap)
+    )
+    report = json.loads(capsys.readouterr().out)
+    assert report == inspect_capture(path, run_summary=summary)
+    assert report["frame_accounting"]["unaccounted_frames"] == 0
+    assert report["run_accounting"] == {
+        "summary_minus_records": count_gap,
+        "message_type_count_mismatches": type_gap,
+        "emitted_minus_records": count_gap,
+        "run_failed": 0,
+        "deadline_accounting_incomplete": 0,
+    }
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("success", 1),
+        ("message_count", True),
+        ("message_type_counts", []),
+        ("message_type_counts", {2: 3}),
+        ("message_type_counts", {"PRIVATE": -1}),
+        ("message_type_counts", {"PRIVATE": False}),
+        ("deadline_prefetch_count_complete", 1),
+        ("prefetched_after_deadline_count", -1),
+        ("live_emitted_count", "1"),
+    ],
+)
+def test_invalid_live_totals_are_rejected_without_exposing_values(
+    tmp_path, capsys, key, value
+):
+    path = _write(tmp_path / "chat.jsonl", [])
+    summary = _live_summary()
+    target = summary if key in summary else summary["provider_diagnostics"]
+    target[key] = value
+    log = tmp_path / "debug.log"
+    log.write_text(f"[DEBUG] Run summary: {summary!r}\n", encoding="utf-8")
+    assert main([str(path), "--debug-log", str(log)]) == 2
+    assert json.loads(capsys.readouterr().out) == {"error": "invalid_run_summary"}
+
+
+def test_legacy_frame_only_and_partial_summaries_use_available_evidence(tmp_path):
+    path = _write(tmp_path / "chat.jsonl", [_text()])
+    counters = _live_summary()["provider_diagnostics"]
+    assert inspect_capture(path, diagnostics=counters)["run_accounting"] is None
+    summary = {"provider_diagnostics": counters, "message_type_counts": {"PRIVATE": 1}}
+    log = tmp_path / "log"
+    log.write_text(f"[DEBUG] Run summary: {summary!r}\n", encoding="utf-8")
+    report = inspect_capture(path, log)
+    assert report["status"] == "review"
+    assert report["run_accounting"] == {"message_type_count_mismatches": 2}
+    assert "PRIVATE" not in json.dumps(report)
+    with pytest.raises(ValueError, match="Supply only one"):
+        inspect_capture(path, log, run_summary=summary)
+
+
+def test_automatic_inspection_requires_complete_live_counters():
+    summary = _live_summary()
+    with pytest.raises(ValueError, match="invalid_run_summary"):
+        inspect_capture(None, run_summary={**summary, "prior_message_count": 1})
+    summary["provider_diagnostics"].pop("live_emitted_count")
+    with pytest.raises(ValueError, match="invalid_run_summary"):
+        inspect_capture(None, run_summary=summary)
+
+
+def test_incomplete_prefetch_cannot_establish_an_emission_gap(tmp_path):
+    summary = _live_summary()
+    summary["deadline_prefetch_count_complete"] = False
+    path = _write(tmp_path / "chat.jsonl", [_text()])
+    report = inspect_capture(path, run_summary=summary)
+    assert report["status"] == "review"
+    assert report["run_accounting"]["deadline_accounting_incomplete"] == 1
+    assert "emitted_minus_records" not in report["run_accounting"]

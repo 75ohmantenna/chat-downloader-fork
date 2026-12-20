@@ -247,9 +247,17 @@ report does not equate this gap with lost output messages, and cannot verify
 that a supplied log belongs to the supplied capture. Appended multi-run logs
 are rejected. Summary lines are limited to 64 KiB.
 
-Exit `0` means no findings requiring review, `1` means findings or a frame
+The `run_accounting` section checks available summary totals and per-type
+counts against the JSONL records. It also compares live emissions minus
+deadline prefetch with saved records when both counts are available and
+prefetch accounting is complete. Failed runs and incomplete deadline counts
+require review. Older logs omit unavailable checks. Without a summary or
+with frame counts alone, `run_accounting` is `null`.
+
+Exit `0` means no findings requiring review, `1` means findings or an
 accounting gap, and `2` means input, summary, or temporary-storage failure.
-An empty existing JSONL file reports zero records; missing or nonregular
+An empty existing file reports zero records and requires review if the
+summary reports saved messages. Missing or nonregular
 input files are I/O errors. Chat contents, IDs, unknown type names, and rejected input values are
 never printed. Exact duplicate detection uses a temporary SQLite database,
 with disk usage proportional to unique IDs; other state scales with at most

@@ -55,14 +55,15 @@ def _emotes_valid(record: Mapping[str, object]) -> bool:
     return True
 
 
+def _count(value: object) -> int:
+    if type(value) is not int or value < 0:
+        raise ValueError(_INVALID_SUMMARY)
+    return value
+
+
 def _account_frames(counters: Mapping[str, object]) -> dict[str, int]:
     """Validate the fixed counter schema and calculate unaccounted frames."""
-    result = {}
-    for key in _FRAME_KEYS:
-        value = counters.get(key)
-        if type(value) is not int or value < 0:
-            raise ValueError(_INVALID_SUMMARY)
-        result[key] = value
+    result = {key: _count(counters.get(key)) for key in _FRAME_KEYS}
     result["unaccounted_frames"] = result[_FRAME_KEYS[0]] - sum(
         result[key] for key in _FRAME_KEYS[1:]
     )
@@ -161,13 +162,81 @@ class _Inspection:
         }
 
 
+def _type_mismatches(value: object, actual: dict[str, int]) -> int:
+    """Return a count only. Unknown keys may contain private text."""
+    if not isinstance(value, dict) or any(not isinstance(k, str) for k in value):
+        raise ValueError(_INVALID_SUMMARY)
+    return sum(
+        _count(value.get(key, 0)) != actual.get(key, 0)
+        for key in value.keys() | actual.keys()
+    )
+
+
+def _check_live_summary(summary: Mapping[str, object]) -> None:
+    """Require the current runtime schema. Only replay supports prior rows."""
+    required = {
+        "success",
+        "message_count",
+        "message_type_counts",
+        "prefetched_after_deadline_count",
+        "deadline_prefetch_count_complete",
+    }
+    if (
+        not required.issubset(summary)
+        or "live_emitted_count" not in get_dict(summary, "provider_diagnostics")
+        or _count(summary.get("prior_message_count", 0))
+    ):
+        raise ValueError(_INVALID_SUMMARY)
+
+
+def _run_gaps(
+    summary: Mapping[str, object],
+    counters: Mapping[str, object],
+    inspection: _Inspection,
+) -> dict[str, int]:
+    """Compare available run totals with JSONL. Older logs only report frames."""
+    gaps = {}
+    for key, field in (
+        ("success", "run_failed"),
+        ("deadline_prefetch_count_complete", "deadline_accounting_incomplete"),
+    ):
+        if key in summary:
+            if type(summary[key]) is not bool:
+                raise ValueError(_INVALID_SUMMARY)
+            gaps[field] = int(not summary[key])
+    if "message_count" in summary:
+        gaps["summary_minus_records"] = (
+            _count(summary["message_count"]) - inspection.records
+        )
+    if "message_type_counts" in summary:
+        gaps["message_type_count_mismatches"] = _type_mismatches(
+            summary["message_type_counts"], inspection.types
+        )
+    # IRC emissions already exclude filtered and duplicate messages. A timed
+    # reader can fetch another emission without handing it to the writers.
+    prefetch = _count(summary.get("prefetched_after_deadline_count", 0))
+    if "live_emitted_count" in counters:
+        emitted = _count(counters["live_emitted_count"])
+        if "prefetched_after_deadline_count" in summary and not gaps.get(
+            "deadline_accounting_incomplete"
+        ):
+            gaps["emitted_minus_records"] = emitted - prefetch - inspection.records
+    return gaps
+
+
 def inspect_capture(
     path: Path | None,
     debug_log: Path | None = None,
     *,
     diagnostics: Mapping[str, object] | None = None,
+    run_summary: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """Inspect one run without retaining message bodies or printing identifiers."""
+    if sum(arg is not None for arg in (debug_log, diagnostics, run_summary)) > 1:
+        msg = "Supply only one of debug_log, diagnostics, or run_summary."
+        raise ValueError(msg)
+    if run_summary is not None:
+        _check_live_summary(run_summary)
     with (
         tempfile.TemporaryDirectory(prefix="twitch-inspection-") as directory,
         closing(sqlite3.connect(Path(directory) / "ids.sqlite")) as database,
@@ -176,17 +245,20 @@ def inspect_capture(
         if path is not None:
             inspection.read(path)
         report = inspection.report()
-    accounting = (
-        _account_frames(get_dict(read_debug_summary(debug_log), "provider_diagnostics"))
-        if debug_log is not None
-        else None
-    )
-    if diagnostics is not None:
-        accounting = _account_frames(diagnostics)
+    if debug_log is not None:
+        run_summary = read_debug_summary(debug_log)
+    gaps = {}
+    if run_summary is not None:
+        diagnostics = get_dict(run_summary, "provider_diagnostics")
+        gaps = _run_gaps(run_summary, diagnostics, inspection)
+    accounting = _account_frames(diagnostics) if diagnostics is not None else None
     report["frame_accounting"] = accounting
+    report["run_accounting"] = gaps or None
     report["status"] = (
         "review"
-        if inspection.issues or (accounting and accounting["unaccounted_frames"] != 0)
+        if inspection.issues
+        or (accounting and accounting["unaccounted_frames"])
+        or any(gaps.values())
         else "ok"
     )
     return report
