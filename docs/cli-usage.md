@@ -291,7 +291,8 @@ or formatting can produce a record too large for these offline readers.
 
 ## Common Flags
 
-Run `chat_downloader --help` for the complete argument list. For options
+Run `chat_downloader --help` for the complete argument list or
+`chat_downloader --version` for the installed version. For options
 shared with the Python API, the parser reads help text and aliases from
 dataclass metadata and defaults from the fields themselves. CLI-only options
 such as `--logging` are defined in `cli_args.py`.
@@ -582,18 +583,26 @@ The limit includes identities saved by an earlier run and applies before
 the timed worker queues another record. Exceeding it stops capture and
 leaves the accepted prefix available for inspection.
 
-Checkpoints advance after output writers close and synchronize on normal,
-message-limited, or interrupted shutdown. A one-second overlap preserves
-messages at the saved timestamp while suppressing already-written occurrences
-of each message ID, message type, and action type. Paid chat and ticker events
-sharing an ID remain separate raw records across a resume boundary. The
-checkpoint writer places YouTube's opening zero-offset replay notices after
-negative preroll messages so their saved offsets remain chronological.
-Twitch and Kick stream the opening records in replay order, including those
-at second zero. The checkpoint stops after the requested number of new
-messages without reading ahead to find a positive offset. Kick still collects
-the selected pages before emitting any records. YouTube generates
-a new ID for its replay welcome notice on each request. At offset zero the
+After a clean shutdown, the checkpoint can advance to the last accepted
+record even if retrieval stopped at a limit, was interrupted, or failed.
+The writers must close and synchronize successfully. The checkpoint checks
+record counts and output hashes even when a retrieval error prevents a
+JSONL/TXT parity check. Resume rounds the saved offset down to a whole
+second and requests one second earlier, subject to provider bounds. For
+example, a saved offset of 10.9 seconds requests a start at 9 seconds.
+The checkpoint skips earlier records and suppresses only the already-written
+occurrences of each event at the saved timestamp. The event identity normally
+includes message ID, message type, and action type. Paid chat and ticker
+events sharing an ID remain separate raw records across a resume boundary.
+
+Twitch and Kick stream opening records in replay order, including those at
+second zero. They can reach the checkpoint limit without reading ahead for a
+positive offset. Kick still collects the selected pages before emission.
+YouTube can read ahead to place opening zero-offset records after negative
+preroll messages. More than 10,000 zero-offset records in the opening buffer
+stop capture. This limit includes repeats and applies before overlap
+suppression. YouTube generates a new ID for its replay welcome notice
+on each request. At offset zero the
 checkpoint matches [recognized notices](youtube-integration-guide.md#replays-and-completed-streams)
 by text, preserving the original ID in JSONL. If an earlier build of the same
 version saved the request ID's hash at zero, the first resume with this fix
@@ -611,11 +620,13 @@ checkpoint saving. The checkpoint keeps the bounded cache of hashed formatted
 message IDs in eviction order, so TXT deduplication continues across resume
 while JSONL retains both events. An older checkpoint without this cache keeps
 its existing audit boundaries and starts a fresh cache on the first append.
-Keep the URL, filters, selected
-start/end, format, and filenames unchanged; message limits and timeouts may
-change. With `--resume`, `--timeout` and `--inactivity_timeout` start after the
-checkpoint is validated. They wrap the checkpoint's record limit, so the timed
-reader cannot fetch provider records past that limit. Request settings, the package version, built-in format definitions,
+Keep the URL, filters, selected bounds, format, output paths and other
+request settings unchanged, including `--message_receive_timeout`. You may
+change `--max_messages`, `--timeout`, `--inactivity_timeout`, `--max_attempts`,
+`--retry_timeout` and `--interruptible_retry`. Resume ignores `--overwrite`.
+The overall and inactivity timers start after checkpoint validation.
+The timed worker queues at most the requested number of new messages.
+Request settings, the package version, built-in format definitions,
 and file hashes are checked before append. Checkpoints created before these
 version and format checks were added cannot be resumed; start a new capture.
 Current checkpoints use schema version 2. Version 1 checkpoints stored only

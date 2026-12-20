@@ -279,6 +279,8 @@ timing includes retry waits and repeated failed reconnect attempts. A recovery
 is observed on the first parsed non-reconnect frame, even if filters suppress
 it. An unrecovered outage is measured through capture cleanup; it does not
 certify recovery or account for messages Twitch did not deliver while offline.
+The downloader rejoins IRC without fetching chat history for the gap. Even
+when verification passes, messages sent during disconnection can be absent.
 The optional `irc_tls_version` and `irc_tls_cipher` labels describe the latest
 successful IRC setup. They use fixed vocabularies; unsupported socket adapters
 or unrecognized values omit the labels. A subsequent connection replaces the

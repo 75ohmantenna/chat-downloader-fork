@@ -148,9 +148,13 @@ The Kick flow depends on the target type.
    provider's 180-second clip limit. When web metadata established a channel
    or duration, the mobile response must agree with it.
 4. Use the legacy clip metadata's source VOD when available and verify that its
-   channel matches the clip. On the mobile path, `video.id` identifies the
-   recording on `web.kick.com` and `video.offset` gives the clip's start in
-   seconds within that recording. Verify that the website recording is public,
+   channel matches the clip. This path rejects a clip starting after the VOD
+   ends and clamps the requested interval to the VOD duration. A clip starting
+   exactly at the VOD end yields an empty window. Check `effective_window` in
+   the manifest for the interval actually traversed. On the mobile path,
+   `video.id` identifies the recording on `web.kick.com` and `video.offset`
+   gives the clip's start in seconds within that recording. Verify that the
+   website recording is public,
    completed, and matches the video and channel identities. Require the entire
    clip interval to fit in the VOD, and require the offset to match any usable
    web clip offset. If no usable source VOD is available, use the mobile

@@ -19,6 +19,10 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 - Measure gaps in Kick reconnect history from the rounded start of the
   query, so the first recovered second no longer triggers a false gap or
   inflates the reported interval.
+- Stop checkpointed Twitch and Kick replays at the requested message limit
+  even when it falls in the opening group of zero-offset records.
+- Enforce the checkpoint's per-timestamp identity limit before the timed
+  reader queues an excess record, including identities from earlier runs.
 - Check message-type counts for newly appended YouTube replay records
   during output verification and offline inspection with a manifest.
 - Preserve YouTube `simpleText` fields including chat bodies, deletion

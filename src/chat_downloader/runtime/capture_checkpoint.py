@@ -197,9 +197,9 @@ class _CheckpointSource:
 class CaptureCheckpoint:
     """Own request identity, overlap suppression, and verified output state.
 
-    Checkpoints advance on normal or interrupted shutdown, after writer fsync.
-    A crash after an earlier checkpoint leaves a detectable artifact mismatch;
-    resumption never truncates or guesses how to repair those artifacts.
+    After clean shutdown and writer fsync, a verified prefix can advance
+    the checkpoint even if retrieval failed. A crash between appending and
+    saving can leave a detectable mismatch. Resume rejects changed artifacts.
     """
 
     def __init__(self, name: str, parameters: dict[str, Any]) -> None:
@@ -226,7 +226,8 @@ class CaptureCheckpoint:
         if len({path.suffix.lower() for path in self.outputs}) != len(self.outputs):
             msg = "Resume accepts at most one JSONL and one TXT output."
             raise ValueError(msg)
-        # Immutable request semantics are hashed; credentials never enter state.
+        # Bind the request except for the message limit, run deadlines,
+        # retry controls and overwrite. The receive timeout stays bound.
         identity = request.as_dict()
         for key in (
             "max_messages",
@@ -263,8 +264,8 @@ class CaptureCheckpoint:
         self._checkpoint_identity: tuple[int, int] | None = None
         self.record_loss = False
         self.limit = request.max_messages
-        # Deadlines wrap the checkpoint limit, as they wrap the ordinary limit,
-        # so a timed worker cannot read records past it.
+        # Deadlines wrap the checkpoint limit. The worker can only queue
+        # eligible records up to that limit, even with preroll buffering.
         self._timeouts = (request.timeout, request.inactivity_timeout)
         self._source_exhausted = False
         self._prior_offset: float | None = None
@@ -378,8 +379,8 @@ class CaptureCheckpoint:
                 formatted_keys=self.formatted_keys,
             )
         source = chat.chat
-        # Reading past real zero-offset comments can fetch another page and
-        # count provider emissions beyond the checkpoint's message limit.
+        # Reorder opening notices around negative preroll by default.
+        # Sites that opt out stream zero-offset records without looking ahead.
         records = (
             ordered_initial_preroll(source, _BOUNDARY_LIMIT)
             if getattr(self._site, "_REORDER_INITIAL_PREROLL", True)

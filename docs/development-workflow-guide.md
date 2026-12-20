@@ -117,7 +117,8 @@ uv run python scripts/audit_capture_parity.py \
 
 `--format` takes the resolved name that produced the text, such as
 `twitch`, `kick`, or `youtube_live_default_v2`. Recent run manifests list these
-names in `format_names`.
+names in `format_names`. If a resume adds no records, that list can be empty.
+Use the manifest from the run that rendered the text.
 Pass `--format-file path/to/formats.json` when the capture
 used custom formatting. Leave `--max-seen-message-ids` at its default for
 CLI and `run()` captures. `RunConfig.max_seen_message_ids` controls stdout
@@ -390,8 +391,12 @@ diagnostics from the run summary and reconciles replay pages, records, skips,
 filters, duplicates, emissions, and output counts. For appended replay captures,
 repeat `--debug-log` once per run in append order. Each log must contain exactly
 one bounded (64 KiB) standard run summary. Multiple logs are rejected for live
-captures. Missing replay runs or incomplete final traversal require review;
-counts cannot authenticate that logs belong to a capture.
+captures. Missing replay runs, any failed run or incomplete history read,
+and a final run that stops short of exhaustion all require review.
+For a planned checkpoint stop
+with `--max_messages`, reserve `--require_complete` for the final run.
+Otherwise the planned stop counts as a failed run even after a successful
+resume. Counts cannot authenticate that logs belong to a capture.
 
 Exit `0` means no review findings, `1` means review required, and `2` means an
 input, summary, or temporary-storage error.
