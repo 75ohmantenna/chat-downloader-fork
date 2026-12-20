@@ -44,7 +44,7 @@ def _validated_comments(result: JSONAny) -> tuple[JSONDict, JSONDict]:
 
 
 def get_chat_messages_by_vod_id(
-    session_post: object,  # noqa: ARG001 — uniform transport callable signature; live transport uses this
+    session_post: object,  # noqa: ARG001 — the bound GraphQL client owns the POST
     download_gql_func: Callable[[JSONList], JSONList],
     vod_id: str,
     cursor: str | None,

@@ -186,8 +186,10 @@ class TwitchChatDownloader(BaseChatDownloader):
         Args:
             vod_id: Twitch VOD ID containing the replay chat.
             params: Replay request options, including time bounds and filters.
-            max_duration: Maximum video duration.
-            offset: Clip time offset; None for VODs.
+            max_duration: VOD seek limit or clip duration in seconds, if known.
+                A clip without a source offset supplies no seek limit.
+            offset: Clip start in the source VOD, in seconds. None for VODs
+                and clips without a known start.
             diagnostics: Mutable replay completion and record-loss counters.
         """
         request = self._coerce_chat_request(params)
@@ -246,7 +248,7 @@ class TwitchChatDownloader(BaseChatDownloader):
         """Return a clip's replay chat and message generator.
 
         Args:
-            clip_id: Twitch clip slug (e.g., 'TrappedFrigidSeemsGood').
+            clip_id: Twitch clip slug (e.g., 'TrappedFrigidPenguinSeemsGood').
             params: Request options including start_time and end_time.
 
         Raises:

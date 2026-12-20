@@ -55,11 +55,15 @@ offsets. The CLI exposes these as `--start_time`, `--end_time`, and `--timeout`.
 1. Resolve the VOD or clip ID from the URL.
 2. Query Twitch GraphQL for metadata.
 3. Refresh badge definitions for the broadcaster.
-4. Request replay comments in pages.
-5. Parse comment nodes into normalized messages.
-6. Apply time-range and message-type filtering until replay data is exhausted.
-   Clip-relative time ranges stay within the clip, including clips that start
-   at VOD offset zero.
+4. Resolve the replay bounds. A known clip start, including zero, makes the
+   bounds clip-relative. Without a source offset, they apply to the VOD.
+   See [clip handling](#clip-handling).
+5. Request comment pages for the selected window, parse the nodes and apply
+   time-range and message-type filters. A disjoint clip window needs no pages.
+
+Replay preserves the order of the comment edges returned by Twitch. Comments
+with the same offset and timestamp can arrive in a different order on a later
+request. Compare message IDs when checking repeat captures.
 
 Required GraphQL field service errors retry during replay pagination. Missing
 video/comments or malformed comment edges retry even on the first page; only a
@@ -398,8 +402,9 @@ so only an explicit end bound limits their offsets.
 ### Clip handling
 
 Clips use their source VOD's replay comments. With a known source offset,
-the downloader intersects the requested interval with the clip, including both
-endpoints. Disjoint intervals finish with `empty_window` before any comments
+the downloader starts no earlier than clip time zero and caps the end at
+the clip duration when supplied. Both endpoints are inclusive.
+Disjoint intervals finish with `empty_window` before any comments
 request. A request for exactly the first or last instant still retrieves
 comments. When Twitch supplies no source offset, the downloader warns that
 bounds apply to the backing recording. The clip duration remains available as

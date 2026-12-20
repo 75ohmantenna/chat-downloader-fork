@@ -2,11 +2,12 @@
 
 """Dispatch Kick events from normalized Pusher-style realtime envelopes.
 
-A dispatch dictionary maps normalized message types (resolved from raw Pusher
-``event`` names via ``EVENT_NAME_MAP``) to parser functions. Pusher protocol
-control frames are counted and omitted from message output. Non-heartbeat
-controls are debug-logged; unknown events can be logged and captured through
-the sanitized opt-in sample mechanism before being skipped.
+Pusher frames, Centrifugo publications and synthetic REST snapshots share
+the same event envelope. ``EVENT_NAME_MAP`` resolves event names to message
+types. Public events use ``parse_public_event`` and other recognized types
+use the parser dispatch table. Control frames are counted and omitted from
+message output. Non-heartbeat controls are debug-logged. Unknown events can
+be logged and sampled through the sanitized opt-in mechanism before skipping.
 """
 
 from __future__ import annotations
@@ -92,13 +93,12 @@ _PARSER_DISPATCH: dict[str, Callable[[object], dict[str, Any] | None]] = {
 
 
 def _decode_event_data(data: object) -> object:
-    """Decode a Pusher frame's ``data`` field.
+    """Decode the ``data`` field of a normalized Kick event.
 
-    Kick double-encodes event payloads: ``data`` is a JSON *string* that must
-    be parsed again. Some frames may already provide an object.
+    Parse JSON strings once more and pass through already decoded payloads.
 
     Args:
-        data: The raw ``data`` field of a Pusher frame.
+        data: The event's raw ``data`` field.
 
     Returns:
         The decoded payload.
@@ -195,10 +195,10 @@ def dispatch_event(  # noqa: C901 — protocol, dispatch, and malformed-event ac
     record_diagnostic: Callable[[str], None] | None = None,
     received_timestamp: int | None = None,
 ) -> dict[str, Any] | None:
-    """Dispatch one decoded Pusher frame to its handler.
+    """Dispatch one normalized Kick event to its handler.
 
     Args:
-        frame: Decoded Pusher frame (``event`` name plus ``data`` payload).
+        frame: Event envelope containing an ``event`` name and ``data`` payload.
         record_diagnostic: Optional named live-run counter callback.
         received_timestamp: UTC receive time in microseconds; live-only
             compact payloads use it for namespaced fallback event IDs.
@@ -221,7 +221,7 @@ def dispatch_event(  # noqa: C901 — protocol, dispatch, and malformed-event ac
             {"raw": frame, "reason": "missing or non-string event name"},
             sample_limit=KICK_DEBUG_SAMPLE_LIMIT,
         )
-        logger.debug("Kick Pusher frame has no event name; skipping.")
+        logger.debug("Skipping Kick frame with a missing or non-string event name.")
         return None
 
     # --- Pusher protocol errors -----------------------------------------------
@@ -244,7 +244,7 @@ def dispatch_event(  # noqa: C901 — protocol, dispatch, and malformed-event ac
             )
         return None
 
-    # --- Resolve the Pusher event name to a normalized message type -----------
+    # --- Resolve the event name to a normalized message type ------------------
     message_type = EVENT_NAME_MAP.get(event_name)
     if message_type is None:
         _record_diagnostic(record_diagnostic, "unsupported_event_count")

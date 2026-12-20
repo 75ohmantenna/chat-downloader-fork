@@ -41,7 +41,7 @@ MOBILE_CLIP_API_TEMPLATE = "https://mobile.kick.com/api/v1/clips/{clip_id}"
 #: Maximum duration accepted from the mobile clip contract.
 MOBILE_CLIP_MAX_DURATION_SECONDS = 180
 
-#: Channel messages endpoint (VOD replay), formatted with a channel id.
+#: Channel history for VODs, clips and live recovery, keyed by channel ID.
 CHANNEL_MESSAGES_API = "https://kick.com/api/v2/channels/{channel_id}/messages"
 
 

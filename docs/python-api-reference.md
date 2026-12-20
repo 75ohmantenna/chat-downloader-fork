@@ -309,16 +309,20 @@ second and applies the original VOD bounds locally. Clip bounds are relative
 to the clip when its source offset is known. Otherwise they apply to the
 backing recording. See [Twitch clip handling](twitch-integration-guide.md#clip-handling).
 
-Validation raises `ValueError` for non-positive or non-integer message, retry,
-or buffer counts; malformed or non-finite start/end times; a non-finite
-`retry_timeout`; a `chat_type` other than `"live"` or `"top"`; a non-positive
-or non-finite `timeout` or `inactivity_timeout` when set; and a non-positive or
-non-finite `message_receive_timeout`. A non-finite
-`youtube_replay_poll_interval` or a value outside `0.5` through `8` also raises
-`ValueError`.
+Request validation raises `ValueError` for malformed or non-finite time
+bounds and for an `end_time` earlier than `start_time`. Equal bounds are
+valid. Kick treats an equal pair as an empty selection. Twitch includes
+comments at the selected instant when it falls within the replay window.
 Time offsets accept an optional leading `+` or `-` applying to the whole value.
-Surrounding whitespace is ignored; signs inside colon-separated components are
+Surrounding whitespace is ignored. Signs inside colon-separated components are
 rejected.
+
+`max_attempts`, `buffer_size` and any explicit `max_messages` must be positive
+integers. `message_receive_timeout` and any explicit `timeout` or
+`inactivity_timeout` must be positive and finite. `retry_timeout` must be
+finite when set. `chat_type` must be `"live"` or `"top"`. An explicit
+`youtube_replay_poll_interval` must be finite and between `0.5` and `8`
+inclusive. Invalid values raise `ValueError`.
 
 Helpers:
 

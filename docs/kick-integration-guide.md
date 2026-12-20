@@ -179,7 +179,8 @@ the edges of the window.
 - `live_service.py`: live chat orchestration (metadata, chatroom resolution,
   preloaded history, WebSocket loop, deduplication, reconnect)
 - `replay_window.py`: replay bounds, record parsing, and skip-diagnostic updates
-- `replay_service.py`: VOD orchestration (metadata, time-window pagination)
+- `replay_service.py` builds VOD chats and handles reverse pagination,
+  buffering and chronological emission for both VODs and clips.
 - `clip_service.py`: web/mobile clip metadata validation and source-VOD or
   absolute-time replay assembly
 - `history.py`: bounded reverse pagination, ID deduplication, cursor construction,
@@ -192,13 +193,13 @@ the edges of the window.
 
 ### Transport and API access
 
-- `api_client.py`: downloader-owned HTTP client for the public `kick.com/api/v1`
-  and `api/v2` channel, history, VOD, and clip JSON endpoints, plus
-  `mobile.kick.com/api/v1` clip metadata. It owns endpoint status,
-  challenge, JSON, and object-shape classification but does no chat parsing.
-  The mobile origin uses a separate session that retains proxy, trust,
-  timeout, browser-profile, and safe custom-header policy while excluding
-  credential-shaped user headers and cookies from the main origin.
+- `api_client.py` handles the public `kick.com/api/v1` and `api/v2` channel,
+  history, VOD and clip JSON endpoints, `mobile.kick.com/api/v1` clip metadata
+  and `web.kick.com/api/v1` VOD metadata. It classifies endpoint status,
+  challenges, JSON and object shape. The mobile and website origins each use
+  a separate session with the configured proxy, trust, timeout, browser profile
+  and safe custom headers. They exclude credential-shaped headers and cookies
+  from the main origin.
 - `http_session.py`: constructs the client's isolated curl-cffi,
   cloudscraper, or requests transport and defines its narrow session Protocol.
 - `http_response.py` enforces decoded body limits before parsing. Requests

@@ -7,7 +7,7 @@ Kick chat content embeds emotes as markers such as ``[emote:37233:PogU]`` or
 
 * readable plain text, where each marker becomes ``:NAME:`` (e.g. ``:PogU:``)
   or a stable ``:emote_<id>:`` placeholder when no name is present, and
-* structured emote metadata for JSON/JSONL outputs.
+* structured emote metadata for API messages and JSONL output.
 
 Emote image files are never downloaded; only the derivable full-size image URL
 is recorded.

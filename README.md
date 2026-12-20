@@ -27,7 +27,9 @@ Claude and OpenAI's Codex. The GitHub Actions workflow configures the canonical
 `make ci` quality gate for pushes, pull requests targeting `master`, and manual
 runs. Its checks include codespell, Ruff lint and format checks, ty,
 import-linter, the offline test suite with 100% line coverage, a package build,
-and an isolated installation smoke test. These checks do not constitute a
+and an isolated installation smoke test. A separate Windows x64 job checks
+the installed wheel, output files, replay resume and console behavior on
+Python 3.14. These checks do not constitute a
 security audit and do not replace your own review.
 **Use at your own risk.** A separate Python 3.14 job checks stable replay network
 contracts weekly, on manual dispatch, and on branch and tag pushes to

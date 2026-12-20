@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 
-"""Replay channel history within a VOD (video-on-demand) time window.
+"""Replay channel history within a VOD or clip time window.
 
 Reverse-cursor pages spool temporarily before chronological output. Forward
 start_time responses cover short windows; their cursor is not a forward
@@ -161,7 +161,7 @@ def _iter_vod_messages(
     diagnostics: dict[str, object] | None = None,
     cancelled: Event | None = None,
 ) -> Generator[dict[str, Any], None, None]:
-    """Replay complete reverse-cursor history and add recording-relative time."""
+    """Yield buffered messages with offsets from the VOD or clip origin."""
     state = diagnostics if diagnostics is not None else {}
     state.update(
         protocol="reverse",

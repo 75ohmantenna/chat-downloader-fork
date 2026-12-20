@@ -125,9 +125,10 @@ deduplication only. If you constructed a `Chat` with a custom TXT cache
 limit, pass that nonnegative limit to the auditor. Zero selects the default.
 
 YouTube live default and `24_hour` output show UTC `HH:MM:SS` clock time,
-including seconds. The current live presets end in `_v2` and display the gift
-combo count when present. For earlier captures, pass the original preset name
-from the manifest, such as `youtube_live_default`. Use the same format when
+including seconds. The automatically selected live presets end in `_v2` and
+display the gift combo count when present. Older preset names such as
+`youtube_live_default` remain available by explicit selection. Use the name
+recorded in the manifest for each capture. Use the same format when
 appending to an existing pair. For older date-inclusive or minute-only live
 formats, supply a custom format file matching the original capture.
 

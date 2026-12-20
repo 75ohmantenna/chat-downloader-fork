@@ -649,11 +649,12 @@ have no files because writers initialize lazily. The run summary separately
 reports success, termination reason, parity status, and writer counts. A parity
 pass does not prove complete provider history.
 
-The default Kick replay TXT format shows recording-relative time, matching the accompanying
-`time_in_seconds` and `time_text` JSONL fields. Absolute timestamps remain in
-JSONL. Replay diagnostics report HTTP statuses and latency, pages, raw and
-emitted records, selected and observed time bounds, and the termination reason.
-
+The default Kick text-message format uses `time_text` for replay. The offset
+starts at the beginning of the VOD or clip, even when the requested window
+starts later. JSONL includes `time_in_seconds`, `time_text` and the absolute
+`timestamp`. Replay debug summaries report HTTP statuses and latency, pages,
+raw and emitted records, selected and observed time bounds, and the termination
+reason.
 
 ## Replay completion and run manifests
 
