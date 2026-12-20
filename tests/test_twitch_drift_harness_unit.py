@@ -12,18 +12,15 @@ Workflow for new drift
 ----------------------
 1. Capture a raw IRC message or GraphQL edge that reports drift at runtime.
 2. Identify the cause (unknown action type, unknown message type, etc.).
-3. Fix the parsing code.
-4. Add the reviewed fixture to the matching ``live_events/`` or ``graphql/``
+3. Add the reviewed fixture to the matching ``live_events/`` or ``graphql/``
    directory and name it descriptively.
-5. Record the expected IRC message type or replay message ID and run this harness.
+4. Record the expected IRC message type or replay message ID and run this harness.
+5. Fix the parser and rerun the harness.
 
 GraphQL hash-rotation guard
 ---------------------------
-A separate test asserts that every ``operationName`` used anywhere in the
-Twitch client code has a corresponding entry in ``OPERATION_HASHES``.  When
-Twitch rotates hashes, updating ``OPERATION_HASHES`` in
-``src/chat_downloader/sites/twitch/constants.py`` is the only change needed;
-the guard flags immediately if a caller references an unlisted operation.
+Two tests compare the keys of ``OPERATION_HASHES`` with a maintained set of
+expected operations. The GraphQL client checks each requested name at runtime.
 """
 
 from __future__ import annotations
@@ -171,8 +168,8 @@ def test_graphql_fixture_parses_without_drift(
 # GraphQL hash-rotation guard
 # ---------------------------------------------------------------------------
 
-# Every operationName referenced in Twitch client code must have a hash entry.
-# When Twitch rotates hashes, update OPERATION_HASHES in constants.py.
+# Keep this inventory aligned with the client's internal operation names,
+# including aliases that map to different names on the wire.
 _EXPECTED_OPERATIONS: frozenset[str] = frozenset(
     {
         "BrowsePage_Popular",
@@ -190,8 +187,8 @@ _EXPECTED_OPERATIONS: frozenset[str] = frozenset(
 )
 
 
-def test_operation_hashes_covers_all_used_operations() -> None:
-    """OPERATION_HASHES must contain every operationName used in client code."""
+def test_operation_hashes_cover_expected_operations() -> None:
+    """Require a mapping for every expected operation."""
     missing = _EXPECTED_OPERATIONS - OPERATION_HASHES.keys()
     assert not missing, (
         "OPERATION_HASHES is missing entries for: "
@@ -200,11 +197,11 @@ def test_operation_hashes_covers_all_used_operations() -> None:
     )
 
 
-def test_operation_hashes_has_no_orphaned_entries() -> None:
-    """OPERATION_HASHES must not contain entries unused by client code."""
+def test_operation_hashes_have_no_unexpected_entries() -> None:
+    """Flag mappings absent from the expected operation inventory."""
     orphaned = OPERATION_HASHES.keys() - _EXPECTED_OPERATIONS
     assert not orphaned, (
-        "OPERATION_HASHES has orphaned (unreferenced) entries: "
+        "OPERATION_HASHES has entries outside the expected inventory: "
         + ", ".join(sorted(orphaned))
-        + ".  Remove them or add the missing caller."
+        + ".  Review the mappings and expected operations."
     )

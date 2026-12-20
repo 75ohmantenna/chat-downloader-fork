@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: MIT
 
-"""Provider-neutral live-format capability defaults on BaseChatDownloader.
+"""Provider-neutral capability defaults on BaseChatDownloader.
 
-The generic runtime asks the site via capability methods instead of sniffing
-site names. These tests pin the base defaults that non-overriding sites
-(Twitch, Kick) rely on.
+The runtime asks the site to classify statuses, select live formats and
+identify checkpoint overrides. Each provider can override individual defaults.
 """
 
 from __future__ import annotations
@@ -13,7 +12,7 @@ from chat_downloader.sites.base import BaseChatDownloader
 
 
 class _BareSite(BaseChatDownloader):
-    """A site that does not override the live-format capability."""
+    """A site that inherits every capability default."""
 
 
 def test_is_live_status_defaults_to_false() -> None:

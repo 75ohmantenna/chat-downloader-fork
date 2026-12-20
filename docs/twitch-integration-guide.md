@@ -463,8 +463,12 @@ titles.
 When Twitch rotates a persisted-query hash:
 
 1. Update `OPERATION_HASHES` in `src/chat_downloader/sites/twitch/constants.py`.
-2. Run `tests/test_twitch_drift_harness_unit.py`. Its coverage and orphan
-   checks keep the table aligned with the operation names used by the client.
+2. Run `tests/test_twitch_drift_harness_unit.py`. It compares the table keys
+   with the explicit `_EXPECTED_OPERATIONS` set. Review that set when adding
+   or removing an operation. The GraphQL client raises `ParsingError` if a
+   requested operation has no mapping.
+3. For `VideoCommentsQuery`, also check the bundled query document against
+   the hash with `tests/test_twitch_client_unit.py`.
 
 These are structural offline checks; no network access is required.
 
@@ -622,7 +626,14 @@ To turn a captured drift sample into a permanent regression anchor:
 2. Read and review the sanitized snapshot. The harness rejects any
    unexpected-data `debug_log()` call, unmatched IRC fixture, unexpected
    normalized IRC key, or raw GraphQL schema drift.
-3. Update the relevant parser contract:
+3. Before changing the parser, promote reviewed IRC samples into
+   `tests/fixtures/twitch/live_events/` and replay samples into
+   `tests/fixtures/twitch/graphql/`. Record the expected IRC message type
+   or replay message ID in `tests/test_twitch_drift_harness_unit.py`.
+   Synthetic IRC fixtures can also model reviewed client evidence.
+   Run the harness and confirm that the regression is covered. Add a
+   focused assertion if the message type or ID alone misses the failure.
+4. Update the relevant parser contract:
    - New IRC action type → extend `ACTION_TYPE_REMAPPING` in `constants.py`.
    - New IRC message type → extend `MESSAGE_GROUP_REMAPPINGS` in
      `constants.py` and assign it to the appropriate message group.
@@ -634,13 +645,6 @@ To turn a captured drift sample into a permanent regression anchor:
      useful.
    - GraphQL hash rotation → update `OPERATION_HASHES` in `constants.py`; see
      [GraphQL hash rotation](#graphql-hash-rotation).
-4. Promote reviewed IRC samples into `tests/fixtures/twitch/live_events/` and
-   replay samples into `tests/fixtures/twitch/graphql/`. Record the expected
-   IRC message type or replay message ID in
-   `tests/test_twitch_drift_harness_unit.py`. Protocol-derived
-   synthetic IRC fixtures are also accepted when they are intentionally built
-   from reviewed client evidence. The drift harness runs both fixture families
-   through their real parser composition.
 5. Run the drift harness, then the canonical validation:
    ```bash
    uv run pytest -q tests/test_twitch_drift_harness_unit.py

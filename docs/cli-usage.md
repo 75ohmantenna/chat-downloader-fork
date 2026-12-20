@@ -351,7 +351,11 @@ Filtering and output:
   YouTube live captures warn and continue without applying replay time bounds.
   End bounds are inclusive. Kick treats a zero-duration window as an empty
   selection and does not request history for it.
-- `--timeout` bounds message retrieval. `--inactivity_timeout` stops retrieval
+- `--timeout` bounds message retrieval. For a direct YouTube video URL,
+  initial video setup happens before the timer starts. Lazy channel discovery
+  runs inside the timer. Setup, shutdown and verification can make the full
+  command take longer than the requested retrieval time.
+  `--inactivity_timeout` stops retrieval
   after the specified number of seconds without an emitted record. Traffic
   excluded by a message filter and transport keepalives do not reset this timer.
 

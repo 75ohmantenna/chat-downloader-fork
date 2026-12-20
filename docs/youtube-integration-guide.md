@@ -417,7 +417,7 @@ review. The comparison runs only when the file holds exactly the records the
 provider emitted from a single stream. It is `null` for replays, older
 manifests, resumed files, channel captures that polled more than one stream or
 suppressed overlap, and runs where `emitted_message_count` differs from the
-file's records, for example after deadline prefetch.
+file's record count excluding `chat_ended`, for example after deadline prefetch.
 
 `--start_time` and `--end_time` do not apply to live captures. YouTube warns,
 reports a null `effective_window`, and polls without a requested
@@ -441,12 +441,17 @@ The live and replay action loops retain `poll_count`, `processed_action_count`,
 `emitted_message_count`, and `non_emission_counts` in capture diagnostics.
 `poll_count` includes polls whose action processing started; action totals
 include the consumed prefix of a poll interrupted by a capture limit.
-These are provider-processing totals; deadline prefetch can make them exceed
-the records delivered to output. Consult the manifest's deadline accounting
+Deadline prefetch can make provider totals exceed the records delivered
+to output. Consult the manifest's deadline accounting
 before comparing provider totals with `message_count`.
 Unparsed actions and invalid messages increment `parse_error` for live chats
 as well as replays. Known control actions and intentional filtering are
 counted separately from parsing loss.
+
+After a terminal continuation, the loop can emit a synthetic `chat_ended`
+record if the message filter accepts it. When delivered, it contributes to
+the run count but comes after action processing, so it does not increase
+`emitted_message_count`. Checkpointed captures omit that marker.
 
 The commerce-balance UI control uses an `elementsCommand` containing only
 `executeJsFunctionCommand`, with the `updateCommerceTokenBalance` function and
@@ -887,16 +892,22 @@ without adding a log entry for every action.
 
 To turn a captured drift sample into a permanent regression anchor:
 
-1. Reproduce the failure with
-   `CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES=1` to confirm the snapshot file
-   is written.
+1. Reproduce the failure with `CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES=1`
+   and `--logging debug`. Confirm that a snapshot was written.
    When a clean raw response is also useful, set
    `CHAT_DOWNLOADER_CAPTURE_YOUTUBE_RESPONSES=1`; this captures at most the
    first three structurally valid responses and requires debug logging.
 2. Read the snapshot. The `"Unknown action"` variant has
    `{"action": {...}, ...}`; the `"Missing keys"` variant has
    `{"original_item": {...}, ...}`.
-3. Update the relevant parser contract:
+3. Before changing the parser, save a reviewed, sanitized InnerTube
+   continuation in `tests/fixtures/youtube/live_events/` with a descriptive
+   name. Record the expected message type or intentional suppression for
+   each action occurrence in `tests/test_youtube_drift_harness_unit.py`.
+   If only the affected action was captured, wrap it in a minimal
+   continuation and label the fixture synthetic. Run the harness and add
+   a focused assertion if the message type alone misses the failure.
+4. Update the relevant parser contract:
    - New action type → add to the right constant set in
      `src/chat_downloader/sites/youtube/constants_actions_messages_core.py`.
    - New renderer → also ensure the derived `message_type` (strip `liveChat`
@@ -915,10 +926,6 @@ To turn a captured drift sample into a permanent regression anchor:
    - New field to suppress → add to `_KEYS_TO_IGNORE` in the same file;
      `test_remapping_contributor_sets_are_disjoint` will catch any duplicate
      between `build_remapping()` and `_KEYS_TO_IGNORE`.
-4. Save the raw InnerTube continuation JSON that triggered the drift in
-   `tests/fixtures/youtube/live_events/` with a descriptive name. Record the
-   expected message type or intentional suppression for each action in
-   `tests/test_youtube_drift_harness_unit.py`.
 5. Run the drift harness, then the canonical validation:
    ```bash
    uv run pytest -q tests/test_youtube_drift_harness_unit.py

@@ -10,13 +10,16 @@ Recorded event lists have separate assertions in
 
 Workflow for new drift
 ----------------------
-1. Run with ``CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES=1`` and optionally set
-   ``CHAT_DOWNLOADER_DEBUG_SAMPLE_DIR``; otherwise capture uses a temp directory.
+1. Run with ``--logging debug`` and ``CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES=1``.
+   Set ``CHAT_DOWNLOADER_DEBUG_SAMPLE_DIR`` to override the default location
+   under the system temporary directory.
+   Add ``CHAT_DOWNLOADER_CAPTURE_YOUTUBE_RESPONSES=1`` to sample up to the
+   first three structurally valid continuation responses.
 2. Identify the cause (unknown action, unknown message type, missing key).
-3. Fix the parsing code.
-4. Review the capture, copy the raw continuation to
-   ``tests/fixtures/youtube/live_events/``, and rename it to ``*.json``.
-5. Record the expected pipeline results for that fixture and run this harness.
+3. Review and sanitize the continuation, then save it as a JSON fixture in
+   ``tests/fixtures/youtube/live_events/``.
+4. Record the expected outcome for each action occurrence and run this harness.
+5. Fix the parser and rerun the harness.
 """
 
 from __future__ import annotations
