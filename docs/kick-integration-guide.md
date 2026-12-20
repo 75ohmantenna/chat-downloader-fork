@@ -523,6 +523,9 @@ as a duplicate. Overlaps removed while assembling history never reach this
 step. Only live decisions reconcile with `parsed_event_count`. A confirming
 text event can remain pending when capture stops during a backfill yield.
 Deadline prefetch is separate and applies to records already emitted.
+When verification runs after a user interruption during backfill, automatic
+and offline inspection both report `run_interrupted`. That stop explains
+the pending event. Other findings still require review.
 
 ### Startup recovery
 

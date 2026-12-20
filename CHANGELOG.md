@@ -26,6 +26,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   to a stale Pusher key.
 - Identify the actual reason YouTube continuation profile recovery reached
   its limit, including a rejected initial request.
+- Preserve the interruption reason during automatic verification of partial
+  Kick captures, including stops while delivering recovered history.
 
 ### Security
 

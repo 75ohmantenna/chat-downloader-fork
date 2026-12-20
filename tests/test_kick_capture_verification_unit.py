@@ -13,6 +13,7 @@ from chat_downloader.models import ChatRequest
 from chat_downloader.runtime.chat_pipeline import configure_chat
 from chat_downloader.runtime.runner import execute_run
 from chat_downloader.sites.kick.api_client import PreloadedChatState
+from chat_downloader.sites.kick.capture_inspection import inspect_capture
 from chat_downloader.sites.kick.constants import CHAT_MESSAGE_EVENT, SUBSCRIPTION_EVENT
 from chat_downloader.sites.kick.live_service import get_chat_by_channel
 from tests.kick_helpers import (
@@ -224,6 +225,42 @@ def test_interrupted_parity_retains_original_status_and_inspection(tmp_path, bro
     }
     assert hashes[".jsonl"] is not None
     assert (hashes[".txt"] is None) is broken
+
+
+@pytest.mark.parametrize("interrupt", [True, False], ids=["interrupt", "limit"])
+def test_stop_during_backfill_matches_offline_inspection(
+    tmp_path, monkeypatch, caplog, interrupt
+):
+    history = {"message_type": "poll_deleted", "message_id": "recovered"}
+    monkeypatch.setattr(
+        "chat_downloader.sites.kick.live_service._iter_reconnect_backfill",
+        lambda *_args, **_kwargs: iter([history]),
+    )
+    params = _params(tmp_path)
+    if interrupt:
+        monkeypatch.setattr(
+            "chat_downloader.runtime.runner.create_message_callback",
+            lambda **_kwargs: Mock(side_effect=KeyboardInterrupt),
+        )
+    else:
+        params["max_messages"] = 1
+    with caplog.at_level("DEBUG", logger="chat_downloader"):
+        result = execute_run(LiveDownloader, **params)
+    assert result.interrupted is interrupt
+    assert result.success is not interrupt
+    assert result.provider_diagnostics["live_pending_count"] == 1
+    assert result.parity_status == "passed"
+    summary = next(m for m in caplog.messages if m.startswith("Run summary: "))
+    log = tmp_path / "debug.log"
+    log.write_text(f"[DEBUG] {summary}\n", encoding="utf-8")
+    offline = inspect_capture(tmp_path / "chat.jsonl", log)
+    manifest = json.loads((tmp_path / "run.json").read_text(encoding="utf-8"))
+    for report in (
+        offline,
+        result.provider_inspection,
+        manifest["provider_inspection"],
+    ):
+        assert report["review_reasons"] == (["run_interrupted"] if interrupt else [])
 
 
 def test_interrupted_capture_with_cleanup_failure_does_not_verify(tmp_path):

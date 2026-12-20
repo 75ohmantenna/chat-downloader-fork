@@ -125,6 +125,7 @@ def inspect_provider_capture(
             else None,
             {
                 "success": result.success,
+                "termination_reason": result.termination_reason,
                 "message_count": result.message_count,
                 "prior_message_count": result.provider_diagnostics.get(
                     "prior_message_count", 0
