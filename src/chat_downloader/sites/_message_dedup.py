@@ -19,9 +19,8 @@ from ._seen_cache import _SeenMessageCache
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-# Paid events can appear once in the chat stream and again in the ticker. Raw
-# outputs retain both provider events; formatted outputs present one semantic
-# message to the user.
+# Paid and membership events can also appear in the ticker. Formatted
+# outputs match these types by ID alone while raw outputs retain both events.
 SUPERCHAT_DEDUP_TYPES = frozenset(
     {
         "paid_message",

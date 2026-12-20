@@ -368,7 +368,7 @@ finally:
 | `verify_output` | `False` | Verify one JSONL/TXT pair after successful, interrupted, or broken-stdout retrieval with safe cleanup; inspect supported provider captures even after other retrieval errors |
 | `require_complete` | `False` | Fail unless the selected completed replay is exhausted without known record loss |
 | `run_manifest` | `None` | New filename for a JSON outcome, recording, and output-hash report |
-| `max_seen_message_ids` | `10000` | Maximum number of paid-message and ticker IDs remembered for stdout deduplication |
+| `max_seen_message_ids` | `10000` | Maximum number of paid, membership, and ticker IDs remembered for stdout deduplication |
 | `exit_on_debug` | `False` | Exit when unexpected debug conditions are hit |
 | `pause_on_debug` | `False` | Pause on interactive stdin when selected debug conditions are hit |
 
@@ -515,7 +515,7 @@ described above. The final formatted string,
 including custom-template text, renders carriage returns, newlines, and Unicode
 line separators visibly as `\r`, `\n`, `\u0085`, `\u2028`, or `\u2029` and
 preserves horizontal tabs while removing other terminal controls. This keeps
-one physical line per record while JSONL remains lossless. Lone Unicode
+each rendered message on one physical line. Lone Unicode
 surrogates in the final text are escaped so it can be written as UTF-8. These
 controls support natural event notices without adding presentation-only fields
 to normalized JSONL records.
@@ -527,6 +527,15 @@ write an initial signature. File writers always use UTF-8.
 The runtime can attach multiple output writers when `output` is a list or when
 the CLI receives repeated `--output` flags. Use `.jsonl` for structured chat
 output. JSON-array `.json` output is not supported.
+
+All formatted writers attached to a `Chat` share the same
+[duplicate suppression rules](cli-usage.md#output-formats) and ID cache.
+Pass a positive `max_seen_message_ids` to the `Chat` constructor to set the
+cache capacity. Zero selects the default.
+`RunConfig.max_seen_message_ids` controls only the separate stdout cache in
+`run()`. Both default to 10,000 IDs. Calling `chat.print_formatted()` directly
+bypasses these caches. Iteration and JSONL retain the captured records, so
+their counts can exceed the number of TXT lines.
 
 Attached output writers initialize on the first record. A successful
 zero-record run therefore does not create configured `.jsonl` or `.txt` files;

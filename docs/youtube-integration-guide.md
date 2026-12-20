@@ -711,12 +711,15 @@ and last chat offset can differ;
 full replay retrieval follows continuation exhaustion and does not clamp chat
 to media duration.
 
-Sparse paid tickers inherit missing content from a preceding paid event with
-the same ID and type. The per-run cache keeps at most 10,000 paid IDs, runs
-before message/time filtering, and retains copies independent of emitted
-records. Unmatched or evicted tickers retain only available source fields.
-Raw JSONL keeps both paid and ticker events; formatted TXT suppresses their
-shared ID once, so correct parity can involve different record counts.
+Sparse paid tickers can inherit missing details, including the source
+`timestamp`, from an earlier paid message or sticker with the same ID and
+corresponding type. Conflicting author IDs prevent enrichment. The ticker
+keeps its own replay offset and action. The per-run cache keeps up to 10,000
+paid IDs before message and time filtering and stores independent copies.
+
+[Formatted output](cli-usage.md#output-formats) uses a separate cache to
+suppress repeated IDs across eligible types, including membership events.
+JSONL retains both chat and ticker records when both pass the capture filters.
 
 The curated `mobile-replay-elements.json` fixture under
 `tests/fixtures/youtube/live_events/` covers captured engagement, emote, paid,

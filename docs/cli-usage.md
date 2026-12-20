@@ -94,7 +94,21 @@ chat_downloader "https://www.youtube.com/watch?v=QBFiiEVBWvE" \
 | Format | Notes |
 | --- | --- |
 | `jsonl` | One JSON object per line. Best for long or live captures. |
-| `txt`   | Applies the configured message formatter, one physical line per record. |
+| `txt`   | One physical line per message selected for formatted output. |
+
+TXT and stdout can have fewer lines than JSONL. For example, YouTube can
+deliver a paid message in chat and again in the ticker with the same ID.
+JSONL keeps both records. Each formatted output shows the first and skips
+later eligible records while that ID remains in its cache. This applies to
+`paid_message`, `paid_sticker`, `membership_item`, `ticker_paid_message_item`,
+`ticker_paid_sticker_item`, and `ticker_sponsor_item`. The ID must be a
+nonempty string. The types need not match.
+
+All TXT files share one cache. Stdout has its own. Each holds up to 10,000
+IDs and evicts the oldest first. Suppression leaves capture counts and
+`--max_messages` unchanged.
+The debug summary reports `formatted_duplicates_suppressed` for formatted
+files and `records_written` for each writer.
 
 Other extensions, including `.json` and `.csv`, are unsupported. Output paths
 must end in `.jsonl` or `.txt`. Every `--output` path is checked before the
@@ -104,8 +118,8 @@ placeholder.
 
 Formatted stdout and TXT output flatten the final rendered string, including
 custom-template text. Carriage returns, newlines, and Unicode line separators
-render visibly as `\r`, `\n`, `\u0085`, `\u2028`, or `\u2029`, preserving the
-one-record-per-line boundary. Horizontal tabs remain intact; other terminal
+render visibly as `\r`, `\n`, `\u0085`, `\u2028`, or `\u2029`, keeping each
+rendered message on one line. Horizontal tabs remain intact; other terminal
 control characters are removed. JSONL retains the original message characters
 for lossless downstream processing.
 When redirected stdout uses a non-UTF-8 encoding, characters it cannot represent
@@ -204,9 +218,8 @@ timestamp.
 YouTube text output renders moderation events without message text as a
 bracketed notice. The notice identifies the removed message or affected author
 when YouTube supplies that identifier, instead of writing a blank line.
-YouTube JSONL retains both the main and ticker forms of paid events; replay
-pairs share the precise provider offset even when the ticker's nested display
-text is rounded to whole seconds. TXT output emits one semantic paid event.
+For YouTube replay tickers, a positive offset on the replay wrapper takes
+precedence over nested display text rounded to whole seconds.
 
 Capture setup checks the selected format name and validates the structure of
 custom presets before opening output files. Built-in JSONL and TXT outputs
@@ -614,12 +627,12 @@ embedding application, a second CLI signal, or another record failure rolls
 back partial output and prevents acceptance of that record. The next run
 retrieves a rolled-back record again. The record limit counts newly written
 messages.
-Formatted TXT may write fewer lines
-than JSONL when paid chat and ticker events share an ID; this does not prevent
-checkpoint saving. The checkpoint keeps the bounded cache of hashed formatted
-message IDs in eviction order, so TXT deduplication continues across resume
-while JSONL retains both events. An older checkpoint without this cache keeps
-its existing audit boundaries and starts a fresh cache on the first append.
+The [formatted output rules](#output-formats) can produce fewer TXT lines than
+JSONL records without preventing checkpoint saving. The checkpoint keeps hashed
+message IDs in eviction order, so TXT deduplication continues across resume.
+Stdout starts each run with an empty cache. An older checkpoint without the
+TXT cache keeps its existing audit boundaries and starts a fresh cache on
+the first append.
 Keep the URL, filters, selected bounds, format, output paths and other
 request settings unchanged, including `--message_receive_timeout`. You may
 change `--max_messages`, `--timeout`, `--inactivity_timeout`, `--max_attempts`,

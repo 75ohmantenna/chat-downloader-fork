@@ -17,10 +17,11 @@ _DETAIL_FIELDS = ("message", "money", "author", "emotes", "sticker_images", "tim
 
 
 class PaidEventCache:
-    """Remember up to 10,000 paid events within one retrieval, before filtering.
+    """Cache paid events before filtering for one retrieval (10,000 IDs by default).
 
-    Only absent ticker details are filled, for a matching ID and paid type.
-    Timing and action identity stay with the ticker; no match means no guess.
+    The ID and paid type must match, and author IDs must not conflict.
+    Missing details can include the source timestamp. The ticker keeps its
+    replay offset and action identity.
     Copies isolate the cache from callers mutating yielded messages.
     """
 

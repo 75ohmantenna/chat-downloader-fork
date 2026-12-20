@@ -44,8 +44,8 @@ class _ChatHost(Protocol):
 class _ChatOutputDispatcher:
     """Initialize writers, dispatch records, track writes, and close outputs.
 
-    Formatted writers share the paid-message deduplication decision and rendered
-    text for each record. Raw writers receive the original item.
+    The dispatcher renders each eligible record once for all formatted writers.
+    Raw writers receive the original item even when formatted output skips it.
     """
 
     def __init__(

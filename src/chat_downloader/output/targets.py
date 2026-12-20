@@ -58,14 +58,17 @@ class _OutputArtifact:
 
 @dataclass(frozen=True, slots=True)
 class _PreparedText:
-    """A shared formatting decision, independent of the formatter's result."""
+    """A shared decision to suppress a record or emit its rendered text."""
 
     emit: bool
     text: str = ""
     file_text: str | None = None
 
     def for_writer(self, writer: ChatOutputWriter) -> str:
-        """Give custom writers the original formatter result on every record."""
+        """Use prepared file text when available for ContinuousWriter instances.
+
+        Other writers receive the original formatter result.
+        """
         if self.file_text is not None and isinstance(writer, ContinuousWriter):
             return self.file_text
         return self.text
