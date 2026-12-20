@@ -1247,3 +1247,43 @@ def test_clip_without_offset_seeks_and_reports_recording_relative_window(
             "contentOffsetSeconds": 3600,
         }
     assert "Replay bounds apply to the source VOD" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("duration", "end_time", "expected_end"),
+    [
+        (None, None, None),
+        (float("nan"), None, None),
+        (None, 0, 0),
+        (None, 5, 5),
+        (0, None, 0),
+        (15, None, 15),
+    ],
+)
+def test_clip_warns_only_when_replay_has_no_end(
+    duration, end_time, expected_end, caplog
+):
+    clip = {"video": {"id": "vod123"}, "videoOffsetSeconds": 10}
+    if duration is not None:
+        clip["durationSeconds"] = duration
+    request = _request(url="https://clips.twitch.tv/clip123", end_time=end_time)
+    edges = [_edge("first"), _edge("later")]
+    for edge, offset in zip(edges, (10, 30), strict=True):
+        edge["node"]["contentOffsetSeconds"] = offset
+    comments, _ = _response(edges)
+    with closing(TwitchChatDownloader()) as provider:
+        provider._download_base_gql = Mock(return_value={"data": {"clip": clip}})
+        provider._update_badge_info = Mock()
+        provider._download_gql = Mock(
+            return_value=[{"data": {"video": {"comments": comments}}}]
+        )
+        with provider.get_chat_by_clip_id("clip123", request) as chat:
+            assert chat._request_window == {
+                "start_time": 0,
+                "end_time": expected_end,
+                "time_basis": "clip",
+            }
+            expected = [0, 20] if expected_end is None else [0]
+            assert [item["time_in_seconds"] for item in chat] == expected
+        provider._download_gql.assert_called_once()
+    assert ("no usable clip duration" in caplog.text) is (expected_end is None)

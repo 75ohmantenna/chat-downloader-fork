@@ -10,6 +10,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Fixes
 
+- Warn when Twitch clip replay can include the rest of the source VOD chat
+  because the duration is unavailable and no end time was requested.
 - Show the selected delay in retry and reconnect logs, including jitter
   and server minimums. Offer the Enter shortcut only when available.
 - Measure gaps in Kick reconnect history from the rounded start of the

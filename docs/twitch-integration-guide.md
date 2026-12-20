@@ -403,7 +403,10 @@ so only an explicit end bound limits their offsets.
 
 Clips use their source VOD's replay comments. With a known source offset,
 the downloader starts no earlier than clip time zero and caps the end at
-the clip duration when supplied. Both endpoints are inclusive.
+the clip duration when supplied. Both endpoints are inclusive. If the
+duration is unavailable and you omit the end time, the downloader warns and
+continues through the rest of the source VOD chat. Use `--end_time` to set
+an explicit clip-relative limit.
 Disjoint intervals finish with `empty_window` before any comments
 request. A request for exactly the first or last instant still retrieves
 comments. When Twitch supplies no source offset, the downloader warns that

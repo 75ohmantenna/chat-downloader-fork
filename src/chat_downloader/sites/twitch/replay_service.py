@@ -497,7 +497,13 @@ def get_chat_by_clip_id(
         end_time = ensure_seconds(request.end_time)
     else:
         start_time, end_time = _clip_time_bounds(request, duration)
-        if end_time is not None and start_time > end_time:
+        if end_time is None:
+            log(
+                "warning",
+                "Twitch supplied no usable clip duration. Set a clip-relative "
+                "end time to avoid downloading the rest of the source VOD chat.",
+            )
+        elif start_time > end_time:
             # Report the nearest boundary without selecting a message there.
             start_time = end_time = max(0.0, end_time)
     chat._request_window = {
