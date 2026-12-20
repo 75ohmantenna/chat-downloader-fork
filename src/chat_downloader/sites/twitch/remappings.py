@@ -54,19 +54,30 @@ def build_user_remapping() -> dict[str, Any]:
     }
 
 
+def _comment_timestamp(value: object) -> dict[str, int]:
+    """Keep replay text and offsets usable when the wall clock is malformed."""
+    from chat_downloader.utils.time_utils import timestamp_to_microseconds
+
+    if not isinstance(value, str):
+        return {}
+    try:
+        return {"timestamp": timestamp_to_microseconds(value)}
+    except ValueError:
+        return {}
+
+
 @cache
 def build_comment_remapping() -> dict[str, Any]:
     """Build comment remapping with parsing functions."""
     from chat_downloader.sites.remap import (
         Remapper as r,  # noqa: N813 — compact table-construction alias
     )
-    from chat_downloader.utils.time_utils import timestamp_to_microseconds
 
     from .parsing.messages import _parse_message_info, _parse_user
 
     return {
         "id": "message_id",
-        "createdAt": r("timestamp", timestamp_to_microseconds),
+        "createdAt": r(None, _comment_timestamp, to_unpack=True),
         "commenter": r("author", _parse_user),
         "contentOffsetSeconds": "time_in_seconds",
         "message": r(None, _parse_message_info, to_unpack=True),

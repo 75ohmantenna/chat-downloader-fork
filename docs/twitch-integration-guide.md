@@ -73,7 +73,12 @@ count as known record loss for `--require_complete` and run manifests.
 Comments with malformed message containers, malformed fragment text, or missing
 or invalid replay offsets count as record loss. Twitch replay skips those
 comments and keeps later valid comments on the same page.
-Malformed emote enrichment retains usable message text.
+Malformed emote enrichment retains usable message text. A selected comment
+with a valid replay offset and an unusable `createdAt` still includes the text
+and relative time. Its missing `timestamp` increments `malformed_timestamp`
+and prevents strict completion. An omitted `createdAt` is optional. The
+manifest retains this count and the `parse_error` count for skipped comments
+when present.
 
 Livestream, video, and clip discovery count returned edges rather than requested
 page sizes, so short pages do not consume unused limit slots. Continuing pages

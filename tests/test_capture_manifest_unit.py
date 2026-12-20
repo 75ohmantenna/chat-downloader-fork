@@ -661,10 +661,11 @@ def test_interrupted_manifest_reports_failure_and_written_prefix(
     assert report["outputs"][0]["records_written"] == 1
 
 
+@pytest.mark.parametrize("counter", ["parse_error", "malformed_timestamp"])
 def test_known_loss_survives_resume_without_reappearing_in_later_pages(
-    tmp_path, chat_state, params
+    tmp_path, chat_state, params, counter
 ):
-    chat_state["parse_error"] = 1
+    chat_state[counter] = 1
     first = execute_run(Downloader, **params, max_messages=2)
     assert first.success
     state = load_json(tmp_path / "checkpoint.json")

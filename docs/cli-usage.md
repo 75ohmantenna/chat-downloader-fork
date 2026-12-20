@@ -664,8 +664,10 @@ the checkpoint and the manifest when the iterator finishes without known loss.
 Lazy output files can remain absent. A provider that reports incomplete history
 prevents both completion flags from being set. Completion describes traversal
 of the available history. It cannot prove that the provider retained every event.
-Twitch pagination stalls and known skipped Twitch or YouTube replay records
-prevent a capture from qualifying as complete.
+Twitch pagination stalls and known replay record loss prevent a capture from
+qualifying as complete. Twitch retains comments with valid offsets even if
+their supplied creation times cannot be parsed. Those comments lack a
+`timestamp` and count toward `malformed_timestamp` in the run manifest.
 
 `--run_manifest run.json` writes a JSON report after shutdown with program
 version, recording identity/window, success, completion, termination, parity,

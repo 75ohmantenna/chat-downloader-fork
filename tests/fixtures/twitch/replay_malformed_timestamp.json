@@ -1,0 +1,21 @@
+{
+  "provenance": "Synthetic GraphQL replay page with valid offsets and mixed creation times.",
+  "raw": [
+    {
+      "data": {
+        "video": {
+          "comments": {
+            "edges": [
+              {"node": {"id": "before", "createdAt": "2026-01-01T00:00:01Z", "contentOffsetSeconds": 1, "message": {"fragments": [{"text": "first"}]}}},
+              {"node": {"id": "null", "createdAt": null, "contentOffsetSeconds": 2, "message": {"fragments": [{"text": "second"}]}}},
+              {"node": {"id": "bad", "createdAt": "2026-02-31T00:00:03Z", "contentOffsetSeconds": 3, "message": {"fragments": [{"text": "third"}]}}},
+              {"node": {"id": "omitted", "contentOffsetSeconds": 4, "message": {"fragments": [{"text": "fourth"}]}}},
+              {"node": {"id": "after", "createdAt": "2026-01-01T00:00:05Z", "contentOffsetSeconds": 5, "message": {"fragments": [{"text": "last"}]}}}
+            ],
+            "pageInfo": {"hasNextPage": false}
+          }
+        }
+      }
+    }
+  ]
+}

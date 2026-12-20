@@ -899,6 +899,51 @@ def test_missing_video_mid_pagination_raises(downloader, fallback):
 
 
 @pytest.mark.parametrize("require_complete", [False, True])
+def test_malformed_replay_timestamps_preserve_text_offsets_and_report_loss(
+    tmp_path, monkeypatch, require_complete
+):
+    fixture = Path(__file__).parent / "fixtures/twitch/replay_malformed_timestamp.json"
+    download = Mock(
+        side_effect=[
+            [{"data": {"video": {"lengthSeconds": 10}}}],
+            json.loads(fixture.read_text())["raw"],
+        ]
+    )
+    monkeypatch.setattr(TwitchChatDownloader, "_download_gql", download)
+    output = tmp_path / "chat.jsonl"
+    manifest = tmp_path / "run.json"
+    result = execute_run(
+        ChatDownloader,
+        url="https://www.twitch.tv/videos/123",
+        output=[str(output), str(tmp_path / "chat.txt")],
+        verify_output=True,
+        require_complete=require_complete,
+        run_manifest=str(manifest),
+        quiet=True,
+    )
+    assert result.success is not require_complete
+    assert result.parity_status == "passed"
+    assert download.call_count == 2
+    rows = [json.loads(line) for line in output.read_text().splitlines()]
+    assert [row["message"] for row in rows] == [
+        "first",
+        "second",
+        "third",
+        "fourth",
+        "last",
+    ]
+    assert [row["time_in_seconds"] for row in rows] == [1, 2, 3, 4, 5]
+    assert all(type(row["timestamp"]) is int for row in rows if "timestamp" in row)
+    assert [row["timestamp"] for row in rows if "timestamp" in row] == [
+        1767225601000000,
+        1767225605000000,
+    ]
+    report = json.loads(manifest.read_text())
+    assert report["provider_diagnostics"] == {"malformed_timestamp": 2}
+    assert not report["replay_complete"]
+
+
+@pytest.mark.parametrize("require_complete", [False, True])
 @pytest.mark.parametrize(
     ("malformed_field", "parse_errors"), [("fragments", 1), ("offset", 2)]
 )

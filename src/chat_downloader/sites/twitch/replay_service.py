@@ -177,6 +177,10 @@ def _process_vod_edge(  # noqa: C901 — edge validation and filtering are one c
     if not msg_filter.should_add(data):
         return None, "skip"
 
+    if diagnostics is not None and "createdAt" in node and "timestamp" not in data:
+        diagnostics["malformed_timestamp"] = (
+            cast("int", diagnostics.get("malformed_timestamp", 0)) + 1
+        )
     return data, "yield"
 
 
