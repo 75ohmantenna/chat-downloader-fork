@@ -57,7 +57,7 @@ class YouTubeChatStreamsMixin:
         params: ChatRequest,
         diagnostics: dict[str, object] | None = None,
     ) -> Generator[JSONDict, None, None]:
-        """Yield chat messages from a YouTube continuation endpoint."""
+        """Return the chat message generator for the YouTube continuation loop."""
         return _ContinuationLoop(
             cast("YouTubeDownloaderProto", self),
             initial_info,

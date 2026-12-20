@@ -175,12 +175,12 @@ def _configure_manager(manager: PoolManager) -> None:
 
 
 class _DecodedLimit(ParsingError):
-    """The declared representation was readable but exceeded the local limit."""
+    """Stop at the first decoded byte beyond the local response limit."""
 
 
 class _BoundedAdapter(HTTPAdapter):
     def add_headers(self, request: requests.PreparedRequest, **_kwargs: object) -> None:
-        """Keep bounded decoding negotiation independent of session headers."""
+        """Offer gzip and deflate when the request omits Accept-Encoding."""
         super().add_headers(request, **_kwargs)
         request.headers.setdefault("Accept-Encoding", "gzip, deflate")
 
@@ -231,7 +231,7 @@ class _BoundedAdapter(HTTPAdapter):
             return _buffer_response(response)
         except _DecodedLimit:
             # Preserve the session's existing cookie policy for local overflow.
-            # Malformed or unsupported responses never take this path.
+            # Framing and decoder errors propagate without copying cookies.
             session = _ACTIVE_SESSION.get()
             if session is not None:
                 extract_cookies_to_jar(session.cookies, req, resp)

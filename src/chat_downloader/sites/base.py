@@ -351,7 +351,7 @@ class BaseChatDownloader:
         return False
 
     def generate_urls(self, **kwargs: Any) -> Iterator[str]:
-        """Yield URLs supported by this site for testing or enumeration."""
+        """Raise NotImplementedError by default for URL enumeration."""
         raise NotImplementedError
 
     @staticmethod

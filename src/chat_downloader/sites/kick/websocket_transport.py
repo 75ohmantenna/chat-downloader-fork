@@ -307,7 +307,7 @@ class KickPusherTransport:
 
         Args:
             timeout: Initial socket timeout in seconds, or ``None`` to block.
-            force_discover: Refresh the cached Pusher key before connecting.
+            force_discover: Refresh the Pusher key if no endpoint URL was supplied.
 
         Raises:
             ConnectionError: If the underlying connection attempt fails.

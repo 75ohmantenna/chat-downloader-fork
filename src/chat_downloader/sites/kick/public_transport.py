@@ -338,7 +338,7 @@ class KickPublicTransport:
                 self._request_reconnect(error)
 
     def recv(self) -> JSONDict | None:
-        """Yield merged events without dropping buffered publications."""
+        """Return one event or None on timeout, draining before reader errors."""
         self._check_stopped()
         with suppress(Empty):
             return self._pending.get_nowait()
@@ -357,7 +357,7 @@ class KickPublicTransport:
             return None
 
     def _reader_error(self) -> Exception:
-        """Retain the terminal outcome, preferring access errors over reconnects."""
+        """Keep the first non-connection error or the last connection error."""
         error = self._reader_errors.get_nowait()
         while not self._reader_errors.empty():
             following = self._reader_errors.get_nowait()
@@ -380,7 +380,7 @@ class KickPublicTransport:
             transport.request_stop()
 
     def close(self) -> None:
-        """Stop workers before releasing the sessions used for token renewal."""
+        """Request shutdown and leave started readers to close their own clients."""
         self.request_stop()
         for worker in self._workers:
             worker.join(timeout=0.2)

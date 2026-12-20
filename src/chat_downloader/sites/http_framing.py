@@ -52,7 +52,7 @@ class MalformedResponse(ParsingError):
 
 
 def _check_cookie(value: bytes) -> None:
-    # Check the expiry before either cookie jar attempts an integer conversion.
+    # Limit Max-Age to a short decimal value before updating session cookies.
     if not value.isascii():
         raise MalformedResponse
     for attribute in value.split(b";")[1:]:
@@ -136,7 +136,7 @@ class ResponseHeaders:
         self._single: dict[bytes, bytes] = {}
 
     def add(self, name: bytes, value: bytes) -> None:
-        """Enforce field syntax and limits before any header normalization."""
+        """Check field syntax and limits before retaining singleton values."""
         size = len(name) + len(value) + 3
         self._size += size
         self._count += 1
@@ -214,7 +214,7 @@ class _ResponseReader(io.BufferedReader):
         if not self._headers_done:
             self._head_bytes += len(line)
             self._check_head(line[:-2])
-            # Both decoders compare codings without trimming trailing whitespace.
+            # Strip optional whitespace before http.client checks for chunking.
             if line.lower().startswith((b"transfer-encoding:", b"content-encoding:")):
                 return line[:-2].rstrip(b" \t") + b"\r\n"
         return line

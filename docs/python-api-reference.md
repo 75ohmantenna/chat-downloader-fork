@@ -24,9 +24,7 @@ from chat_downloader import ChatDownloader
 
 downloader = ChatDownloader()
 try:
-    with downloader.get_chat(
-        "https://www.youtube.com/watch?v=QBFiiEVBWvE"
-    ) as chat:
+    with downloader.get_chat("https://www.youtube.com/watch?v=QBFiiEVBWvE") as chat:
         for message in chat:
             print(message.get("author"), message.get("message"))
 finally:
@@ -86,26 +84,29 @@ The shared Requests transport checks HTTP/1.0 and HTTP/1.1 replies before
 response hooks run. It rejects malformed status lines, invalid field names,
 forbidden control bytes, repeated or nondecimal `Content-Length`, conflicting
 length and transfer coding, malformed chunk extensions and invalid trailers.
-It also rejects invalid cookie lifetimes and ambiguous charset declarations. Each field
-block permits up to 99 fields and 128 KiB in total, with a 64 KiB line limit.
+The reader checks cookie `Max-Age` values for one to 20 decimal digits with
+an optional sign. It rejects bare and repeated charset declarations. Each
+field block permits up to 99 fields and 128 KiB in total, with a 64 KiB line limit.
 The reader rejects surplus bytes already buffered with the headers and never
 waits for extra bytes beyond a declared length. Framing violations raise
 `ParsingError` without including response data. An early disconnect can
 instead raise a Requests connection error.
 
-For responses with a selected text encoding, the downloader accepts UTF-8,
-ASCII, Latin-1 and Windows-1252. It rejects invalid UTF-8, raw NUL and escape
-bytes, and unsupported character sets before passing text to provider code.
-Escaped characters in JSON strings remain valid.
+The shared reader rejects raw escape bytes (`0x1B`) even without a charset.
+For responses with a selected text encoding, it accepts UTF-8, ASCII,
+Latin-1 and Windows-1252. It rejects raw NUL bytes and byte sequences
+invalid for that encoding. Escaped characters in JSON strings remain valid.
 
 Shared YouTube/Twitch requests retain at most 16 MiB of decoded HTTP body before
 `.text` or `.json()` can parse it. The decoder checks one extra byte for overflow.
 Every gzip member must finish. Deflate accepts a zlib wrapper or raw DEFLATE
 and rejects trailing bytes. Unsupported or stacked content encodings,
 incomplete streams and decoded-body overflow raise `ParsingError`. A decoder
-error can also raise a Requests connection error. Malformed and unsupported
-replies do not update session cookies. A local decoded-size rejection retains
-the existing Requests cookie behavior.
+error can also raise a Requests connection error. Framing, text and decoding
+errors prevent session cookie updates. If the decoded body exceeds the limit
+first, the downloader stops reading and retains the existing Requests cookie
+behavior.
+
 A separate 32 MiB HTTP-wire quota, including headers and framing, also bounds
 compressed decoder input that produces no output.
 Responses are released on every exit, while their owning sessions remain

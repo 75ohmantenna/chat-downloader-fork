@@ -177,7 +177,7 @@ class TwitchChatDownloader(BaseChatDownloader):
         *,
         diagnostics: dict[str, object] | None = None,
     ) -> Generator[dict[str, Any], None, None]:
-        """Yield parsed VOD or clip chat messages.
+        """Return a generator of parsed VOD or clip chat messages.
 
         Args:
             vod_id: Twitch VOD ID containing the replay chat.

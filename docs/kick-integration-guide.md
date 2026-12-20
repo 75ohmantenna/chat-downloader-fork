@@ -85,9 +85,9 @@ The Kick flow depends on the target type.
    the initial livestream start time as UTC Unix-epoch microseconds. Missing or
    invalid or partial timestamps remain `None`; offline channels have no stream
    start time. Full timestamps without a timezone are treated as UTC.
-4. Fetch preloaded recent messages and the current pin state (best-effort;
-   non-fatal on failure). The API returns messages newest-first; they are
-   reversed into chronological order before the current pin is emitted.
+4. Fetch recent messages and the current pin state. Ordinary preload failures
+   leave the live feed available. A [resource limit](#resource-limits) stops
+   capture. Reverse the newest-first messages before emitting the current pin.
 5. Negotiate `web.kick.com/api/v1/realtime/connection` and
    `realtime/channels/{channel_id}/chat/connection` independently. Each selects
    Pusher credentials or a regional Centrifugo endpoint. Sessions are isolated
@@ -102,9 +102,9 @@ The Kick flow depends on the target type.
    dispatch typed events. Deduplicate recent chat IDs and gift chunk identities,
    filter by message groups/types, and yield. For filters that include events
    beyond text messages, one owned worker polls anonymous channel metadata and
-   current viewer counts every 60 seconds; emit only changed snapshots. The
-   metadata fetched for initial feed selection seeds the first snapshot instead
-   of triggering a redundant metadata request.
+   current viewer counts on a 60-second schedule, honoring longer retry
+   delays. Emit only changed snapshots. The metadata fetched for initial feed
+   selection seeds the first snapshot without a second metadata request.
 7. After the initial primary chat subscription is confirmed, recover setup
    history with bounded reverse pagination, deduplicate it against the preload
    and queued live messages, and refresh the current pin. On temporary failures,
@@ -309,11 +309,11 @@ present and `"idle"` otherwise.
 ### Preloaded history
 
 Recent messages are fetched from `api/v2/channels/{id}/messages` before the
-WebSocket opens and emitted first. This fetch is best-effort: expected provider,
-challenge, and transport errors yield an empty list, since the live feed is the
-primary source. Process interrupts still propagate. Preloaded IDs seed the
-deduplication cache so they are not repeated when they also arrive over the
-socket.
+WebSocket opens and emitted first. The downloader tries once and skips the
+preload on ordinary provider, challenge or transport errors. A
+`KickResourceLimit` stops capture and marks history incomplete. Process
+interrupts still propagate. Preloaded IDs seed the deduplication cache so
+they are not repeated when they also arrive over the socket.
 The response's current pin state is emitted after recent messages. Current Kick
 pin events omit a top-level event ID, so the parser derives a namespaced event
 ID from the nested message ID to avoid colliding with the original chat message.
@@ -550,17 +550,19 @@ clock skew or ordinary delivery latency without opening a gap; larger or
 malformed offsets are ignored. A future or absent checkpoint uses the full
 baseline window. The reconnect fetch is additionally capped at 100 pages and
 10,000 raw records so a degraded endpoint cannot indefinitely block the
-confirmed socket. A fresh call to the preload endpoint is always reconciled as
-a best-effort, time-filtered secondary source, with reverse history preferred
-for overlapping message IDs. Its current pin state is emitted after recovered
-messages. Both startup and reconnect recovery sort the bounded result before
+confirmed socket. Unless cancelled or stopped by a resource limit, recovery
+refreshes the preload once. It uses messages in the recovery window up to the
+remaining record limit, preferring reverse history for overlapping message
+IDs. The refreshed current pin follows the recovered messages.
+Both startup and reconnect recovery sort the bounded result before
 emission, including partial pages retained after a failure. Empty continuation
 pages are followed; repeated pages, repeated or non-decreasing cursors, and
-exhausted page/record budgets mark recovery incomplete. HTTP failures also
-increment `history_recovery_failure_count`; automatic and offline inspection
-require review even if output parity passes. Cancellation stops pagination
-between fetches, prevents retries or manual retry prompts after a failed
-in-flight history request, and skips a late pin refresh. The loop carries
+exhausted page/record budgets mark recovery incomplete. If reverse history
+fails and capture continues, recovery increments `history_recovery_failure_count`.
+Automatic and offline inspection require review even if output parity passes.
+Cancellation stops pagination between fetches, prevents retries or manual
+retry prompts after a failed in-flight history request, and skips a late pin
+refresh. The loop carries
 `# noqa: C901` for its intrinsic branchiness.
 
 ## Replay Capture Details
@@ -844,8 +846,8 @@ API, anonymous negotiation, and public snapshot requests share response
 classification in `api_client.py::_classify_response`. Redirect rejection comes
 before body inspection; HTTP 423 takes precedence over challenge heuristics.
 During live setup, transient failures enter the configured retry loop. Periodic
-snapshot polls remain best-effort and preserve the live chat stream on ordinary
-request failures.
+snapshot polls count ordinary request failures and oversized responses in
+`public_state_poll_failure_count` and keep the live chat stream open.
 
 Status mapping:
 
