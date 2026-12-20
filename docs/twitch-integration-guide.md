@@ -351,9 +351,11 @@ breakpoint/gift/streak notices use `bits`, and moderator anniversaries use
 `mods`. One-tap streak contributor fields are explicitly bounded to the three
 positions supported by the client protocol.
 
-Emote chest shares keep the `emotelevelingchestshare` message type and
-belong to `notices`. Both Twitch presets display the system message even
-when the viewer supplies no text. JSONL preserves the first emote's ID,
+Emote chest shares (`emotelevelingchestshare`) and gifted Drops summaries
+(`gifteddropssummary`) belong to `notices`. Both Twitch presets display the
+system message even when the viewer supplies no text. JSONL preserves the
+Drops recipient count as a string in `msg_param_recipient_count`.
+For chest shares, JSONL preserves the first emote's ID,
 rarity and token as strings under `msg_param_emote_id_0`,
 `msg_param_emote_rarity_0` and `msg_param_emote_token_0`. Only index zero
 is recognized. Other indices follow the usual unknown-tag handling, which

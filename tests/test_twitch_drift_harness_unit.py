@@ -68,6 +68,7 @@ _EXPECTED_IRC_TYPES = {
     "irc-usernotice-charity-donation.json": "charity_donation",
     "irc-usernotice-emote-chest.json": "emotelevelingchestshare",
     "irc-usernotice-gift-sub-base-match.json": "gift_subscription_match",
+    "irc-usernotice-gifted-drops.json": "gifteddropssummary",
     "irc-usernotice-moderator-anniversary.json": "moderator_anniversary",
     "irc-usernotice-modiversary.json": "moderator_anniversary",
     "irc-usernotice-mystery-gift-match.json": "mystery_subscription_gift",

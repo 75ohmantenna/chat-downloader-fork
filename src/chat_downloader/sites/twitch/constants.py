@@ -309,6 +309,7 @@ MESSAGE_GROUP_REMAPPINGS = {
     },
     "notices": {
         "emotelevelingchestshare": "emotelevelingchestshare",
+        "gifteddropssummary": "gifteddropssummary",
     },
     "other": {
         "cmds_available": "cmds_available",

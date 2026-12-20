@@ -281,6 +281,7 @@ def build_irc_remapping() -> dict[str, Any]:
         "msg-param-emote-id-0": "msg_param_emote_id_0",
         "msg-param-emote-rarity-0": "msg_param_emote_rarity_0",
         "msg-param-emote-token-0": "msg_param_emote_token_0",
+        "msg-param-recipient-count": "msg_param_recipient_count",
         "msg-param-gift-match": "msg_param_gift_match",
         "msg-param-gift-match-bonus-count": "msg_param_gift_match_bonus_count",
         "msg-param-gift-match-extra-count": "msg_param_gift_match_extra_count",

@@ -10,8 +10,9 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Fixes
 
-- Recognize Twitch emote chest shares during filtering and verification,
-  display their system messages, and recognize mystery gift match tags.
+- Recognize Twitch emote chest shares and gifted Drops summaries during
+  filtering and verification, display their system messages, and recognize
+  mystery gift match tags.
 - Warn when Twitch clip replay can include the rest of the source VOD chat
   because the duration is unavailable and no end time was requested.
 - Show the selected delay in retry and reconnect logs, including jitter
