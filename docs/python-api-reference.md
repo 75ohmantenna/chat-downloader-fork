@@ -505,6 +505,12 @@ during output dispatch raises `RuntimeError`. If a formatter or writer raises
 with the original exception as its cause. Only the chat source can signal
 normal exhaustion.
 
+When a record fails after writing starts, a group of multiple built-in writers
+tries to restore each file to its length after activation and before the record.
+Checkpointed captures also do this for a single file and require built-in
+writers. If recovery fails for one file, the others still get a recovery attempt.
+The reported counts reflect accepted records even if a file contains extra bytes.
+
 Output paths support `{title}` and `{id}` placeholders, with `{{` and `}}` for
 literal braces. Other fields, conversions, and format specifications are
 rejected. The substituted values

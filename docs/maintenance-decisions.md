@@ -198,10 +198,13 @@ creation even when aliased with an explicit path. Fixed explicit paths retain
 overwrite/append semantics.
 The output group checks the complete target set before destructive initialization.
 Built-in writers hold exclusive file locks from preflight through writing and
-any rollback. The dispatcher retains the locks while buffered data is closed
-and the pre-record file lengths are restored. Rollback can only restore the
-lengths observed after activation. A newly attached file therefore needs the
-same record checks as its already open peers before any file changes.
+any rollback. Each lock already owns a duplicate of the validated descriptor.
+Record recovery retains those locks across buffered close and uses the same
+descriptors to restore file lengths. This avoids opening another descriptor
+per file for every record. A failed truncate or sync still allows recovery
+of the other files. Rollback can only restore the lengths observed after
+activation. A newly attached file therefore needs the same record checks as
+its already open peers before any file changes.
 The group prepares the record once per JSONL writer and shares one formatting
 decision. It rechecks pending paths and append tails after those steps because
 formatting can change a destination. Once activation starts, repairs use the
@@ -310,8 +313,8 @@ their ordering would not deepen the interface. Revisit this ownership if
 another production caller or an eligibility defect demonstrates a useful seam.
 
 Checkpointed record consumption owns emission and replay-position observation
-as one operation. The output dispatcher restores file prefixes and its own
-successful-write counts and digests after a torn record. Checkpoint saving,
+as one operation. The output dispatcher restores accepted counts and digests
+even if a file cannot be restored to its previous length. Checkpoint saving,
 automatic parity, and manifest publication verify the same accepted-write
 evidence. For a non-checkpoint append, the digest covers the new records from
 the writer's activation offset.

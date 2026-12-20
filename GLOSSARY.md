@@ -16,6 +16,11 @@ The point when a pending file in an **output group** becomes ready for
 records. Overwrite clears the previous contents at activation. Append may
 repair the final line.
 
+### Record recovery
+
+An attempt to return each file in an **output group** to its length before
+a failed record. That length includes any changes made at **output activation**.
+
 ### Generated output
 
 A destination whose name includes a substituted chat title or video ID.

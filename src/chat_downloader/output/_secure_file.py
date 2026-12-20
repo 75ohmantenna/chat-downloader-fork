@@ -56,19 +56,25 @@ class _OutputWriteLock:
             raise
 
     @contextmanager
-    def hold(self) -> Generator[None]:
-        """Retain ownership while a transaction can still restore the file."""
+    def hold_prefix(self) -> Generator[int]:
+        """Pin the current file length on the lock's independent descriptor."""
         self._references += 1
         try:
-            yield
+            yield os.fstat(self._descriptor).st_size
         finally:
             self.release()
+
+    def restore(self, size: int) -> None:
+        """Restore the pinned length after buffered streams have closed."""
+        os.ftruncate(self._descriptor, size)
+        os.fsync(self._descriptor)
 
     def release(self) -> None:
         """Release a single ownership reference."""
         self._references -= 1
         if self._references == 0:
-            os.close(self._descriptor)
+            descriptor, self._descriptor = self._descriptor, -1
+            os.close(descriptor)
 
 
 def _identity(info: os.stat_result) -> tuple[int, int]:

@@ -4,15 +4,14 @@
 
 from __future__ import annotations
 
-import os
-from contextlib import ExitStack, contextmanager, suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from chat_downloader._shared_defaults import DEFAULT_MAX_SEEN_MESSAGE_IDS
 from chat_downloader.debugging import log
 from chat_downloader.errors import ChatDownloaderError
-from chat_downloader.output.continuous_write import ContinuousWriter
+from chat_downloader.output.continuous_write import ContinuousWriter, _RecordRecovery
 from chat_downloader.output.targets import (
     ChatOutputWriter,
     _OutputArtifact,
@@ -59,9 +58,7 @@ class _ChatOutputDispatcher:
         self.writers = self._targets.writers
         self._dispatching = False
         self._records_written_by_writer: dict[int, int] = {}
-        self._record_snapshots: tuple[dict[int, tuple[int, int]], ExitStack] | None = (
-            None
-        )
+        self._record_recovery: _RecordRecovery | None = None
         self._checkpoint_paths: set[Path] = set()
         self._accepted_digests: dict[int, str] = {}
         self._formatted_duplicates_suppressed = 0
@@ -126,8 +123,8 @@ class _ChatOutputDispatcher:
         if formatted_keys:
             self._formatted_deduplicator.restore(formatted_keys)
         for path, writer in targets:
-            if isinstance(writer, ContinuousWriter):
-                writer._require_new_file = path not in existing
+            file_writer = _RecordRecovery.require_file(writer)
+            file_writer._require_new_file = path not in existing
         self._checkpoint_paths = set(paths)
 
     def attach_writer(self, writer: ChatOutputWriter) -> None:
@@ -170,26 +167,20 @@ class _ChatOutputDispatcher:
                 self.close()
             raise
 
-        if self._record_snapshots is not None:
-            self._snapshot_records(*self._record_snapshots)
-            self._write_item(item, prepared)
-        elif len(self.writers) > 1 and all(
-            isinstance(writer, ContinuousWriter) for writer in self.writers
+        if (
+            self._record_recovery is None
+            and len(self.writers) > 1
+            and all(isinstance(writer, ContinuousWriter) for writer in self.writers)
         ):
             with self.record_transaction():
-                try:
-                    self._write_item(item, prepared)
-                except BaseException:
-                    # Closing can flush buffered bytes. Finish it before
-                    # restoring the prefixes through the duplicated descriptors.
-                    with suppress(Exception):
-                        self.close()
-                    raise
+                self._write_item(item, prepared)
         else:
             self._write_item(item, prepared)
 
     def _write_item(self, item: JSONDict, prepared: _PreparedText | None) -> None:
-        """Dispatch one item after output activation."""
+        """Protect the selected files only once a record is ready to write."""
+        if self._record_recovery is not None:
+            self._record_recovery.pin(self.writers)
         for writer in self.writers:
             if writer.output_mode == "formatted":
                 if prepared is None:
@@ -209,63 +200,38 @@ class _ChatOutputDispatcher:
             if isinstance(writer, ContinuousWriter) and writer.writer is not None
         }
 
-    def _snapshot_records(
-        self, snapshots: dict[int, tuple[int, int]], locks: ExitStack
-    ) -> None:
-        """Hold independent descriptors so shutdown cannot redirect rollback."""
-        for writer in self.writers:
-            if id(writer) in snapshots:
-                continue
-            if not isinstance(writer, ContinuousWriter):
-                msg = "Checkpoint rollback requires descriptor-backed output writers."
-                raise TypeError(msg)
-            concrete = writer.writer
-            stream = concrete.file if concrete is not None else None
-            if concrete is not None and stream is not None:
-                if concrete._write_lock is not None:
-                    locks.enter_context(concrete._write_lock.hold())
-                size = os.fstat(stream.fileno()).st_size
-                snapshots[id(writer)] = (os.dup(stream.fileno()), size)
-
     @contextmanager
-    def record_transaction(self) -> Generator[None, None, None]:
-        """Restore descriptor-pinned prefixes and evidence after a torn emission."""
-        snapshots: dict[int, tuple[int, int]] = {}
-        locks = ExitStack()
-        self._record_snapshots = snapshots, locks
+    def record_transaction(self) -> Generator[None]:
+        """Accept file writes and their evidence together, or restore both."""
+        recovery = _RecordRecovery()
+        self._record_recovery = recovery
         counts = dict(self._records_written_by_writer)
         duplicates = self._formatted_duplicates_suppressed
         digests = self._accepted_digests
         try:
-            self._snapshot_records(snapshots, locks)
             with self._formatted_deduplicator.record_transaction():
                 yield
         except BaseException:
-            try:
-                for descriptor, previous_size in snapshots.values():
-                    os.ftruncate(descriptor, previous_size)
-                    os.fsync(descriptor)
-            except BaseException:
-                self._record_recovery_failed = True
-                raise
             self._records_written_by_writer = counts
             self._formatted_duplicates_suppressed = duplicates
             self._accepted_digests = digests
+            try:
+                recovery.restore(self.close)
+            except BaseException:
+                self._record_recovery_failed = True
+                raise
             raise
         finally:
-            for descriptor, _size in snapshots.values():
-                with suppress(OSError):
-                    os.close(descriptor)
-            self._record_snapshots = None
-            locks.close()
+            self._record_recovery = None
+            recovery.close()
 
     def close(self) -> None:
-        """Close every writer once, then propagate the first unexpected error."""
+        """Close every writer once, preserving interrupts over ordinary errors."""
         if self.closed:
             return
 
         self.closed = True
-        first_error: Exception | None = None
+        first_error: BaseException | None = None
         for writer in self.writers:
             try:
                 writer.close()
@@ -276,9 +242,12 @@ class _ChatOutputDispatcher:
                     "Suppressed close() error while finalizing output writer "
                     f"for {self._chat.title!r}: {error}",
                 )
-            except Exception as error:  # noqa: BLE001 - finish all owned cleanup
+            except BaseException as error:  # noqa: BLE001 - drain peers before rollback
                 self._write_error_count += 1
-                if first_error is None:
+                if first_error is None or (
+                    isinstance(first_error, Exception)
+                    and not isinstance(error, Exception)
+                ):
                     first_error = error
         if first_error is not None:
             raise first_error

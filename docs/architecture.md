@@ -140,8 +140,11 @@ joins an [output group](../GLOSSARY.md#output-group), the group checks the curre
 record for every built-in writer, including those already open. After
 formatting and serialization, writers recheck all pending destinations and
 append tails before applying any repairs or truncations. They retain the
-inspected streams for repair and output. Built-in multi-output
-captures and checkpointed captures restore failed records using held descriptors.
+inspected streams for repair and output. Built-in multi-output captures and
+checkpointed captures use the locked descriptors for
+[record recovery](../GLOSSARY.md#record-recovery). They record file lengths
+after activation, immediately before writing. A source error before dispatch
+therefore leaves previously accepted records alone.
 Manifests reject replaced output identities before hashing.
 Input inspection and parity reads cap physical record content at 16 MiB,
 excluding LF/CRLF. JSONL append repair applies the same cap to unterminated
@@ -219,9 +222,9 @@ parsing subpackages. The Kick table lists individual parsers.
 |--------|---------|
 | `_append_tail.py` | Bounded append inspection, encoding and newline checks, and descriptor-pinned repairs |
 | `_artifact_hash.py` | Streaming byte evidence for accepted writes and previously verified checkpoint prefixes |
-| `_secure_file.py` | Non-destructive regular-file acquisition, pinned directory/file identity checks, and exclusive private capture creation |
+| `_secure_file.py` | Non-destructive regular-file acquisition, pinned directory/file identity checks, exclusive private capture creation, and locked file length recovery |
 | `capture_parity.py` | Internal provider-neutral streaming audit state machine for JSONL/TXT formatting, deduplication, physical-newline, input-identity, and content-safety parity checks |
-| `continuous_write.py` | `ContinuousWriter` factory and `validate_output_extension`; re-exports writer types |
+| `continuous_write.py` | `ContinuousWriter` factory, writer type exports, `validate_output_extension`, and locked prefix recovery across the output group |
 | `targets.py` | `ChatOutputWriter` protocol and private target collection for alias selection, generated names, filename observation, and first-record preparation across the output group |
 | `writers.py` | `ContinuousFileWriter`, `JsonLinesContinuousWriter`, `TextContinuousWriter`, the `_WRITER_CLASSES` dispatch table, and collective file validation and activation |
 
@@ -273,7 +276,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `filters.py` | Canonical message-type/group validation, wildcard selection, and per-message time filtering |
 | `_manifest_fields.py` | Provider schemas that validate content-free counters and labels for run manifests |
 | `models.py` | `Chat` (result model: metadata, iteration, close facade), `Image`; compatibility re-export of `models.SiteDefault`. Output and deduplication are delegated to `_ChatOutputDispatcher` |
-| `output_dispatch.py` | `configure_outputs` and `_ChatOutputDispatcher` own lazy output configuration, shared rendering and deduplication, record dispatch, artifact observations, accepted-write evidence, rollback, and shutdown |
+| `output_dispatch.py` | `configure_outputs` and `_ChatOutputDispatcher` own lazy output configuration, shared rendering and deduplication, record dispatch, artifact observations, accepted-write evidence, recovery policy, and shutdown |
 | `remap.py` | `Remapper`: field-rename and transform machinery |
 | `_message_dedup.py` | Paid/ticker semantic deduplication for formatted sinks, plus bounded fingerprint-only latest-state compaction used exclusively by stdout |
 | `_seen_cache.py` | `_SeenMessageCache`: bounded FIFO deduplication cache |

@@ -22,6 +22,7 @@ from chat_downloader.output.writers import (
     ContinuousFileWriter,
     JsonLinesContinuousWriter,
 )
+from chat_downloader.runtime.capture_checkpoint import CaptureCheckpoint
 from chat_downloader.runtime.runner import execute_run
 from chat_downloader.sites.models import Chat
 from chat_downloader.utils._bounded_records import (
@@ -719,6 +720,108 @@ def test_ordinary_multi_output_restores_prefixes_after_later_write_fails(
     assert json.loads(raw.read_bytes().splitlines()[-1]) == {"message": "third"}
 
 
+@pytest.mark.parametrize("checkpointed", [False, True])
+@pytest.mark.parametrize("failure", ["truncate", "sync"])
+def test_recovery_failure_still_restores_other_outputs(
+    tmp_path, monkeypatch, checkpointed, failure
+):
+    raw, text = tmp_path / "chat.jsonl", tmp_path / "chat.txt"
+    manifest = tmp_path / "run.json"
+    options = parameters(tmp_path)
+    if not checkpointed:
+        options.pop("resume")
+    options.update(verify_output=False, run_manifest=str(manifest))
+    write = ContinuousWriter.write
+    truncate, sync = os.ftruncate, os.fsync
+    restoring = False
+
+    def fail_after_both_writes(writer, item, *, flush=False):
+        write(writer, item, flush=flush)
+        if writer.file_name == str(text) and "Record 2" in item:
+            raise OSError("rejected second record")
+
+    def truncate_prefix(fd, size):
+        nonlocal restoring
+        restoring = True
+        if os.path.samestat(os.fstat(fd), raw.stat()):
+            if failure == "truncate":
+                raise OSError("first rollback failed")
+        else:
+            # The first lock must outlive the entire group's recovery.
+            with pytest.raises(OSError, match="exclusive capture write access"):
+                ContinuousWriter(str(raw), overwrite=False)
+        truncate(fd, size)
+
+    def sync_prefix(fd):
+        if (
+            restoring
+            and failure == "sync"
+            and os.path.samestat(os.fstat(fd), raw.stat())
+        ):
+            raise OSError("first rollback failed")
+        sync(fd)
+
+    monkeypatch.setattr(ContinuousWriter, "write", fail_after_both_writes)
+    monkeypatch.setattr(os, "ftruncate", truncate_prefix)
+    monkeypatch.setattr(os, "fsync", sync_prefix)
+    result = execute_run(Downloader, **options)
+
+    assert not result.success
+    assert result.error_message == "first rollback failed"
+    assert result.message_count == 1
+    assert not (tmp_path / "checkpoint.json").exists()
+    assert len(raw.read_bytes().splitlines()) == (2 if failure == "truncate" else 1)
+    assert len(text.read_bytes().splitlines()) == 1
+    outputs = json.loads(manifest.read_text())["outputs"]
+    assert [output["records_written"] for output in outputs] == [1, 1]
+    assert (outputs[0]["sha256"] is None) == (failure == "truncate")
+    assert outputs[1]["sha256"] is not None
+    monkeypatch.undo()
+    for path in (raw, text):
+        with ContinuousWriter(str(path), overwrite=False):
+            pass
+
+
+@pytest.mark.parametrize("checkpointed", [False, True])
+def test_exit_during_close_finishes_peer_cleanup_and_record_recovery(
+    tmp_path, monkeypatch, checkpointed
+):
+    raw, text = tmp_path / "chat.jsonl", tmp_path / "chat.txt"
+    options = parameters(tmp_path)
+    write, close = ContinuousWriter.write, ContinuousWriter.close
+    later = []
+
+    def reject_record(*args):
+        raise OSError("record rejected")
+
+    def write_record(writer, item, *, flush=False):
+        write(writer, item, flush=flush)
+        if writer.file_name == str(text):
+            later.append(writer)
+            if not checkpointed:
+                reject_record()
+
+    def exit_after_close(writer):
+        close(writer)
+        if writer.file_name == str(raw):
+            raise SystemExit(7)
+
+    if checkpointed:
+        monkeypatch.setattr(CaptureCheckpoint, "_observe", reject_record)
+    else:
+        options.pop("resume")
+    monkeypatch.setattr(ContinuousWriter, "write", write_record)
+    monkeypatch.setattr(ContinuousWriter, "close", exit_after_close)
+    with pytest.raises(SystemExit) as raised:
+        execute_run(Downloader, **options)
+    monkeypatch.undo()
+
+    assert raised.value.code == 7
+    assert later[0].writer.file is None
+    assert raw.read_bytes() == text.read_bytes() == b""
+    assert not (tmp_path / "checkpoint.json").exists()
+
+
 @pytest.mark.parametrize("overwrite", [False, True])
 def test_independent_process_cannot_open_active_capture(tmp_path, overwrite):
     output = tmp_path / "chat.jsonl"
@@ -871,14 +974,77 @@ def test_repair_failure_closes_transferred_stream(tmp_path, monkeypatch):
     assert stream.closed
 
 
-def test_checkpoint_rejects_non_descriptor_writer():
-    chat = Chat(iter(()))
-    chat.attach_writer(Mock(file_name="capture.jsonl"))
-    with (
-        pytest.raises(TypeError, match="descriptor-backed"),
-        chat._output_dispatcher.record_transaction(),
-    ):
-        pass
+def test_checkpoint_rejects_non_descriptor_writer_before_reading(tmp_path):
+    path = tmp_path / "chat.jsonl"
+    custom = Mock(file_name=str(path), output_mode="raw")
+    custom.is_initialised.return_value = False
+
+    class Custom(Downloader):
+        def get_chat(self, **kwargs):
+            chat = super().get_chat(**{**kwargs, "output": None})
+            chat.attach_writer(custom)
+            return chat
+
+    options = parameters(tmp_path)
+    options.update(output=str(path), verify_output=False)
+    result = execute_run(Custom, **options)
+    assert not result.success
+    assert result.failure_stage == "bootstrap"
+    assert "descriptor-backed" in result.error_message
+    custom.initialize.assert_not_called()
+    custom.write.assert_not_called()
+    assert not (tmp_path / "checkpoint.json").exists()
+
+
+def test_checkpoint_source_failure_never_rewrites_accepted_files(tmp_path, monkeypatch):
+    class Interrupted(Downloader):
+        records = Downloader.records[:1]
+        failure = OSError("provider read failed")
+
+    truncate = Mock(side_effect=OSError("unexpected rollback"))
+    monkeypatch.setattr(os, "ftruncate", truncate)
+    result = execute_run(Interrupted, **parameters(tmp_path))
+    assert not result.success
+    assert result.error_message == "provider read failed"
+    truncate.assert_not_called()
+    assert json.loads((tmp_path / "checkpoint.json").read_text())["total"] == 1
+
+
+@pytest.mark.parametrize("failure", ["closed", "stat"])
+def test_incomplete_snapshot_releases_locks_without_rollback(
+    tmp_path, monkeypatch, failure
+):
+    first, second = tmp_path / "chat.jsonl", tmp_path / "chat.txt"
+    chat = Chat(iter([{"message": "first"}, {"message": "second"}]))
+    chat.attach_writer(ContinuousWriter(str(first)))
+    peer = ContinuousWriter(str(second))
+    chat.attach_writer(peer)
+    next(chat)
+    if failure == "closed":
+        peer.close()
+        error, reason = RuntimeError, "closed output writer"
+    else:
+        stat_file = os.fstat
+
+        def fail_for_second(fd):
+            info = stat_file(fd)
+            if os.path.samestat(info, second.stat()):
+                raise OSError("snapshot failed")
+            return info
+
+        monkeypatch.setattr(os, "fstat", fail_for_second)
+        error, reason = OSError, "snapshot failed"
+    truncate = Mock(side_effect=OSError("unexpected rollback"))
+    monkeypatch.setattr(os, "ftruncate", truncate)
+    with pytest.raises(error, match=reason):
+        next(chat)
+
+    truncate.assert_not_called()
+    assert json.loads(first.read_text()) == {"message": "first"}
+    monkeypatch.undo()
+    for path in (first, second):
+        with ContinuousWriter(str(path), overwrite=False):
+            pass
 
 
 @pytest.mark.parametrize("generated_first", [False, True])

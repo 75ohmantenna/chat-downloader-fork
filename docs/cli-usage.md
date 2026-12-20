@@ -248,8 +248,11 @@ the file to disk when at least 60 seconds have elapsed since the previous sync;
 writers perform a final `fsync` during normal shutdown. A power loss can lose
 records written since the last sync. A flush or sync failure is reported as an
 output error. For captures using multiple built-in writers, a failed record
-triggers rollback to the previous record boundary. All destinations and append
-tails are checked before activation. Append activation rejects files whose size
+triggers rollback to the previous record boundary. If truncating or syncing
+one file fails during rollback, the capture still tries to restore the other
+files and reports the first recovery error. Inspect the files before reuse.
+All destinations and append tails are checked before activation.
+Append activation rejects files whose size
 or modification time changed after tail inspection. A filesystem failure or
 a further change to an append tail during activation can leave earlier
 destinations changed. When appending to JSONL, the writer removes a

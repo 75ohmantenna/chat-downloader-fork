@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
@@ -28,7 +28,10 @@ __all__ = [
 
 if TYPE_CHECKING:
     import types
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator, Iterable
+
+    from chat_downloader.output._secure_file import _OutputWriteLock
+    from chat_downloader.output.targets import ChatOutputWriter
 
 DOT_PREFIX_LENGTH = 1
 _IGNORED_DEL_EXCEPTIONS = Exception
@@ -58,6 +61,61 @@ def _reserve_files(writers: list[ContinuousWriter]) -> Generator[None]:
     finally:
         for writer in writers:
             writer._defer_initialization = False
+
+
+class _RecordRecovery:
+    """Retain each active file's locked prefix until the whole record settles."""
+
+    def __init__(self) -> None:
+        self._pins = ExitStack()
+        self._prefixes: dict[_OutputWriteLock, int] = {}
+
+    @staticmethod
+    def require_file(writer: ChatOutputWriter) -> ContinuousWriter:
+        """Reject unsupported writers at checkpoint binding and at dispatch."""
+        if not isinstance(writer, ContinuousWriter):
+            msg = "Checkpoint rollback requires descriptor-backed output writers."
+            raise TypeError(msg)
+        return writer
+
+    def pin(self, writers: Iterable[ChatOutputWriter]) -> None:
+        """Snapshot the selected group after activation and before any writes."""
+        # A failed snapshot must release the pins without rewriting any files.
+        prefixes = self._prefixes.copy()
+        for writer in writers:
+            lock = self.require_file(writer)._require_writer()._write_lock
+            if lock is None:
+                msg = "Cannot protect a closed output writer."
+                raise RuntimeError(msg)
+            if lock not in prefixes:
+                prefixes[lock] = self._pins.enter_context(lock.hold_prefix())
+        self._prefixes = prefixes
+
+    def restore(self, close_writers: Callable[[], None]) -> None:
+        """Finish buffered writes before restoring the group's locked files."""
+        try:
+            # The dispatcher records close errors. Preserve the capture failure.
+            with suppress(Exception):
+                close_writers()
+        finally:
+            self._restore_prefixes()
+
+    def _restore_prefixes(self) -> None:
+        """Try every pinned file before reporting the first recovery failure."""
+        first_error = None
+        for lock, size in self._prefixes.items():
+            try:
+                lock.restore(size)
+            except OSError as error:
+                if first_error is None:
+                    first_error = error
+        if first_error is not None:
+            raise first_error
+
+    def close(self) -> None:
+        """Release the group together, including after a failed snapshot."""
+        self._prefixes.clear()
+        self._pins.close()
 
 
 def validate_output_extension(
