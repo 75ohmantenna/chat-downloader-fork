@@ -1289,19 +1289,30 @@ def test_backfill_gap_diagnostics_accumulate_lost_window() -> None:
     assert diagnostics.summary["reconnect_backfill_truncated_microseconds"] == 7_000_000
 
 
-def test_long_reconnect_records_uncovered_history_window() -> None:
+@pytest.mark.parametrize(
+    ("sent_at", "confirmed_at", "gap"),
+    [
+        (0, 20, 10_000_000),
+        (0, 20.75, 10_000_000),
+        (0, 10.75, 0),
+        (0.4, 12.75, 1_600_000),
+    ],
+)
+def test_reconnect_gap_uses_the_inclusive_history_start(
+    sent_at: float, confirmed_at: float, gap: int
+) -> None:
     first = pusher_frame(
         CHAT_MESSAGE_EVENT,
         {
             "id": "before-outage",
             "type": "message",
             "content": "first",
-            "created_at": "2026-01-01T00:00:00Z",
+            "created_at": f"2026-01-01T00:00:{sent_at:09.6f}Z",
         },
     )
     session = _recovery_session([])
     with (
-        recovery_clock([0, 20]),
+        recovery_clock([sent_at, confirmed_at]),
         _live_chat(
             [
                 [first, ConnectionError("drop")],
@@ -1311,8 +1322,8 @@ def test_long_reconnect_records_uncovered_history_window() -> None:
         ) as chat,
     ):
         assert [item["message_id"] for item in chat.chat] == ["before-outage"]
-    assert chat.diagnostics["reconnect_backfill_truncated_count"] == 1
-    assert chat.diagnostics["reconnect_backfill_truncated_microseconds"] == 10_000_000
+    assert chat.diagnostics["reconnect_backfill_truncated_count"] == int(gap > 0)
+    assert chat.diagnostics["reconnect_backfill_truncated_microseconds"] == gap
 
 
 def test_get_chat_by_channel_offline_succeeds_with_offline_title() -> None:

@@ -10,6 +10,9 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Fixes
 
+- Measure gaps in Kick reconnect history from the rounded start of the
+  query, so the first recovered second no longer triggers a false gap or
+  inflates the reported interval.
 - Check message-type counts for newly appended YouTube replay records
   during output verification and offline inspection with a manifest.
 - Preserve YouTube `simpleText` fields including chat bodies, deletion

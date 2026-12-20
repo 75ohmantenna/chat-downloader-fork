@@ -452,8 +452,8 @@ Long in-flight HTTP requests can outlive cancellation; incomplete deadline
 accounting is explicitly reported for review by automatic live verification and
 the offline inspector rather than certified.
 
-The live service reports truncated reconnect windows and uncovered time;
-both automatic and offline inspection flag these known gaps for review.
+The live service reports truncated reconnect windows and uncovered time.
+Both automatic and offline inspection flag these intervals for review.
 The inspector subtracts counted deadline-prefetched records when reconciling
 emissions against persisted records. The default filter remains `messages`.
 Live URLs cannot seek with `start_time` or `end_time`; use a VOD or clip URL.
@@ -495,8 +495,8 @@ the offline inspector uses the debug summary for reconciliation.
 | `history_recovery_failure_count` | Incomplete startup or reconnect history retrievals |
 | `live_emitted_count` | Emitted socket and REST snapshot records |
 | `reconnect_backfill_emitted_count` | Emitted reconnect history and current pin records |
-| `reconnect_backfill_truncated_count` | Outages extending beyond the bounded recovery window |
-| `reconnect_backfill_truncated_microseconds` | Accumulated uncovered time before the recovery floor |
+| `reconnect_backfill_truncated_count` | Reconnect windows starting after the last chat checkpoint |
+| `reconnect_backfill_truncated_microseconds` | Sum of positive gaps between the checkpoint and the rounded history start |
 | `preloaded_duplicate_count` | Initial history and pins suppressed by ID |
 | `preloaded_filtered_count` | Initial history and pins excluded by filters |
 | `startup_backfill_duplicate_count` | Startup recovery records suppressed by ID |
@@ -576,7 +576,12 @@ confirmation and the provider-time estimate for its ten-second floor, and the
 later value for its query end. This treats a negative timestamp delta as either
 clock skew or ordinary delivery latency without opening a gap; larger or
 malformed offsets are ignored. A future or absent checkpoint uses the full
-baseline window. The reconnect fetch is additionally capped at 100 pages and
+baseline window. The service rounds the history start down to a whole second
+before measuring the gap from the last chat checkpoint. That interval can
+include quiet time before the connection dropped. A positive gap warrants
+review even when no messages were lost.
+
+The reconnect fetch is additionally capped at 100 pages and
 10,000 raw records so a degraded endpoint cannot indefinitely block the
 confirmed socket. Unless cancelled or stopped by a resource limit, recovery
 refreshes the preload once. It uses messages in the recovery window up to the

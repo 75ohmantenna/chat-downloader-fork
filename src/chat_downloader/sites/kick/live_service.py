@@ -150,7 +150,7 @@ class _KickLiveDiagnostics:
                     self.summary["live_pending_count"] = 0
 
     def record_backfill_gap(self, microseconds: int) -> None:
-        """Record the part of an outage beyond the recovery window."""
+        """Record the interval between chat progress and the recovery window."""
         if not microseconds:
             return
         self.increment("reconnect_backfill_truncated_count")
@@ -654,8 +654,9 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                         if gap:
                             log(
                                 "warning",
-                                "Kick reconnect backfill cannot cover the "
-                                f"earliest {gap / 1_000_000:.3f}s of the outage.",
+                                "Kick reconnect backfill starts "
+                                f"{gap / 1_000_000:.3f}s after the last chat "
+                                "checkpoint. Messages in that interval may be missing.",
                             )
                         source = (
                             "startup_backfill"

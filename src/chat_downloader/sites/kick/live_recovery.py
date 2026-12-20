@@ -112,7 +112,6 @@ class LiveHistoryRecovery:
         floor = earlier - _RECOVERY_MICROSECONDS
         end = max(received_timestamp, provider_estimate)
         checkpoint = self._startup_checkpoint
-        gap = 0
         if checkpoint is None:
             checkpoint = self._provider_timestamp
             if checkpoint is None:
@@ -122,15 +121,17 @@ class LiveHistoryRecovery:
                 start = floor
             else:
                 start = max(floor, checkpoint)
-                gap = start - checkpoint
         else:
             start = checkpoint
 
         self._startup_checkpoint = None
         self._reconnect_pending = False
-        # Provider history starts have second precision. Keep the boundary second.
+        # The inclusive query recovers the entire boundary second. Measure any
+        # gap from the checkpoint to the start we actually request.
+        start -= start % 1_000_000
+        gap = max(0, start - checkpoint) if checkpoint is not None else 0
         return HistoryWindow(
-            start_timestamp=start - start % 1_000_000,
+            start_timestamp=start,
             end_timestamp=end,
             clock_offset=self._clock_offset,
             uncovered_microseconds=gap,
