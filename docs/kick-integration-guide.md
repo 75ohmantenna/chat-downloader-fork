@@ -366,9 +366,12 @@ that every rare event occurred during the sample. Curated fixtures distinguish
 observed wire contracts from examples reconstructed from website bindings.
 
 Pusher uses negotiated application keys and empty public subscription auth.
-The legacy `pusher_discovery.py` compiled-key/bundle scan remains available for
-its standalone transport and maintenance tests; production reconnects perform
-fresh anonymous negotiation rather than relying on that historical marker.
+Production reconnects perform fresh anonymous negotiation. The standalone
+Pusher transport can still refresh the compiled key. Its owned Requests
+session uses the shared HTTP reader. Discovery considers at most 15 script
+references, allowing HTTPS on `kick.com` and its subdomains on port 443.
+It skips malformed replies and accepts lowercase hexadecimal keys up to
+128 characters. Failed discovery restores the compiled key.
 
 Centrifugo translates newline-batched replies and publications into the same
 internal event envelope. Command acknowledgement waits are bounded. Empty JSON

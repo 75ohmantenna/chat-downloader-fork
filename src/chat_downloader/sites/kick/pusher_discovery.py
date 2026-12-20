@@ -13,9 +13,14 @@ from __future__ import annotations
 import contextlib
 import re
 import time
+from itertools import islice
 from typing import Protocol, cast
+from urllib.parse import urljoin, urlsplit
 
 import requests
+
+from chat_downloader.errors import ParsingError
+from chat_downloader.sites.http_policy import configure_bounded_session
 
 #: Default public Pusher application key used by Kick chat.
 #: This is not a secret; it grants only anonymous, read-only subscription to
@@ -23,6 +28,9 @@ import requests
 _PUSHER_DEFAULT_KEY = "32cbd69e4b950bf97679"
 _DISCOVERY_REQUEST_TIMEOUT_SECONDS = 3.0
 _DISCOVERY_TOTAL_TIMEOUT_SECONDS = 10.0
+# Require a complete tag before searching its attributes for the bundle URL.
+_SCRIPT = re.compile(r'<script\b(?=[^<>]*+>)[^<>]*\ssrc="([^"<>\s]+\.js)"')
+_KEY_DEFAULT = re.compile(r'default\("([a-f0-9]{1,128})"\)')
 
 #: Pusher WebSocket URL template, formatted with the resolved app key.
 _PUSHER_WS_TEMPLATE = (
@@ -73,6 +81,9 @@ class _RequestsHttpClient:
         self._session = session or requests.Session()
         self._configured_timeout = configured_timeout
         if self._owns_session:
+            if isinstance(self._session, requests.sessions.Session):
+                configure_bounded_session(self._session)
+                self._session.headers["Accept-Encoding"] = "gzip, deflate"
             self._session.headers.update(
                 {
                     "User-Agent": (
@@ -107,14 +118,27 @@ class _RequestsHttpClient:
 
 
 def _is_kick_origin(url: str) -> bool:
-    """Restrict discovery scripts to Kick HTTPS origins to prevent arbitrary fetches."""
-    from urllib.parse import urlparse
-
-    parsed = urlparse(url)
-    if parsed.scheme != "https":
+    """Require an unambiguous Kick HTTPS authority on the standard port."""
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
         return False
-    host = (parsed.hostname or "").lower()
-    return host == "kick.com" or host.endswith(".kick.com")
+    return parsed.scheme == "https" and bool(
+        re.fullmatch(
+            r"(?:[a-z0-9-]+\.)*kick\.com(?::443)?",
+            parsed.netloc,
+            re.IGNORECASE | re.ASCII,
+        )
+    )
+
+
+def _bundle_key(text: str) -> str | None:
+    # Scan disjoint sections so repeated markers cannot rescan the same suffix.
+    for section in re.finditer(r"NEXT_PUBLIC_PUSHER_KEY[^}]*", text):
+        match = _KEY_DEFAULT.search(text, section.start(), section.end())
+        if match:
+            return match[1]
+    return None
 
 
 def _discover_pusher_key(http_client: _HttpClient) -> str | None:
@@ -129,22 +153,19 @@ def _discover_pusher_key(http_client: _HttpClient) -> str | None:
             timeout=_DISCOVERY_REQUEST_TIMEOUT_SECONDS,
             allow_redirects=False,
         )
-    except OSError:
+    except (OSError, ParsingError, ValueError):
         return None
     if not 200 <= homepage.status_code < 300:
         return None
 
-    # Find all JS chunk URLs in the page (scan at most 15 chunks)
-    script_urls = re.findall(r'<script[^>]*src="([^"]+\.js)"[^>]*>', homepage.text)
-    for url in script_urls[:15]:
+    for script in islice(_SCRIPT.finditer(homepage.text), 15):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
-        abs_url = url if url.startswith("http") else "https://kick.com" + url
-        # Only fetch scripts served over HTTPS from Kick's own domain.
-        # Without this guard a tampered/MITM'd homepage could point the
-        # loader at an arbitrary host (SSRF, e.g. cloud metadata endpoints).
-        # ``*.kick.com`` is allowed so CDN-hosted bundles still resolve.
+        try:
+            abs_url = urljoin("https://kick.com/", script[1])
+        except ValueError:
+            continue
         if not _is_kick_origin(abs_url):
             continue
         try:
@@ -153,19 +174,13 @@ def _discover_pusher_key(http_client: _HttpClient) -> str | None:
                 timeout=min(_DISCOVERY_REQUEST_TIMEOUT_SECONDS, remaining),
                 allow_redirects=False,
             )
-        except OSError:
+        except (OSError, ParsingError, ValueError):
             continue
         if not 200 <= js_resp.status_code < 300:
             continue
-        try:
-            match = re.search(
-                r'NEXT_PUBLIC_PUSHER_KEY[^}]*?default\("([a-f0-9]+)"\)',
-                js_resp.text,
-            )
-        except re.error:  # pragma: no cover — fixed regex cannot raise; defensive only
-            continue
-        if match:
-            return match.group(1)
+        key = _bundle_key(js_resp.text)
+        if key is not None:
+            return key
 
     return None
 
