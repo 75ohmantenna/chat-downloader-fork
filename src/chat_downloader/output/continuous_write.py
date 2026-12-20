@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
@@ -27,6 +28,7 @@ __all__ = [
 
 if TYPE_CHECKING:
     import types
+    from collections.abc import Generator
 
 DOT_PREFIX_LENGTH = 1
 _IGNORED_DEL_EXCEPTIONS = Exception
@@ -43,6 +45,19 @@ def _prepare_text(item: object) -> str:
     text = str.__str__(str(item))
     text.encode("utf-8")
     return text
+
+
+@contextmanager
+def _reserve_files(writers: list[ContinuousWriter]) -> Generator[None]:
+    """Keep every reservation deferred while custom writers initialize peers."""
+    try:
+        for writer in writers:
+            writer._prepare_output()
+            writer._defer_initialization = True
+        yield
+    finally:
+        for writer in writers:
+            writer._defer_initialization = False
 
 
 def validate_output_extension(
@@ -176,6 +191,10 @@ class ContinuousWriter:
 
     def _open_writer(self, file_name: str) -> None:
         """Instantiate the concrete writer using the preflighted handle."""
+        # A preceding custom writer may have closed the chat during setup.
+        if self._defer_initialization and self._prepared_file is None:
+            msg = "Output writer closed during activation."
+            raise RuntimeError(msg)
         self._prepare_output()
         prepared, self._prepared_file = self._prepared_file, None
         writer_class = _WRITER_CLASSES[self._get_extension(file_name)]
@@ -208,6 +227,12 @@ class ContinuousWriter:
             else None
         )
 
+    def _require_writer(self) -> ContinuousFileWriter:
+        if self._writer is None:
+            msg = "Writer was not initialized"
+            raise RuntimeError(msg)
+        return self._writer
+
     def write(self, item: dict[str, Any] | str, *, flush: bool = False) -> None:
         """Write *item* using the underlying writer."""
         if self._writer is None:
@@ -219,14 +244,10 @@ class ContinuousWriter:
                 elif extension == "txt":
                     item = _prepare_text(item)
             self._initialize_if_needed()
-            if isinstance(self._writer, JsonLinesContinuousWriter):
-                self._writer._staged_line = line
+            if line is not None and isinstance(self._writer, JsonLinesContinuousWriter):
+                self._writer._stage_first_record(item, line=line)
 
-        writer = self._writer
-        if writer is None:
-            msg = "Writer was not initialized"
-            raise RuntimeError(msg)
-        writer.write(item, flush=flush)
+        self._require_writer().write(item, flush=flush)
 
     def __enter__(self) -> Self:
         """Enter the context manager, returning self."""
@@ -243,7 +264,11 @@ class ContinuousWriter:
             try:
                 writer.close()
             finally:
-                if reservation is not None and reservation.discarded:
+                # A reservation alone carries no evidence of accepted bytes.
+                # An unactivated resume must still verify the prior checkpoint.
+                if writer._write_start is None or (
+                    reservation is not None and reservation.discarded
+                ):
                     self._file_identity = None
 
     def __exit__(

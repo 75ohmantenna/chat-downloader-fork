@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
 
-"""Output target selection, template provenance, and filename observation."""
+"""Output target selection, template provenance, and group activation."""
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from string import Formatter
 from typing import TYPE_CHECKING, Any, Protocol, TypedDict
@@ -13,7 +13,16 @@ from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 from chat_downloader.debugging import log
 from chat_downloader.errors import InvalidParameter
 from chat_downloader.output._secure_file import _check_output_path
-from chat_downloader.output.continuous_write import ContinuousWriter
+from chat_downloader.output.continuous_write import (
+    ContinuousWriter,
+    _prepare_text,
+    _reserve_files,
+)
+from chat_downloader.output.writers import (
+    JsonLinesContinuousWriter,
+    TextContinuousWriter,
+    _activate_files,
+)
 from chat_downloader.utils.filename_utils import (
     output_path_identity,
     sanitize_filename_component,
@@ -24,6 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from chat_downloader.output._artifact_hash import _ArtifactBytes
+    from chat_downloader.utils.json_types import JSONDict
 
     type _OutputPathCheck = Callable[[list[Path]], None]
 
@@ -44,6 +54,21 @@ class _OutputArtifact:
     summary: _WriterSummary
     identity: tuple[int, int] | None
     accepted_bytes: _ArtifactBytes | None
+
+
+@dataclass(frozen=True, slots=True)
+class _PreparedText:
+    """A shared formatting decision, independent of the formatter's result."""
+
+    emit: bool
+    text: str = ""
+    file_text: str | None = None
+
+    def for_writer(self, writer: ChatOutputWriter) -> str:
+        """Give custom writers the original formatter result on every record."""
+        if self.file_text is not None and isinstance(writer, ContinuousWriter):
+            return self.file_text
+        return self.text
 
 
 class ChatOutputWriter(Protocol):
@@ -135,12 +160,28 @@ def _unresolved_fields(
     }
 
 
+def _prepare_writers(pending: list[ChatOutputWriter]) -> bool:
+    """Reserve all files first, then transfer them and report pending activation."""
+    files = [
+        writer
+        for writer in pending
+        if isinstance(writer, ContinuousWriter) and not writer.is_initialised()
+    ]
+    with _reserve_files(files):
+        for writer in pending:
+            if not writer.is_initialised():
+                log("debug", f"Writing to file: {writer.file_name}")
+                writer.initialize()
+    return bool(files)
+
+
 class _OutputTargets:
     """Keep selected writers and their template state behind one interface."""
 
     def __init__(self) -> None:
         self.writers: list[ChatOutputWriter] = []
         self._attached: set[int] = set()
+        self._pending: set[int] = set()
         self._resolved: set[int] = set()
         self._generated: set[int] = set()
         self._path_checks: list[_OutputPathCheck] = []
@@ -150,6 +191,7 @@ class _OutputTargets:
         if id(writer) in self._attached:
             return False
         self._attached.add(id(writer))
+        self._pending.add(id(writer))
         self.writers.append(writer)
         return True
 
@@ -272,3 +314,41 @@ class _OutputTargets:
             paths = [Path(path) for _, path in selected]
             for check in self._path_checks:
                 check(paths)
+
+    def activate_for(
+        self,
+        item: JSONDict,
+        *,
+        title: str | None,
+        video_id: str | None,
+        render: Callable[[JSONDict], _PreparedText],
+    ) -> _PreparedText | None:
+        """Activate newly selected files only after their whole group is ready.
+
+        A missing decision leaves formatting to dispatch on ordinary records.
+        """
+        if not self._pending:
+            return None
+        self.resolve(title=title, video_id=video_id)
+        pending = [writer for writer in self.writers if id(writer) in self._pending]
+        prepared = None
+        if _prepare_writers(pending):
+            # Lazy writers know their output mode only after stream transfer.
+            # Eager and late-attached peers must accept this same record too.
+            files = [
+                writer._require_writer()
+                for writer in self.writers
+                if isinstance(writer, ContinuousWriter)
+            ]
+            if any(writer.output_mode == "formatted" for writer in self.writers):
+                prepared = render(item)
+                if prepared.emit and any(
+                    isinstance(writer, TextContinuousWriter) for writer in files
+                ):
+                    prepared = replace(prepared, file_text=_prepare_text(prepared.text))
+            for writer in files:
+                if isinstance(writer, JsonLinesContinuousWriter):
+                    writer._stage_first_record(item)
+            _activate_files(files)
+        self._pending.clear()
+        return prepared

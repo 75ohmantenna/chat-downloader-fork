@@ -135,9 +135,12 @@ text append mode also terminates an existing final line before appending. Output
 path aliases resolving to the same file are attached only once after metadata
 expansion. Generated destinations use exclusive creation; existing generated
 targets are errors rather than overwrite/append targets. Explicit-path files
-must be regular, singly linked, and identity-verifiable. Writers check all
-destination identities and append tails before applying repairs or truncations.
-They retain the inspected streams for repair and output. Built-in multi-output
+must be regular, singly linked, and identity-verifiable. When a lazy file
+joins an [output group](../GLOSSARY.md#output-group), the group checks the current
+record for every built-in writer, including those already open. After
+formatting and serialization, writers recheck all pending destinations and
+append tails before applying any repairs or truncations. They retain the
+inspected streams for repair and output. Built-in multi-output
 captures and checkpointed captures restore failed records using held descriptors.
 Manifests reject replaced output identities before hashing.
 Input inspection and parity reads cap physical record content at 16 MiB,
@@ -219,8 +222,8 @@ parsing subpackages. The Kick table lists individual parsers.
 | `_secure_file.py` | Non-destructive regular-file acquisition, pinned directory/file identity checks, and exclusive private capture creation |
 | `capture_parity.py` | Internal provider-neutral streaming audit state machine for JSONL/TXT formatting, deduplication, physical-newline, input-identity, and content-safety parity checks |
 | `continuous_write.py` | `ContinuousWriter` factory and `validate_output_extension`; re-exports writer types |
-| `targets.py` | `ChatOutputWriter` protocol and private target collection: provisional/final alias selection, generated provenance, and read-only filename observation |
-| `writers.py` | `ContinuousFileWriter` ABC; `JsonLinesContinuousWriter`, `TextContinuousWriter`; `_WRITER_CLASSES` dispatch dict |
+| `targets.py` | `ChatOutputWriter` protocol and private target collection for alias selection, generated names, filename observation, and first-record preparation across the output group |
+| `writers.py` | `ContinuousFileWriter`, `JsonLinesContinuousWriter`, `TextContinuousWriter`, the `_WRITER_CLASSES` dispatch table, and collective file validation and activation |
 
 ### `formatting/`
 
@@ -270,7 +273,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `filters.py` | Canonical message-type/group validation, wildcard selection, and per-message time filtering |
 | `_manifest_fields.py` | Provider schemas that validate content-free counters and labels for run manifests |
 | `models.py` | `Chat` (result model: metadata, iteration, close facade), `Image`; compatibility re-export of `models.SiteDefault`. Output and deduplication are delegated to `_ChatOutputDispatcher` |
-| `output_dispatch.py` | `configure_outputs` and `_ChatOutputDispatcher` own lazy output configuration, collective writer setup, grouped raw/formatted dispatch, artifact observations, accepted-write evidence and rollback, and shutdown |
+| `output_dispatch.py` | `configure_outputs` and `_ChatOutputDispatcher` own lazy output configuration, shared rendering and deduplication, record dispatch, artifact observations, accepted-write evidence, rollback, and shutdown |
 | `remap.py` | `Remapper`: field-rename and transform machinery |
 | `_message_dedup.py` | Paid/ticker semantic deduplication for formatted sinks, plus bounded fingerprint-only latest-state compaction used exclusively by stdout |
 | `_seen_cache.py` | `_SeenMessageCache`: bounded FIFO deduplication cache |

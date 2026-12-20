@@ -578,6 +578,7 @@ specific assertions; review narrative claims against code as well.
 | Document | Owns |
 | --- | --- |
 | `README.md` | Project identity, installation, first run, support policy |
+| [`GLOSSARY.md`](../GLOSSARY.md) | Chat capture terminology |
 | `docs/cli-usage.md` | CLI recipes, flags, output behavior, user troubleshooting |
 | `docs/python-api-reference.md` | Public Python objects, configuration, exports |
 | Site integration guide | Provider flow, fragility points, drift workflow |

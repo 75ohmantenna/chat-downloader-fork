@@ -210,7 +210,9 @@ text is rounded to whole seconds. TXT output emits one semantic paid event.
 
 Capture setup checks the selected format name and validates the structure of
 custom presets before opening output files. Built-in JSONL and TXT outputs
-encode or render the first record before applying truncations or repairs.
+check JSON serialization and UTF-8 text encoding for the first record,
+then recheck every destination and append tail before truncating or repairing
+any file.
 
 Output names may contain `{title}` and `{id}` placeholders; use `{{` and `}}`
 for literal braces. Other fields, conversions, and format specifications are
@@ -248,11 +250,11 @@ records written since the last sync. A flush or sync failure is reported as an
 output error. For captures using multiple built-in writers, a failed record
 triggers rollback to the previous record boundary. All destinations and append
 tails are checked before activation. Append activation rejects files whose size
-or modification time changed after tail inspection. A filesystem failure while
-applying the initial truncations or repairs can leave earlier destinations changed. When
-appending to JSONL, a crash-truncated final record is removed before new records
-are written; a complete final record missing only
-its newline is kept and terminated. JSONL tail repair bounds its backward search
+or modification time changed after tail inspection. A filesystem failure or
+a further change to an append tail during activation can leave earlier
+destinations changed. When appending to JSONL, the writer removes a
+crash-truncated final record and terminates a complete record missing only
+its newline. JSONL tail repair bounds its backward search
 to one 16 MiB record, an optional trailing CR, and a preceding LF boundary byte.
 It additionally inspects up to two bytes at that boundary to identify LF or
 CRLF, then rereads only the bounded final record for validation. Appending also
@@ -705,11 +707,11 @@ It contains no chat messages, request headers, cookies, or input URL. Hashes
 cover whole files, and writer counts cover the current run. Publication checks
 the accepted writes against the bytes it hashes. A failure report leaves the
 hash empty for an output whose bytes differ from the accepted writes.
-Unopened pre-existing files are not hashed unless a resume checkpoint verified
-them. The manifest must be a new path distinct from outputs, checkpoint, and
-checkpoint lock. Use a new
-manifest filename on every resume. Create its parent directory before running;
-the CLI reports a missing directory before starting capture. Failure to write
+If a writer never activates, the manifest only includes a hash for a file
+verified against a resume checkpoint. The manifest must be a new path distinct
+from outputs, checkpoint, and checkpoint lock. Use a new manifest filename on
+every resume. Create its parent directory before running. The CLI reports a
+missing directory before starting capture. Failure to write
 the manifest fails the run.
 The report is staged privately, synchronized, and published atomically without
 replacing an existing destination. A failed pre-publication write leaves

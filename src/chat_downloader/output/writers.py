@@ -50,6 +50,29 @@ def _encode_jsonl_record(item: object, *, sort_keys: bool) -> str:
     return json.dumps(item, sort_keys=sort_keys, allow_nan=False) + "\n"
 
 
+def _activate_files(writers: list[ContinuousFileWriter]) -> None:
+    """Validate the whole group before changing contents on pinned streams."""
+    pending = []
+    for writer in writers:
+        if writer.file is not None and not writer.file.closed:
+            continue
+        prepared = writer._prepared_file
+        stream = writer._pending_file
+        activation = writer._activation
+        if prepared is None or stream is None or activation is None:
+            msg = "Output writer closed during activation."
+            raise RuntimeError(msg)
+        prepared.validate(stream)
+        activation.validate(stream, writer.file_name)
+        pending.append(writer)
+    # Changes to a path after this point must not redirect or abort a later
+    # writer once an earlier destination has already been truncated.
+    for writer in pending:
+        writer._initialize_file()
+    for writer in pending:
+        writer._commit_reservation()
+
+
 class ContinuousFileWriter(ABC):
     """Abstract base for continuous file writers.
 
@@ -96,9 +119,7 @@ class ContinuousFileWriter(ABC):
                 )
             )
             if not self._defer_initialization:
-                prepared.validate(self._pending_file)
-                self._initialize_file()
-                self._commit_reservation()
+                _activate_files([self])
         except BaseException:
             self.close()
             raise
@@ -230,20 +251,30 @@ class JsonLinesContinuousWriter(ContinuousFileWriter):
             _defer_initialization=_defer_initialization,
         )
         self.sort_keys = sort_keys
-        self._staged_line: str | None = None
+        self._staged_record: tuple[object, str] | None = None
         self._open_file(_inspect_jsonl_final_line)
 
-    def _stage_first_record(self, item: object) -> None:
-        """Encode the first capture record before activating any output."""
-        self._staged_line = _encode_jsonl_record(item, sort_keys=self.sort_keys)
+    def _stage_first_record(self, item: object, *, line: str | None = None) -> None:
+        """Bind the preflighted JSONL line to the record that produced it."""
+        if line is None:
+            line = _encode_jsonl_record(item, sort_keys=self.sort_keys)
+        self._staged_record = item, line
+
+    def close(self) -> None:
+        """Release a staged record even if another writer failed first."""
+        self._staged_record = None
+        super().close()
 
     def write(self, item: Any, *, flush: bool = False) -> None:
         """Write *item* as a single JSON line."""
         if self.file is None:
             msg = "File must be initialized before use"
             raise RuntimeError(msg)
-        line, self._staged_line = self._staged_line, None
-        if line is None:
+        # Another attached writer may write a different item before this one.
+        if self._staged_record is not None and self._staged_record[0] is item:
+            line = self._staged_record[1]
+            self._staged_record = None
+        else:
             line = _encode_jsonl_record(item, sort_keys=self.sort_keys)
         self._write_line(self.file, line)
         self._persist_after_write()

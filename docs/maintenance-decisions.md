@@ -196,11 +196,16 @@ template. For resolved names it compares device and inode when available,
 falling back to the canonical path. Generated destinations require exclusive
 creation even when aliased with an explicit path. Fixed explicit paths retain
 overwrite/append semantics.
-The dispatcher checks the complete target set before destructive initialization.
+The output group checks the complete target set before destructive initialization.
 Built-in writers hold exclusive file locks from preflight through writing and
 any rollback. The dispatcher retains the locks while buffered data is closed
-and the pre-record file lengths are restored. First-record serialization and
-formatting run before the writer group applies its activation plans.
+and the pre-record file lengths are restored. Rollback can only restore the
+lengths observed after activation. A newly attached file therefore needs the
+same record checks as its already open peers before any file changes.
+The group prepares the record once per JSONL writer and shares one formatting
+decision. It rechecks pending paths and append tails after those steps because
+formatting can change a destination. Once activation starts, repairs use the
+held streams and recheck append tails without looking up paths again.
 Validated regular files must have exactly one link; symlinks, hard links, and
 unverifiable identities fail closed. Repair, writes, and interrupted rollback
 use validated descriptors, never pathname reopens.
@@ -215,7 +220,7 @@ writer initialization fails. Checkpoints match requested paths to those outputs
 by name, so writer attachment order can differ from checkpoint request order.
 
 Channel discovery marks its initial metadata as provisional. Distinct templates
-remain attached until real video metadata is available; the dispatcher checks
+remain attached until real video metadata is available. The output group checks
 the entire resolved set before opening lazy writers. Verification checks the
 selected JSONL/TXT pair after alias selection. The manifest checks its path
 against settled destinations at binding and the full selection at activation.

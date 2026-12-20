@@ -1,0 +1,23 @@
+# Chat capture
+
+A chat capture collects records from a live stream or replay. One capture can
+produce several outputs.
+
+## Language
+
+### Output group
+
+The destinations selected together for a chat record. A group can include
+both raw JSONL and formatted TXT outputs.
+
+### Output activation
+
+The point when a pending file in an **output group** becomes ready for
+records. Overwrite clears the previous contents at activation. Append may
+repair the final line.
+
+### Generated output
+
+A destination whose name includes a substituted chat title or video ID.
+It needs a new file even when another name in the **output group** refers
+to the same destination.

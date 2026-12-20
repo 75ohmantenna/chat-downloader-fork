@@ -495,6 +495,13 @@ zero-record run therefore does not create configured `.jsonl` or `.txt` files;
 the runtime logs each uncreated path and includes `file_created: False` in its
 debug writer summary.
 
+When a lazy file starts receiving records, the chat checks the current record
+for every built-in writer, including writers already open. A formatting,
+UTF-8 or JSON serialization error leaves existing file contents intact.
+Custom writers control their own encoding and side effects. Attach writers
+between records. Calling `chat.attach_writer()` from a formatter or writer
+during output dispatch raises `RuntimeError`.
+
 Output paths support `{title}` and `{id}` placeholders, with `{{` and `}}` for
 literal braces. Other fields, conversions, and format specifications are
 rejected. The substituted values

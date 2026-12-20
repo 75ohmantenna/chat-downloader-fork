@@ -17,10 +17,7 @@ from chat_downloader.output.targets import (
     ChatOutputWriter,
     _OutputArtifact,
     _OutputTargets,
-)
-from chat_downloader.output.writers import (
-    JsonLinesContinuousWriter,
-    TextContinuousWriter,
+    _PreparedText,
 )
 
 from ._message_dedup import _FormattedMessageDeduplicator
@@ -29,7 +26,6 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Generator
 
     from chat_downloader.output.targets import _OutputPathCheck, _WriterSummary
-    from chat_downloader.output.writers import ContinuousFileWriter
     from chat_downloader.sites.models import Chat
     from chat_downloader.utils.json_types import JSONDict
 
@@ -61,7 +57,7 @@ class _ChatOutputDispatcher:
         self._chat = chat
         self._targets = _OutputTargets()
         self.writers = self._targets.writers
-        self._initialised_writer_ids: set[int] = set()
+        self._dispatching = False
         self._records_written_by_writer: dict[int, int] = {}
         self._record_snapshots: tuple[dict[int, tuple[int, int]], ExitStack] | None = (
             None
@@ -76,73 +72,11 @@ class _ChatOutputDispatcher:
             max_seen_message_ids,
         )
 
-    def _initialise_writers(self, item: JSONDict) -> tuple[str | None, bool | None]:
-        """Prepare outputs and render the initial record before activation."""
-        formatted: str | None = None
-        emit_formatted: bool | None = None
-        self._targets.resolve(title=self._chat.title, video_id=self._chat.id)
-        pending = [
-            writer
-            for writer in self.writers
-            if id(writer) not in self._initialised_writer_ids
-        ]
-        try:
-            for writer in pending:
-                if isinstance(writer, ContinuousWriter):
-                    writer._prepare_output()
-            concrete_writers = self._transfer_writers(pending)
-            if self._has_pending_formatted_output(concrete_writers):
-                emit_formatted = self._formatted_deduplicator.should_emit(item)
-                if emit_formatted:
-                    formatted = self._chat.format(item)
-            self._activate_outputs(concrete_writers, item)
-            self._initialised_writer_ids.update(map(id, pending))
-        except BaseException:
-            self.close()
-            raise
-        finally:
-            for writer in pending:
-                if isinstance(writer, ContinuousWriter):
-                    writer._defer_initialization = False
-        return formatted, emit_formatted
-
-    @staticmethod
-    def _activate_outputs(writers: list[ContinuousFileWriter], item: JSONDict) -> None:
-        """Validate the initial record for every output before any file changes."""
-        for writer in writers:
-            if isinstance(writer, JsonLinesContinuousWriter):
-                writer._stage_first_record(item)
-        for writer in writers:
-            writer._initialize_file()
-        for writer in writers:
-            writer._commit_reservation()
-
-    def _has_pending_formatted_output(
-        self, concrete_writers: list[ContinuousFileWriter]
-    ) -> bool:
-        """Pre-render when a built-in group will activate a formatted output."""
-        return any(
-            isinstance(concrete, TextContinuousWriter) for concrete in concrete_writers
-        ) and all(isinstance(writer, ContinuousWriter) for writer in self.writers)
-
-    def _transfer_writers(
-        self, pending: list[ChatOutputWriter]
-    ) -> list[ContinuousFileWriter]:
-        """Transfer and validate all streams before any destructive setup."""
-        for writer in pending:
-            if not writer.is_initialised():
-                log("debug", f"Writing to file: {writer.file_name}")
-                if isinstance(writer, ContinuousWriter):
-                    writer._defer_initialization = True
-                writer.initialize()
-        concrete_writers = []
-        for writer in pending:
-            if isinstance(writer, ContinuousWriter) and writer.writer is not None:
-                concrete = writer.writer
-                if concrete._prepared_file is not None:
-                    concrete._prepared_file.validate(concrete._pending_file)
-                    concrete_writers.append(concrete)
-        return concrete_writers
+    def _render_if_eligible(self, item: JSONDict) -> _PreparedText:
+        """Decide once whether to render a record for all formatted outputs."""
+        if self._formatted_deduplicator.should_emit(item):
+            return _PreparedText(emit=True, text=self._chat.format(item))
+        return _PreparedText(emit=False)
 
     def output_artifacts(self) -> list[_OutputArtifact]:
         """Observe selected outputs without opening files or freezing metadata."""
@@ -198,6 +132,9 @@ class _ChatOutputDispatcher:
 
     def attach_writer(self, writer: ChatOutputWriter) -> None:
         """Attach a writer to the chat, ignoring repeated object attachment."""
+        if self._dispatching:
+            msg = "Cannot attach a writer during output dispatch."
+            raise RuntimeError(msg)
         writer_id = id(writer)
         if not self._targets.attach(writer):
             return
@@ -208,18 +145,35 @@ class _ChatOutputDispatcher:
         if not self.writers:
             return
 
-        formatted_item, emit_formatted = self._initialise_writers(item)
+        already_dispatching = self._dispatching
+        self._dispatching = True
+        try:
+            prepared = self._targets.activate_for(
+                item,
+                title=self._chat.title,
+                video_id=self._chat.id,
+                render=self._render_if_eligible,
+            )
+        except BaseException:
+            with suppress(Exception):
+                self.close()
+            raise
+        else:
+            self._dispatch_record(item, prepared)
+        finally:
+            self._dispatching = already_dispatching
+
+    def _dispatch_record(self, item: JSONDict, prepared: _PreparedText | None) -> None:
+        """Snapshot newly activated files before writing any part of the record."""
         if self._record_snapshots is not None:
             self._snapshot_records(*self._record_snapshots)
-            self._write_item(item, formatted_item, emit_formatted=emit_formatted)
+            self._write_item(item, prepared)
         elif len(self.writers) > 1 and all(
             isinstance(writer, ContinuousWriter) for writer in self.writers
         ):
             with self.record_transaction():
                 try:
-                    self._write_item(
-                        item, formatted_item, emit_formatted=emit_formatted
-                    )
+                    self._write_item(item, prepared)
                 except BaseException:
                     # Closing can flush buffered bytes. Finish it before
                     # restoring the prefixes through the duplicated descriptors.
@@ -227,32 +181,22 @@ class _ChatOutputDispatcher:
                         self.close()
                     raise
         else:
-            self._write_item(item, formatted_item, emit_formatted=emit_formatted)
+            self._write_item(item, prepared)
 
-    def _write_item(
-        self,
-        item: JSONDict,
-        formatted_item: str | None,
-        *,
-        emit_formatted: bool | None,
-    ) -> None:
+    def _write_item(self, item: JSONDict, prepared: _PreparedText | None) -> None:
         """Dispatch one item after output activation."""
-        if emit_formatted is False:
-            self._formatted_duplicates_suppressed += 1
         for writer in self.writers:
             if writer.output_mode == "formatted":
-                if emit_formatted is None:
-                    emit_formatted = self._formatted_deduplicator.should_emit(item)
-                    if not emit_formatted:
-                        self._formatted_duplicates_suppressed += 1
-                if not emit_formatted:
+                if prepared is None:
+                    prepared = self._render_if_eligible(item)
+                if not prepared.emit:
                     continue
-                if formatted_item is None:
-                    formatted_item = self._chat.format(item)
-                writer.write(formatted_item, flush=True)
+                writer.write(prepared.for_writer(writer), flush=True)
             else:
                 writer.write(item, flush=True)
             self._records_written_by_writer[id(writer)] += 1
+        if prepared is not None and not prepared.emit:
+            self._formatted_duplicates_suppressed += 1
         # Snapshot only after every writer has accepted the record.
         self._accepted_digests = {
             id(writer): writer.writer._write_digest.hexdigest()

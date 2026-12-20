@@ -57,14 +57,18 @@ class _FileActivation:
         signature = _append_signature(file)
         return replace(inspect_tail(file, file_name), append_signature=signature)
 
-    def apply(self, file: BinaryIO, file_name: str) -> None:
-        """Apply the planned changes on the inspected stream."""
+    def validate(self, file: BinaryIO, file_name: str) -> None:
+        """Reject changes since inspection without applying any repairs."""
         if (
             self.append_signature is not None
             and self.append_signature != _append_signature(file)
         ):
             msg = f"Output file changed during append setup: {file_name}"
             raise OSError(msg)
+
+    def apply(self, file: BinaryIO, file_name: str) -> None:
+        """Recheck the pinned stream even if another file activated first."""
+        self.validate(file, file_name)
         if self.truncate_at is not None:
             file.truncate(self.truncate_at)
         file.seek(0, os.SEEK_END)
