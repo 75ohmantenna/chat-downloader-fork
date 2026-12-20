@@ -161,8 +161,8 @@ def _build_parser() -> argparse.ArgumentParser:
         type=_nonnegative_int,
         default=DEFAULT_MAX_SEEN_MESSAGE_IDS,
         help=(
-            "formatted dedup cache limit used by the capture; zero uses the "
-            "production default"
+            "TXT deduplication limit for a custom Chat instance. Use the default "
+            "for CLI and run() captures. Zero selects the default."
         ),
     )
     parser.add_argument(

@@ -309,6 +309,20 @@ def test_execute_run_logs_final_message_and_writer_counts(
     assert capsys.readouterr().out.splitlines() == ([] if quiet else expected)
 
 
+def test_run_console_cache_limit_leaves_txt_cache_unchanged(
+    downloader, tmp_path, capsys
+):
+    items = [{"message_type": kind, "message_id": key} for kind, key in _PAID_MESSAGES]
+    chat = Chat(iter(items))
+    chat.set_formatter(lambda item: item["message_id"])
+    path = tmp_path / "chat.txt"
+    chat.attach_writer(ContinuousWriter(str(path)))
+    result = execute_run(downloader(chat), max_seen_message_ids=1)
+    assert result.success
+    assert capsys.readouterr().out.splitlines() == ["one", "two", "one"]
+    assert path.read_text().splitlines() == ["one", "two"]
+
+
 def test_execute_run_marks_deadline_prefetch_summary_incomplete(downloader, logged):
     advance_started = threading.Event()
     allow_item = threading.Event()

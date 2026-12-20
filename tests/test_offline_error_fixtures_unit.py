@@ -34,7 +34,7 @@ def _load(path: Path, name: str) -> dict | list:
 
 
 # ---------------------------------------------------------------------------
-# YouTube: retry on rate-limit fixture (Item 5)
+# YouTube rate-limit retries
 # ---------------------------------------------------------------------------
 
 
@@ -225,7 +225,7 @@ def test_handle_gql_errors_persisted_query_not_found_is_actionable() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Twitch IRC recv-loop error branches (Item 5)
+# Twitch IRC receive-loop error branches
 # ---------------------------------------------------------------------------
 
 

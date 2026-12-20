@@ -22,7 +22,7 @@ def _convert_or_none[R, D](
     Args:
         value: Value to convert.
         converter: Conversion callable, such as ``int``, ``float``, or ``str``.
-        default: Value returned when conversion fails.
+        default: Value returned on ``TypeError`` or ``ValueError``.
     """
     try:
         return converter(value)
@@ -37,7 +37,7 @@ def int_or_none[T](v: Any, default: T) -> int | T: ...
 
 
 def int_or_none[T](v: Any, default: T | None = None) -> int | T | None:
-    """Convert ``v`` to int, returning ``default`` on failure."""
+    """Convert to int, returning ``default`` on TypeError or ValueError."""
     return _convert_or_none(v, int, default)
 
 
@@ -48,7 +48,7 @@ def float_or_none[T](v: Any, default: T) -> float | T: ...
 
 
 def float_or_none[T](v: Any, default: T | None = None) -> float | T | None:
-    """Convert ``v`` to float, returning ``default`` on failure."""
+    """Convert to float, returning ``default`` on TypeError or ValueError."""
     return _convert_or_none(v, float, default)
 
 
@@ -59,7 +59,7 @@ def str_or_none[T](v: Any, default: T) -> str | T: ...
 
 
 def str_or_none[T](v: Any, default: T | None = None) -> str | T | None:
-    """Convert ``v`` to str, returning ``default`` on failure."""
+    """Convert to str, returning ``default`` on TypeError or ValueError."""
     return _convert_or_none(v, str, default)
 
 

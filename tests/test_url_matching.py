@@ -86,8 +86,7 @@ def test_youtube_without_protocol() -> None:
     """Test YouTube URL matching without protocol."""
     url = "www.youtube.com/watch?v=jfKfPfyJRdk"
     result = YouTubeChatDownloader.matches(url)
-    # URL matching expects a scheme; ChatDownloader.get_chat() handles
-    # missing schemes by retrying with https://.
+    # ChatDownloader.get_chat() adds https:// before calling the site matchers.
     assert result is None
 
 

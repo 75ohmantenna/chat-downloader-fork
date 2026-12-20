@@ -119,9 +119,10 @@ uv run python scripts/audit_capture_parity.py \
 `twitch`, `kick`, or `youtube_live_default_v2`. Recent run manifests list these
 names in `format_names`.
 Pass `--format-file path/to/formats.json` when the capture
-used custom formatting. If the capture used a nondefault formatted-message
-dedup cache, pass the same nonnegative value with
-`--max-seen-message-ids`; zero has the production default meaning.
+used custom formatting. Leave `--max-seen-message-ids` at its default for
+CLI and `run()` captures. `RunConfig.max_seen_message_ids` controls stdout
+deduplication only. If you constructed a `Chat` with a custom TXT cache
+limit, pass that nonnegative limit to the auditor. Zero selects the default.
 
 YouTube live default and `24_hour` output show UTC `HH:MM:SS` clock time,
 including seconds. The current live presets end in `_v2` and display the gift

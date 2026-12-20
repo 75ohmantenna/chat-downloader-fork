@@ -21,7 +21,7 @@ from chat_downloader.utils.conversion_utils import backoff_seconds
 from chat_downloader.utils.retry_utils import RetryPolicy
 
 # ---------------------------------------------------------------------------
-# backoff_seconds (Fix 2 — unified retry policy)
+# Shared retry backoff
 # ---------------------------------------------------------------------------
 
 
@@ -66,12 +66,12 @@ def test_exponential_backoff_is_capped_for_large_attempt_numbers() -> None:
 
 
 # ---------------------------------------------------------------------------
-# HTTP timeout tuple (Fix 1 — typed timeouts)
+# HTTP timeout tuple
 # ---------------------------------------------------------------------------
 
 
 def test_base_chat_downloader_default_http_timeout() -> None:
-    """Default connect/read timeout is (10, 30) matching _DEFAULT_TIMEOUT."""
+    """Use the shared default connect and read timeouts in seconds."""
     d = BaseChatDownloader()
     assert d._http_timeout == (10.0, 30.0)
 
@@ -115,12 +115,12 @@ def test_session_post_injects_http_timeout(
 
 
 # ---------------------------------------------------------------------------
-# Twitch IRC create_connection OSError retry (Fix 1 from previous session)
+# Twitch IRC connection retries
 # ---------------------------------------------------------------------------
 
 
 def test_twitch_irc_create_connection_retries_on_oserror() -> None:
-    """create_connection in the Twitch extractor retries on OSError."""
+    """The Twitch live service retries connection setup on OSError."""
     from chat_downloader.errors import RetriesExceeded
     from chat_downloader.sites.twitch.extractor import TwitchChatDownloader
 
@@ -198,7 +198,7 @@ def test_twitch_irc_create_connection_succeeds_after_transient_oserror() -> None
 
 
 # ---------------------------------------------------------------------------
-# Structured retry debug context (Item 6)
+# Structured retry debug context
 # ---------------------------------------------------------------------------
 
 
@@ -242,7 +242,7 @@ def test_retry_log_includes_exception_type(caplog) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Twitch IRC socket timeout and connect-timeout wiring (Item 9)
+# Twitch IRC socket timeout and connect-timeout wiring
 # ---------------------------------------------------------------------------
 
 

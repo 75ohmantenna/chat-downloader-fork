@@ -499,7 +499,9 @@ A field definition with `format: "iso8601"` renders a date string as UTC
 `YYYY-MM-DD HH:MM:SS`, treating dates without a timezone as UTC. Invalid dates
 render as an empty value; use `omit_if_false: true` to omit their template too.
 Custom `timestamp` and `received_timestamp` strftime formats preserve fractional
-seconds with `%f`; the built-in formats continue to display whole seconds.
+seconds with `%f`. Built-in clock formats omit fractional seconds. The generic
+`24_hour` and `12_hour` presets show hours and minutes. The YouTube live
+`24_hour` variant includes seconds.
 Conditional fields suppress their complete rendered
 fragment for false, zero, empty, or null values, with the `count` exception
 described above. The final formatted string,

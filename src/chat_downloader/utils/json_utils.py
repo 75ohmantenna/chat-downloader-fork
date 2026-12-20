@@ -29,7 +29,9 @@ def flatten_json(
         original_json: Nested dictionary or list to flatten.
 
     Returns:
-        A flat dict where nested paths are joined with ``"."``.
+        A flat dict where nested paths are joined with ``"."``. Empty lists
+        and dictionaries contribute no paths within the traversal limit.
+        Each value or subtree reached beyond depth 50 becomes a single string.
     """
     final: dict[str, Any] = {}
 
