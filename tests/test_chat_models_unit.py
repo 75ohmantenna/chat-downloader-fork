@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from chat_downloader.errors import NoChatReplay
+from chat_downloader.errors import ChatDownloaderError, NoChatReplay
 from chat_downloader.formatting.format import ItemFormatter
 from chat_downloader.output.continuous_write import ContinuousWriter
 from chat_downloader.sites.models import Chat
@@ -230,6 +230,33 @@ def test_writer_summary_does_not_count_failed_write(dispatcher):
     assert dispatcher.writer_summaries == [
         {"file_name": "failed.jsonl", "file_created": True, "records_written": 0}
     ]
+
+
+@pytest.mark.parametrize("stage", ["initialize", "write"])
+def test_writer_exhaustion_is_an_output_error(stage):
+    error = StopIteration("private writer detail")
+
+    class ExhaustedWriter(_Writer):
+        def is_initialised(self):
+            return stage == "write"
+
+        def initialize(self):
+            raise error
+
+        def write(self, item, flush=False):
+            raise error
+
+    source = _CloseableSource([{"message": "one"}])
+    chat = Chat(source)
+    writer = ExhaustedWriter()
+    chat.attach_writer(writer)
+
+    with pytest.raises(ChatDownloaderError, match="output") as raised:
+        list(chat)
+
+    assert raised.value.__cause__ is error
+    assert "private writer detail" not in str(raised.value)
+    assert source.close_calls == writer.close_calls == 1
 
 
 @pytest.mark.parametrize("exit_kind", ["unused", "break", "exhausted", "explicit"])

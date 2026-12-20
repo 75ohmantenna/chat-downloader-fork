@@ -148,6 +148,17 @@ class _ChatOutputDispatcher:
         already_dispatching = self._dispatching
         self._dispatching = True
         try:
+            self._dispatch_record(item)
+        except StopIteration as error:
+            # Only the source can signal exhaustion to Chat.__next__.
+            msg = "Unexpected StopIteration during output dispatch."
+            raise ChatDownloaderError(msg) from error
+        finally:
+            self._dispatching = already_dispatching
+
+    def _dispatch_record(self, item: JSONDict) -> None:
+        """Activate pending files and snapshot them before writing the record."""
+        try:
             prepared = self._targets.activate_for(
                 item,
                 title=self._chat.title,
@@ -158,13 +169,7 @@ class _ChatOutputDispatcher:
             with suppress(Exception):
                 self.close()
             raise
-        else:
-            self._dispatch_record(item, prepared)
-        finally:
-            self._dispatching = already_dispatching
 
-    def _dispatch_record(self, item: JSONDict, prepared: _PreparedText | None) -> None:
-        """Snapshot newly activated files before writing any part of the record."""
         if self._record_snapshots is not None:
             self._snapshot_records(*self._record_snapshots)
             self._write_item(item, prepared)
@@ -235,8 +240,6 @@ class _ChatOutputDispatcher:
             self._snapshot_records(snapshots, locks)
             with self._formatted_deduplicator.record_transaction():
                 yield
-        except StopIteration:
-            raise
         except BaseException:
             try:
                 for descriptor, previous_size in snapshots.values():

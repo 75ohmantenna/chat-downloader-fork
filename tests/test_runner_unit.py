@@ -112,6 +112,25 @@ def test_verification_requires_the_downloader_to_attach_outputs(downloader, tmp_
     )
 
 
+def test_message_accounting_cannot_signal_source_exhaustion(downloader, tmp_path):
+    class Record(dict):
+        def get(self, key, default=None):
+            if key == "message_type":
+                raise StopIteration("type lookup failed")
+            return super().get(key, default)
+
+    path = tmp_path / "chat.jsonl"
+    chat = Chat(iter([Record(message="saved"), {"message": "later"}]))
+    chat.attach_writer(ContinuousWriter(str(path)))
+    result = execute_run(downloader(chat), quiet=True)
+
+    assert not result.success
+    assert result.failure_stage == "capture"
+    assert result.error_message == "type lookup failed"
+    assert result.message_count == 1
+    assert json.loads(path.read_text()) == {"message": "saved"}
+
+
 @pytest.fixture
 def logged(monkeypatch):
     entries = []

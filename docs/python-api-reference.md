@@ -500,7 +500,10 @@ for every built-in writer, including writers already open. A formatting,
 UTF-8 or JSON serialization error leaves existing file contents intact.
 Custom writers control their own encoding and side effects. Attach writers
 between records. Calling `chat.attach_writer()` from a formatter or writer
-during output dispatch raises `RuntimeError`.
+during output dispatch raises `RuntimeError`. If a formatter or writer raises
+`StopIteration` during file output, chat iteration raises `ChatDownloaderError`
+with the original exception as its cause. Only the chat source can signal
+normal exhaustion.
 
 Output paths support `{title}` and `{id}` placeholders, with `{{` and `}}` for
 literal braces. Other fields, conversions, and format specifications are

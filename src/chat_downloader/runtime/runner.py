@@ -484,22 +484,24 @@ def _execute_run(  # noqa: C901 — one capture error/finalization lifecycle
         phase = "capture"
         source = iter(chat)
         while True:
-            try:
-                with defer_interrupts():
-                    if checkpoint is not None:
-                        message = checkpoint.advance(chat, result)
-                    else:
-                        message = next(source)
-                        result.message_count += 1
-                    message_type = message.get("message_type")
-                    counter_key = (
-                        message_type if isinstance(message_type, str) else "<missing>"
+            with defer_interrupts():
+                try:
+                    message = (
+                        checkpoint.advance(chat, result)
+                        if checkpoint is not None
+                        else next(source)
                     )
-                    result.message_type_counts[counter_key] = (
-                        result.message_type_counts.get(counter_key, 0) + 1
-                    )
-            except StopIteration:
-                break
+                except StopIteration:
+                    break
+                if checkpoint is None:
+                    result.message_count += 1
+                message_type = message.get("message_type")
+                counter_key = (
+                    message_type if isinstance(message_type, str) else "<missing>"
+                )
+                result.message_type_counts[counter_key] = (
+                    result.message_type_counts.get(counter_key, 0) + 1
+                )
             callback(message)
 
         result.success = True

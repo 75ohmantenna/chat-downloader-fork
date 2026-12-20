@@ -667,20 +667,23 @@ def test_failed_record_recovery_never_certifies_torn_files(
         assert checkpoint_path.read_bytes() == previous
 
 
-def test_interrupted_acceptance_count_restores_safe_checkpoint(
-    tmp_path, monkeypatch, params
+@pytest.mark.parametrize("failure", [KeyboardInterrupt, StopIteration])
+def test_failed_acceptance_count_restores_safe_checkpoint(
+    tmp_path, monkeypatch, params, failure
 ):
     from chat_downloader.runtime import runner
 
     class InterruptingResult(runner.RunResult):
         def __setattr__(self, name, value):
             if name == "message_count" and value == 2:
-                raise KeyboardInterrupt
+                raise failure
             super().__setattr__(name, value)
 
     monkeypatch.setattr(runner, "RunResult", InterruptingResult)
     result = execute_run(Downloader, **params)
-    assert result.interrupted
+    assert not result.success
+    assert result.interrupted is (failure is KeyboardInterrupt)
+    assert result.failure_stage == "capture"
     assert result.message_count == 1
     assert load_json(tmp_path / "checkpoint.json")["total"] == 1
     assert len((tmp_path / "chat.jsonl").read_text().splitlines()) == 1

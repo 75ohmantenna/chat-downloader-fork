@@ -488,36 +488,42 @@ class CaptureCheckpoint:
         if dispatcher is None:
             msg = "Resume requires attached output writers."
             raise ChatDownloaderError(msg)
-        offset, events = self.offset, self.events
-        identity = None
-        previous_count = 0
-        count = counter.message_count
         with dispatcher.record_transaction():
             try:
-                try:
-                    item = next(chat)
-                except StopIteration:
-                    self._finish_source(chat)
-                    raise
-                except _ReplayOrderError:
-                    self._ordering_reported = True
-                    raise
-                item_offset = float(cast("float", item["time_in_seconds"]))
-                event = _event_identity(item)
-                if item_offset == offset:
-                    identity, previous_count = event, events[event]
-                self._observe(item_offset, event)
-                counter.message_count += 1
-            except BaseException:
-                if identity is not None:
-                    if previous_count:
-                        events[identity] = previous_count
-                    else:
-                        events.pop(identity, None)
-                self.offset, self.events = offset, events
-                counter.message_count = count
+                item = next(chat, None)
+                if item is not None:
+                    self._accept(item, counter)
+            except _ReplayOrderError:
+                self._ordering_reported = True
                 raise
+            except StopIteration as error:
+                msg = "Unexpected StopIteration during checkpoint accounting."
+                raise ChatDownloaderError(msg) from error
+        # Exhaustion leaves the transaction normally, without file rollback.
+        if item is None:
+            self._finish_source(chat)
+            raise StopIteration
         return item
+
+    def _accept(self, item: JSONDict, counter: _RecordCounter) -> None:
+        """Advance replay position and count together or restore both."""
+        item_offset = float(cast("float", item["time_in_seconds"]))
+        event = _event_identity(item)
+        offset, events = self.offset, self.events
+        previous_count = events[event]
+        count = counter.message_count
+        try:
+            self._observe(item_offset, event)
+            counter.message_count += 1
+        except BaseException:
+            if item_offset == offset:
+                if previous_count:
+                    events[event] = previous_count
+                else:
+                    events.pop(event, None)
+            self.offset, self.events = offset, events
+            counter.message_count = count
+            raise
 
     def _finish_source(self, chat: Chat) -> None:
         """Mark completion only when the consumer observes source exhaustion."""

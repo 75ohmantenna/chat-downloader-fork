@@ -202,6 +202,48 @@ def test_custom_formatted_writer_owns_its_encoding(tmp_path):
     custom.write.assert_called_once_with("\ud800", flush=True)
 
 
+@pytest.mark.parametrize("checkpointed", [False, True])
+@pytest.mark.parametrize("accepted", [0, 1])
+def test_formatter_exhaustion_fails_capture_at_last_accepted_record(
+    tmp_path, checkpointed, accepted
+):
+    class ExhaustedFormatter(Downloader):
+        def get_chat(self, **kwargs):
+            chat = super().get_chat(**kwargs)
+            lines = [chat.format(item) for item in self.records[:accepted]]
+            chat.set_formatter(Mock(side_effect=lines))
+            return chat
+
+    options = parameters(tmp_path)
+    options["verify_output"] = False
+    if not checkpointed:
+        options.pop("resume")
+        for name in ("chat.jsonl", "chat.txt"):
+            (tmp_path / name).write_bytes(b"previous capture")
+    result = execute_run(ExhaustedFormatter, **options)
+    assert not result.success
+    assert result.failure_stage == "capture"
+    assert result.message_count == accepted
+    assert "StopIteration" in result.error_message
+    for name in ("chat.jsonl", "chat.txt"):
+        path = tmp_path / name
+        if accepted:
+            assert len(path.read_bytes().splitlines()) == accepted
+        elif checkpointed:
+            assert not path.exists()
+        else:
+            assert path.read_bytes() == b"previous capture"
+
+    if checkpointed:
+        state = json.loads((tmp_path / "checkpoint.json").read_text())
+        assert state["total"] == accepted
+        assert not state["completed"]
+        resumed = execute_run(Downloader, **{**options, "verify_output": True})
+        assert resumed.success
+        assert resumed.parity_status == "passed"
+        assert resumed.message_count == len(Downloader.records) - accepted
+
+
 def test_rejected_first_record_preserves_resumable_pair(tmp_path):
     options = parameters(tmp_path)
     assert execute_run(Downloader, **options, max_messages=1).success
