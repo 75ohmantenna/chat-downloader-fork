@@ -48,7 +48,7 @@ dev = [
     "pytest-timeout>=2.4,<3.0",
     "coverage>=7.0,<8.0",
     "pre-commit>=4.0,<5.0",
-    "import-linter>=2.11",
+    "import-linter>=2.18",
     "pyyaml>=6.0,<7.0",
 ]
 
@@ -255,7 +255,7 @@ forbidden_modules = [
 # `chat_downloader.sites` (which re-exports every concrete site) to enumerate
 # supported downloaders. All other generic modules must reach only the neutral
 # shared layer (sites.base, sites.models, sites.session, ...).
-ignore_imports = [
+ignored_imports = [
     "chat_downloader.runtime.site_dispatch -> chat_downloader.sites",
 ]
 

@@ -19,6 +19,11 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 - Move the minimum curl-cffi version for Kick from the 0.17.1 beta to the
   stable 0.17.1 release.
 
+### Contributor workflow
+
+- Require import-linter 2.18 or later for the new `ignored_imports` setting.
+  The site registry keeps its single exception to the provider import rules.
+
 ## 2.8.0 — 2026-12-11
 
 ### Security
