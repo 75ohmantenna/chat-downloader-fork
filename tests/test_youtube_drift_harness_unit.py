@@ -75,6 +75,7 @@ _EXPECTED_OUTCOMES: dict[str, tuple[str | NonEmissionReason, ...]] = {
     "youtube-MLmJY7SeISw-jewels-gift-event.json": ("gift_message_view_model",),
     "youtube-S7ugRA3UMjo-mobile-banner.json": ("banner",),
     "youtube-commerce-balance-control.json": (NonEmissionReason.KNOWN_IGNORED_ACTION,),
+    "youtube-mobile-membership-gift.json": ("sponsorships_gift_purchase_announcement",),
     "youtube-mobile-new-member.json": ("membership_item",),
     "youtube-mobile-summary-banner.json": ("banner_chat_summary",),
     "youtube-mobile-wrapped-gift.json": ("gift_message_view_model",),

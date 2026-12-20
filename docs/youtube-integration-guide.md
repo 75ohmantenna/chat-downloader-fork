@@ -768,6 +768,16 @@ is retained. Missing required author or welcome text remains diagnosable.
 The curated `youtube-mobile-new-member.json` fixture preserves this observed
 shape with anonymized identities, image URLs, and tracking values.
 
+Mobile `liveChatSponsorshipsGiftPurchaseItemModel` items use the same
+`sponsorships_gift_purchase_announcement` type as web purchases. The gifter
+and announcement text come from the sponsorship header. The wrapper supplies
+message and channel IDs when present. The mobile model has no source
+timestamp. Its background color and decorative header image are omitted
+from the normalized purchase. The curated
+`youtube-mobile-membership-gift.json` fixture retains the replay offset
+and uses placeholder identities, text and images. An empty author name or
+announcement leaves the item available for diagnostics.
+
 `ban_user` is the normalized `message_type` for three distinct wire actions:
 `remove_chat_item`, `remove_chat_item_by_author`, and
 `mark_chat_items_by_author_as_deleted`. A `ban_user` count therefore does not

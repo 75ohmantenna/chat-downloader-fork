@@ -146,24 +146,34 @@ def _membership_badges(header: JSONDict) -> JSONList:
     return badges
 
 
-def _new_membership(model: JSONDict) -> JSONDict:
+def _sponsorship_header(model: JSONDict, *, text_key: str) -> JSONDict:
     header = get_dict(model, "headerRenderer")
     author = get_dict(get_dict(header, "authorName"), "elementsAttributedString")
-    welcome = get_dict(get_dict(header, "primaryText"), "elementsAttributedString")
-    if (
-        not get_str(author, "content").strip()
-        or not get_str(welcome, "content").strip()
-    ):
+    text = get_dict(get_dict(header, "primaryText"), "elementsAttributedString")
+    if not get_str(author, "content").strip() or not get_str(text, "content").strip():
         return {}
     fields: JSONDict = {
         "authorName": {"simpleText": get_str(author, "content")},
-        "headerSubtext": attributed_text(welcome),
+        text_key: attributed_text(text),
         "authorPhoto": image_thumbnails(
             get_dict(get_dict(header, "authorPhoto"), "elementsImage")
         ),
         "authorBadges": _membership_badges(header),
     }
-    renderer: JSONDict = {key: value for key, value in fields.items() if value}
+    return {key: value for key, value in fields.items() if value}
+
+
+def _membership_gift_purchase(model: JSONDict) -> JSONDict:
+    header = _sponsorship_header(model, text_key="primaryText")
+    if not header:
+        return {}
+    return {"header": {"liveChatSponsorshipsHeaderRenderer": header}}
+
+
+def _new_membership(model: JSONDict) -> JSONDict:
+    renderer = _sponsorship_header(model, text_key="headerSubtext")
+    if not renderer:
+        return {}
     color = get_int(model, "backgroundColor", -1)
     if 0 <= color <= 0xFFFFFFFF:
         renderer["backgroundColor"] = color
@@ -184,13 +194,21 @@ _MODELS = {
         _engagement,
     ),
     "youtubeModel": ("giftMessageViewModel", _wrapped_gift_message),
+    "liveChatSponsorshipsGiftPurchaseItemModel": (
+        "liveChatSponsorshipsGiftPurchaseAnnouncementRenderer",
+        _membership_gift_purchase,
+    ),
     "liveChatSponsorshipsNewMemberAnnouncementModel": (
         "liveChatMembershipItemRenderer",
         _new_membership,
     ),
 }
 
-_STRICT_RENDERERS = {"giftMessageViewModel", "liveChatMembershipItemRenderer"}
+_STRICT_RENDERERS = {
+    "giftMessageViewModel",
+    "liveChatMembershipItemRenderer",
+    "liveChatSponsorshipsGiftPurchaseAnnouncementRenderer",
+}
 
 
 def normalize_element(item: JSONDict) -> JSONDict:

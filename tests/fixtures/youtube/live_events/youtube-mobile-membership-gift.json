@@ -1,0 +1,90 @@
+{
+  "continuationContents": {
+    "liveChatContinuation": {
+      "actions": [
+        {
+          "replayChatItemAction": {
+            "videoOffsetTimeMsec": "19340340",
+            "actions": [
+              {
+                "addChatItemAction": {
+                  "item": {
+                    "elementRenderer": {
+                      "compatibilityOptions": {
+                        "liveChatId": "mobile-purchase-1",
+                        "liveChatAuthorExternalChannelId": "UCfixture-gifter"
+                      },
+                      "newElement": {
+                        "type": {
+                          "componentType": {
+                            "model": {
+                              "liveChatSponsorshipsGiftPurchaseItemModel": {
+                                "headerRenderer": {
+                                  "authorName": {
+                                    "elementsAttributedString": {
+                                      "content": "@FixtureGifter"
+                                    }
+                                  },
+                                  "primaryText": {
+                                    "elementsAttributedString": {
+                                      "content": "Gifted 5 memberships"
+                                    }
+                                  },
+                                  "authorPhoto": {
+                                    "elementsImage": {
+                                      "sources": [
+                                        {
+                                          "url": "https://example.com/avatar.png",
+                                          "width": 32,
+                                          "height": 32
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "authorBadges": [
+                                    {
+                                      "liveChatAuthorBadgeRenderer": {
+                                        "customThumbnail": {
+                                          "elementsImage": {
+                                            "sources": [
+                                              {
+                                                "url": "https://example.com/badge.png",
+                                                "width": 32,
+                                                "height": 32
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "tooltip": "Member"
+                                      }
+                                    }
+                                  ],
+                                  "image": {
+                                    "elementsImage": {
+                                      "sources": [
+                                        {
+                                          "url": "https://example.com/gift.png",
+                                          "width": 32,
+                                          "height": 32
+                                        }
+                                      ]
+                                    }
+                                  }
+                                },
+                                "backgroundColor": 4279278936
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

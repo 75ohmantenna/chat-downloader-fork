@@ -30,6 +30,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   Kick captures, including stops while delivering recovered history.
 - Check timed worker completion before copying provider counters so the last
   prefetched message cannot cause a false verification failure.
+- Recover YouTube membership gift purchase announcements from mobile chat
+  responses, including replays.
 
 ### Security
 
