@@ -1208,6 +1208,10 @@ current page; no message content is logged.
 summaries and reconciles raw, skipped, filtered, duplicate, selected, emitted,
 and written counts independently of live Pusher accounting. It reports transport
 statuses, selected/observed time bounds, termination and parity.
+The inspector compares bounds in integer microseconds. An `empty_window`
+summary may omit `history_complete`, but an explicit `false` or any nonzero
+replay page or record count requires review. Older runs that set the flag to
+`false` even for an empty window will therefore be flagged for review.
 The inspector reconciles records that Kick emitted but a deadline excluded
 from output, using each run's `prefetched_after_deadline_count`. A run whose
 `deadline_prefetch_count_complete` is false requires review, because its count

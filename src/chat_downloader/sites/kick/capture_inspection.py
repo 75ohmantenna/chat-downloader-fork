@@ -16,11 +16,13 @@ from chat_downloader.sites.kick.constants import MESSAGE_GROUPS
 from chat_downloader.utils.capture_reader import read_capture_lines, read_debug_summary
 from chat_downloader.utils.json_types import get_dict, get_str
 
+from .history import _epoch_microseconds
 from .live_counters import (
     DELIVERY_COUNTERS,
     LIVE_COUNTER_DEFAULTS,
     LIVE_OUTCOMES,
     PARTIAL_LIVE_STOPS,
+    REPLAY_COUNTERS,
 )
 
 if TYPE_CHECKING:
@@ -243,9 +245,13 @@ def _replay_accounting(  # noqa: C901 - validate and reconcile one replay ledger
         )
         if "history_complete" in state and type(state["history_complete"]) is not bool:
             raise ValueError(_INVALID_SUMMARY)
-        needs_review |= (
-            state.get("history_complete") is not True and reason != "empty_window"
-        )
+        # Allow an omitted flag only for an empty window with no activity.
+        empty = reason == "empty_window"
+        needs_review |= state.get("history_complete", empty) is not True
+        if empty:
+            needs_review |= any(
+                _counter(state, key, default=0) for key in REPLAY_COUNTERS
+            )
         prefetched, prefetch_complete = _deadline_prefetch(summary)
         totals["prefetched_after_deadline_count"] += prefetched
         totals["deadline_accounting_incomplete"] += int(not prefetch_complete)
@@ -307,12 +313,7 @@ def _replay_accounting(  # noqa: C901 - validate and reconcile one replay ledger
         dates = [datetime.fromisoformat(value) for value in (start, end)]
         if any(value.tzinfo is None for value in dates):
             raise ValueError(_INVALID_SUMMARY)
-        bounds.append(
-            (
-                int(dates[0].timestamp() * 1_000_000),
-                int(dates[1].timestamp() * 1_000_000),
-            )
-        )
+        bounds.append((_epoch_microseconds(dates[0]), _epoch_microseconds(dates[1])))
         transport = get_dict(state, "transport")
         for key, count in _type_counts(transport.get("http_status_counts", {})).items():
             if key != "transport_error" and (

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from chat_downloader.sites.kick.capture_inspection import inspect_capture
-from chat_downloader.sites.kick.live_counters import DELIVERY_COUNTERS
+from chat_downloader.sites.kick.live_counters import DELIVERY_COUNTERS, REPLAY_COUNTERS
 from chat_downloader.sites.kick.live_service import _KickLiveDiagnostics
 from scripts.inspect_kick_capture import main
 
@@ -114,6 +114,39 @@ def _replay_log(path, count=1, termination_reason="completed", **changes):
 def _assert_bad_summary(capture, log, capsys):
     assert main([str(capture), "--debug-log", str(log)]) == 2
     assert json.loads(capsys.readouterr().out) == {"error": "invalid_run_summary"}
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({}, "ok"),
+        ({"history_complete": True}, "ok"),
+        ({"history_complete": False}, "review"),
+        *(({key: 1}, "review") for key in REPLAY_COUNTERS),
+    ],
+)
+def test_empty_window_checks_history_and_activity(tmp_path, changes, expected):
+    log = _replay_log(
+        tmp_path / "log",
+        count=0,
+        termination_reason="empty_window",
+        pages=0,
+        raw_records=0,
+        skipped_records=0,
+        requested_end="1970-01-01T00:00:00Z",
+    )
+    summary = ast.literal_eval(log.read_text().split("Run summary: ", 1)[1])
+    del summary["provider_diagnostics"]["history_complete"]
+    summary["provider_diagnostics"].update(changes)
+    report = inspect_capture(_write(tmp_path / "chat", []), run_summary=summary)
+    assert report["status"] == expected
+
+
+def test_replay_inspection_keeps_exact_microsecond_boundary(tmp_path):
+    log = _replay_log(tmp_path / "log", requested_end="1970-01-01T00:00:00.000249Z")
+    report = inspect_capture(_write(tmp_path / "chat", [_text(timestamp=249)]), log)
+    assert report["replay_accounting"]["requested_bounds_microseconds"] == [(0, 249)]
+    assert report["status"] == "ok"
 
 
 @pytest.mark.parametrize(("complete", "status"), [(True, "ok"), (False, "review")])
@@ -488,6 +521,7 @@ def test_exact_duplicate_detection_includes_distant_ids_and_sql_characters(tmp_p
                 {"parse_error": 1},
                 {"malformed_timestamp": 1},
                 {"history_complete": False},
+                {"termination_reason": "empty_window"},
                 {"raw_records": 99},
                 {"emitted_records": 0},
                 {"skipped_records": 0},
