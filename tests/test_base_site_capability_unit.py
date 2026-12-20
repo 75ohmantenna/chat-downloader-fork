@@ -34,6 +34,10 @@ def test_completed_replay_status_defaults_to_completed() -> None:
     assert site.is_completed_replay_status(None) is False
 
 
+def test_checkpoint_key_defaults_to_no_override() -> None:
+    assert _BareSite().get_checkpoint_key({"message_id": "id"}) is None
+
+
 def test_resolve_live_format_defaults_to_identity() -> None:
     site = _BareSite()
 

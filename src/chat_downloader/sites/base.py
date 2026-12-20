@@ -308,6 +308,13 @@ class BaseChatDownloader:
         """Return whether ``status`` identifies a stable completed replay."""
         return status in self._COMPLETED_REPLAY_STATUSES
 
+    def get_checkpoint_key(
+        self, message: Mapping[str, object]
+    ) -> tuple[str, str] | None:
+        """Override a request-specific event ID for replay overlap matching only."""
+        del message
+        return None
+
     def resolve_live_format(self, format_name: str) -> str:
         """Map to a live-stream format variant; the base returns format_name unchanged.
 

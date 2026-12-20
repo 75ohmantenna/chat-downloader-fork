@@ -45,7 +45,7 @@ For behavior-preservation coverage see
 | `youtube` ⊥ `twitch` ⊥ `kick` | Independence — no site package imports another |
 | `utils` is a leaf | No imports from `sites`, `runtime`, `output`, `formatting`, or `models` |
 | `models` isolation | No imports from `runtime`, `output`, `cli`, `cli_args`, or `sites` |
-| Generic layers stay provider-neutral | `runtime`, `output`, and `formatting` must not import a concrete site package (`sites.youtube`/`twitch`/`kick`). The lone exception is the site registry `runtime.site_dispatch`, which imports the `sites` aggregate to enumerate downloaders. Provider-specific behavior (e.g. live and completed-replay status classification, live-format overrides) lives behind capability methods on `BaseChatDownloader` (`is_live_status`, `is_completed_replay_status`, `resolve_live_format`, `get_console_state`) that sites override. |
+| Generic layers stay provider-neutral | `runtime`, `output`, and `formatting` must not import a concrete site package (`sites.youtube`/`twitch`/`kick`). The lone exception is the site registry `runtime.site_dispatch`, which imports the `sites` aggregate to enumerate downloaders. Provider-specific behavior (e.g. live and completed-replay status classification, live-format overrides) lives behind capability methods on `BaseChatDownloader` (`is_live_status`, `is_completed_replay_status`, `resolve_live_format`, `get_checkpoint_key`, `get_console_state`) that sites override. |
 
 ### Core interfaces
 
@@ -277,7 +277,7 @@ parsing subpackages. The Kick table lists individual parsers.
 
 | Module | Purpose |
 |--------|---------|
-| `base.py` | `BaseChatDownloader` shared base class: URL matching, session setup, cookie handling, and optional provider-selected console state capability |
+| `base.py` | `BaseChatDownloader` shared base class: URL matching, session setup, cookie handling, and provider selection of replay checkpoint keys and console state |
 | `common.py` | Stateless mapped-key discovery for site remapping tables |
 | `session.py` | `ChatDownloaderSession`: cohesive HTTP adapter, timeout, proxy, header/profile, cookie, and close ownership |
 | `cookie_file.py` | UTF-8 Netscape cookie-file parsing with fixed errors for malformed content |

@@ -571,8 +571,14 @@ messages at the saved timestamp while suppressing already-written occurrences
 of each message ID, message type, and action type. Paid chat and ticker events
 sharing an ID remain separate raw records across a resume boundary. The
 checkpoint writer places opening zero-offset replay notices after any negative
-preroll messages so their saved offsets remain chronological. The
-first CLI signal finishes an in-progress record's writes, checkpoint observation,
+preroll messages so their saved offsets remain chronological. YouTube generates
+a new ID for its replay welcome notice on each request. At offset zero the
+checkpoint matches [recognized notices](youtube-integration-guide.md#replays-and-completed-streams)
+by text, preserving the original ID in JSONL. If an earlier build of the same
+version saved the request ID's hash at zero, the first resume with this fix
+can append one more copy. Existing records are left intact.
+
+The first CLI signal finishes an in-progress record's writes, checkpoint observation,
 and run counts before stopping. An immediate `KeyboardInterrupt` raised by an
 embedding application, a second CLI signal, or another record failure rolls
 back partial output and prevents acceptance of that record. The next run

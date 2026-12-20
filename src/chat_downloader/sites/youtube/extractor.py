@@ -4,9 +4,13 @@
 
 from __future__ import annotations
 
-from typing import Any, ClassVar
+import base64
+import re
+from typing import TYPE_CHECKING, Any, ClassVar
+from urllib.parse import unquote
 
 from chat_downloader.sites.base import BaseChatDownloader
+from chat_downloader.utils.json_types import get_str
 
 from .capture_inspection import MANIFEST_FIELDS
 from .chat_streams import YouTubeChatStreamsMixin
@@ -24,6 +28,14 @@ from .discovery_playlists import YouTubePlaylistDiscoveryMixin
 from .video_initialization import YouTubeVideoInitializationMixin
 from .video_metadata import YouTubeVideoMetadataCoreMixin
 from .video_status_models import COMPLETED_REPLAY_STATUSES
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+# The Web and mobile replay welcome notice embeds the request time in its ID.
+_REPLAY_NOTICE_ID = re.compile(
+    rb"\n#\n!REPLAY_VEM\d{4}/\d\d/\d\d-\d\d:\d\d:\d\d\.\d{3}"
+)
 
 # Live-stream format overrides: when a live YouTube broadcast is requested with
 # a base format name, prefer the current live preset. Older resolved names
@@ -79,5 +91,26 @@ class YouTubeChatDownloader(
     def resolve_live_format(self, format_name: str) -> str:
         """Prefer the timestamp-aware live variant for a base format name."""
         return _YOUTUBE_LIVE_FORMAT_OVERRIDES.get(format_name, format_name)
+
+    def get_checkpoint_key(
+        self, message: Mapping[str, object]
+    ) -> tuple[str, str] | None:
+        """Match repeat deliveries of the same opening notice across requests."""
+        if (
+            message.get("message_type") != "viewer_engagement_message"
+            or message.get("action_type") != "add_chat_item"
+            or message.get("time_in_seconds") != 0
+        ):
+            return None
+        identity = get_str(message, "message_id")
+        text = get_str(message, "message")
+        # The 37-byte envelope encodes to 52 characters, or 56 with escaped padding.
+        if not text or len(identity) not in {52, 56}:
+            return None
+        try:
+            decoded = base64.b64decode(unquote(identity), altchars=b"-_", validate=True)
+        except ValueError:
+            return None
+        return ("replay_notice", text) if _REPLAY_NOTICE_ID.fullmatch(decoded) else None
 
     _VALID_URLS: ClassVar[dict[str, str]] = _VALID_URLS

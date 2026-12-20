@@ -40,6 +40,7 @@ from .chat_pipeline import _configure_timeouts
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
 
+    from chat_downloader.sites.base import BaseChatDownloader
     from chat_downloader.sites.models import Chat
     from chat_downloader.utils.json_types import JSONDict
 
@@ -72,9 +73,15 @@ def _formatted_keys(value: object, total: int) -> list[str] | None:
     return value
 
 
-def _event_identity(item: JSONDict) -> str:
-    """Identify a provider event without mutable presentation/enrichment fields."""
-    identity = [item.get(key) for key in ("message_id", "message_type", "action_type")]
+def _event_identity(item: JSONDict, site: BaseChatDownloader | None = None) -> str:
+    """Keep ordinary ID hashes stable and provider overrides distinct from strings."""
+    select = getattr(site, "get_checkpoint_key", None)
+    key = select(item) if callable(select) else None
+    identity = [
+        key if key is not None else item.get("message_id"),
+        item.get("message_type"),
+        item.get("action_type"),
+    ]
     return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
@@ -358,6 +365,7 @@ class CaptureCheckpoint:
             msg = "Checkpoint video identity changed."
             raise ValueError(msg)
         self.chat_id = chat.id
+        self._site = chat.site
         chat.diagnostics["checkpoint_overlap_suppressed"] = 0
         chat.diagnostics["prior_message_count"] = self.total
         chat.diagnostics["prior_record_loss"] = self.record_loss
@@ -400,7 +408,7 @@ class CaptureCheckpoint:
                         self.ordering_failed = True
                         msg = "Replay offsets moved backwards; checkpoint not advanced."
                         raise _ReplayOrderError(msg)
-                    identity = _event_identity(item)
+                    identity = _event_identity(item, self._site)
                     if self._prior_offset is not None and (
                         offset < self._prior_offset
                         or (offset == self._prior_offset and overlap[identity] > 0)
@@ -470,7 +478,7 @@ class CaptureCheckpoint:
     def _accept(self, item: JSONDict, counter: _RecordCounter) -> None:
         """Advance replay position and count together or restore both."""
         item_offset = float(cast("float", item["time_in_seconds"]))
-        event = _event_identity(item)
+        event = _event_identity(item, self._site)
         offset, events = self.offset, self.events
         previous_count = events[event]
         count = counter.message_count

@@ -683,6 +683,15 @@ across profiles. Mobile bootstrap metadata can omit broadcast start/end times.
 The opening replay notice with the YouTube icon retains the timestamp YouTube
 supplies and labels it with `timestamp_source: "provider_request_time"`.
 Capture inspection reports `request_time_notice_timestamps` as an observation.
+Web and mobile can both send a request-specific ID for that notice, even when
+the mobile record lacks a timestamp. For checkpoint overlap only, YouTube's
+`get_checkpoint_key` recognizes zero-offset `add_chat_item` events of type
+`viewer_engagement_message` whose decoded ID exactly matches the observed
+`REPLAY_VEM` envelope with a request date and time. It matches occurrences by
+nonempty notice text, so a changed notice is delivered again. Other IDs
+keep the ordinary matching rules. This does not alter records or their
+formatting.
+
 Use `time_in_seconds` for replay positioning. Media duration, broadcast span,
 and last chat offset can differ;
 full replay retrieval follows continuation exhaustion and does not clamp chat

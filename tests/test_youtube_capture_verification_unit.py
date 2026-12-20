@@ -4,9 +4,12 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from copy import deepcopy
+from pathlib import Path
+from urllib.parse import quote, unquote
 
 import pytest
 
@@ -167,6 +170,117 @@ def test_partial_capture_inspection_preserves_retrieval_failure(
     assert result.parity_status == "not_run"
     assert result.provider_inspection["records"] == 1
     assert result.provider_inspection["run_accounting"]["run_failed"] is True
+
+
+def _notice_id(second):
+    # Web and mobile embed the request time in the replay notice's ID.
+    raw = f"\n#\n!REPLAY_VEM2026/12/20-08:42:{second:02}.000".encode()
+    return quote(base64.urlsafe_b64encode(raw).decode())
+
+
+@pytest.mark.parametrize(
+    "fixture", ["youtube-replay-opening-notice.json", "mobile-replay-elements.json"]
+)
+def test_resume_at_zero_keeps_one_request_specific_notice(tmp_path, youtube, fixture):
+    path = Path(__file__).parent / "fixtures/youtube/live_events" / fixture
+    page = json.loads(path.read_text())["continuationContents"]["liveChatContinuation"]
+    notice = page["actions"][0]
+    item = notice["replayChatItemAction"]["actions"][0]["addChatItemAction"]["item"]
+    youtube.extend([notice, _text(0)])
+    params = _params(tmp_path, resume=str(tmp_path / "checkpoint.json"), end_time=0)
+    for attempt, count in enumerate((1, 1, 0, 0)):
+        if "elementRenderer" in item:
+            options = item["elementRenderer"]["compatibilityOptions"]
+            options["liveChatId"] = _notice_id(attempt)
+        else:
+            renderer = item["liveChatViewerEngagementMessageRenderer"]
+            renderer["id"] = _notice_id(attempt)
+            renderer["timestampUsec"] = str(1_000_000 + attempt)
+        params["run_manifest"] = str(tmp_path / f"run-{attempt}.json")
+        result = run(**params, max_messages=1 if not attempt else None)
+        assert result.success
+        assert result.parity_status == "passed"
+        assert result.message_count == count
+    rows = [json.loads(s) for s in (tmp_path / "chat.jsonl").read_text().splitlines()]
+    assert [row["message_id"] for row in rows] == [_notice_id(0), "0"]
+    if "elementRenderer" in item:
+        assert "timestamp" not in rows[0]
+    else:
+        assert rows[0]["timestamp"] == 1_000_000
+    assert len((tmp_path / "chat.txt").read_text().splitlines()) == 2
+
+
+def test_replay_notice_key_requires_a_recognized_id_and_preserves_content():
+    site = YouTubeChatDownloader()
+    message = {
+        "message_type": "viewer_engagement_message",
+        "action_type": "add_chat_item",
+        "time_in_seconds": 0,
+        "message_id": _notice_id(0),
+        "message": "Notice",
+    }
+    try:
+        key = site.get_checkpoint_key(message)
+        assert key is not None
+        assert (
+            site.get_checkpoint_key({**message, "message_id": unquote(_notice_id(1))})
+            == key
+        )
+        assert site.get_checkpoint_key({**message, "message": "Changed"}) != key
+        for override in (
+            {"message_type": "text_message"},
+            {"action_type": "replace_chat_item"},
+            {"time_in_seconds": 1},
+            {"message": ""},
+            {"message_id": "unrecognized"},
+            {"message_id": "!" * 52},
+            {"message_id": "A" * 52},
+            {"message_id": _notice_id(0)[:-6] + "AA"},
+        ):
+            assert site.get_checkpoint_key({**message, **override}) is None
+    finally:
+        site.close()
+
+
+def test_legacy_notice_checkpoint_retains_peers_and_counts_new_occurrences(
+    tmp_path, youtube, monkeypatch
+):
+    def notice(second, text="Notice"):
+        return {
+            "replayChatItemAction": {
+                "videoOffsetTimeMsec": "0",
+                "actions": [
+                    item_action(
+                        "liveChatViewerEngagementMessageRenderer",
+                        {
+                            "id": _notice_id(second),
+                            "message": {"runs": [{"text": text}]},
+                        },
+                    )
+                ],
+            }
+        }
+
+    youtube.extend([notice(0), _text(0)])
+    checkpoint = tmp_path / "checkpoint.json"
+    params = _params(tmp_path, resume=str(checkpoint), end_time=0)
+    with monkeypatch.context() as legacy:
+        legacy.delattr(YouTubeChatDownloader, "get_checkpoint_key")
+        assert run(**params).success
+    peer = hashlib.sha256(b'["0", "text_message", "add_chat_item"]').hexdigest()
+    assert json.loads(checkpoint.read_text())["events"][peer] == 1
+
+    # A legacy request-ID hash can't identify the notice on the next request.
+    for attempt, expected in enumerate((1, 0, 2, 0), start=1):
+        youtube[0] = notice(attempt)
+        if attempt == 3:
+            youtube.extend([notice(10), notice(11, "Changed")])
+        params["run_manifest"] = str(tmp_path / f"resume-{attempt}.json")
+        result = run(**params, require_complete=True)
+        assert result.success
+        assert result.message_count == expected
+    assert json.loads(checkpoint.read_text())["events"][peer] == 1
+    assert "Notice" not in checkpoint.read_text()
 
 
 def test_resume_inspection_reconciles_prior_records(tmp_path, youtube):

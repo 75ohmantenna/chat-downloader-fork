@@ -10,6 +10,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Fixes
 
+- Prevent repeated YouTube replay resumes at offset zero from appending
+  the same opening notice each time its request-specific ID changes.
 - Discard decoded text left by an expired POSIX retry prompt so it cannot
   appear in the next response.
 - Detect missing or extra Twitch live JSONL records and message type count
