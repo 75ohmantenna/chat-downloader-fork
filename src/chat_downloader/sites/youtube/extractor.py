@@ -68,7 +68,7 @@ class YouTubeChatDownloader(
     _NAME = "youtube.com"
     _MANIFEST_FIELDS = MANIFEST_FIELDS
 
-    # Ongoing/recently-ended broadcast statuses (see playability classification).
+    # Ongoing and post-live states from video_status_helpers._determine_status.
     _LIVE_STATUSES: ClassVar[frozenset[str]] = frozenset({"live", "post_live"})
     _COMPLETED_REPLAY_STATUSES: ClassVar[frozenset[str]] = COMPLETED_REPLAY_STATUSES
 

@@ -119,7 +119,7 @@ def test_continuation_loop_raises_after_repeated_empty_polls_with_stale_token(
         )
 
 
-def test_continuation_loop_bounded_profile_fallbacks(monkeypatch) -> None:
+def test_continuation_loop_bounded_profile_fallbacks(monkeypatch, caplog) -> None:
     """If IncompleteContinuationError fires forever, give up after the cap."""
     fallback_calls: list[int] = []
 
@@ -179,3 +179,6 @@ def test_continuation_loop_bounded_profile_fallbacks(monkeypatch) -> None:
     # Three fallbacks were attempted (cap), then the fourth attempt
     # surfaced the error without another fallback call.
     assert len(fallback_calls) == 3
+    assert (
+        "Cannot retry after repeated incomplete continuation responses" in caplog.text
+    )

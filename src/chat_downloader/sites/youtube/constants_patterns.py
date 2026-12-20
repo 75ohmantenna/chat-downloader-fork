@@ -104,8 +104,7 @@ _VALID_URLS = {
                 )/clip/
                 (?P<id>[a-zA-Z0-9_-]+)""",
     "_get_chat_by_live_user": _YT_USER_ROUTE_RE + r"/live",
-    # while this does match 'watch' urls, it will never
-    # return this since the above regex is run before this
+    # The user route excludes reserved paths such as /watch.
     "_get_chat_by_user": _YT_USER_ROUTE_RE,
 }
 

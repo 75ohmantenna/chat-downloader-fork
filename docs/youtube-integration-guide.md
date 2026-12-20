@@ -74,8 +74,9 @@ The normal YouTube flow is:
 - `client_context.py`: request headers and client context construction
 - `client_challenges.py`: shared challenge hints and response classification
 - `bootstrap_diagnostics.py`: eager bootstrap attempt and profile diagnostics
-- `client_requests_bootstrap.py`: fallback InnerTube `player` and `next`
-  bootstrap requests
+- `client_requests_bootstrap.py`: InnerTube `player` and `next` requests.
+  Android and iOS profiles without authentication cookies try these first
+  for non-clip videos. They also serve as a fallback for watch-page bootstrap.
 - `client_requests_initial.py`: initial request helpers
 - `client_requests_continuation.py`: continuation request helpers
 - `client_requests_errors.py`: HTTP, JSON, CAPTCHA, and retry classification
@@ -580,7 +581,7 @@ header can conflict with the profile fingerprint and cause HTTP 400. Retry with
 profile defaults before choosing a complete browser User-Agent override; profile
 rotation never silently replaces an explicit override.
 
-The initial InnerTube fallback uses the same request-profile context fields
+InnerTube bootstrap uses the same request-profile context fields
 when constructing its `player` and `next` payloads. Continuation-loop profile
 fallback remains separate and still handles incomplete chat-poll responses
 after bootstrap has succeeded. Empty response objects, non-object JSON roots,
@@ -592,6 +593,9 @@ or a continuation list with unusable chat entries and no valid token, enters
 profile recovery before the page can emit messages. Individual non-object
 actions count as parse losses. Invalid color values are omitted from rendered
 messages. Invalid or overflowing pacing hints use the default delay.
+The continuation loop allows up to three profile fallback attempts across
+incomplete responses and rejected initial requests combined. Progress resets
+the consecutive no-progress count and leaves the fallback count unchanged.
 Generic unplayability in an InnerTube bootstrap is checked even when `next`
 exposes tokens, so unusable Web replay tokens do not bypass profile recovery.
 

@@ -141,6 +141,25 @@ def test_initial_400_recovery_is_bounded_optional_and_requires_known_status(
     assert len(calls) == expected_calls
 
 
+def test_exhausted_fallback_reports_the_initial_rejection(monkeypatch, caplog):
+    provider = YouTubeChatDownloader(request_profile="youtube_web")
+    monkeypatch.setattr(
+        "chat_downloader.sites.youtube.continuation._get_continuation_info",
+        lambda *_args, **_kwargs: _error(),
+    )
+    try:
+        loop = _loop(provider)
+        for _ in range(loop.progress.max_profile_fallbacks):
+            assert not loop.progress.register_fallback()
+        loop.progress.register_poll(made_progress=True)
+        with pytest.raises(ChatDownloaderError, match="rejected the chat continuation"):
+            list(loop.run())
+    finally:
+        provider.close()
+    assert "after a rejected initial replay request" in caplog.text
+    assert "incomplete continuation responses" not in caplog.text
+
+
 @pytest.mark.parametrize("status", ["was_live", "live", "upcoming"])
 def test_400_after_accepted_response_never_restarts_chat(monkeypatch, status):
     provider = YouTubeChatDownloader(request_profile="youtube_web")

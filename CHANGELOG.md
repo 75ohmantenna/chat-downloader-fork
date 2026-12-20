@@ -24,6 +24,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   response.
 - Report Kick transport recovery without attributing every provider error
   to a stale Pusher key.
+- Identify the actual reason YouTube continuation profile recovery reached
+  its limit, including a rejected initial request.
 
 ### Security
 

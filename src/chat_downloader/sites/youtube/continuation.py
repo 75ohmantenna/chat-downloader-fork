@@ -90,7 +90,7 @@ _UNKNOWN_CONTINUATION_KEY_LIMIT = YOUTUBE_DEBUG_SAMPLE_LIMIT
 
 @dataclass
 class _ChatContext:
-    """Pre-loop state assembled once before the continuation loop begins."""
+    """Build chat state before polling and rebuild it on initial profile recovery."""
 
     continuation_url: str
     innertube_context: JSONDict
@@ -105,7 +105,7 @@ class _ChatContext:
 
 @dataclass(slots=True)
 class _ContinuationProgress:
-    """Tracks empty-poll and profile-fallback streaks for the chat loop."""
+    """Track consecutive polls without progress and cumulative fallback attempts."""
 
     max_no_progress_polls: int
     max_profile_fallbacks: int
@@ -114,12 +114,12 @@ class _ContinuationProgress:
     latest_replay_offset_milliseconds: float | None = field(default=None)
 
     def register_fallback(self) -> bool:
-        """Count an incomplete-continuation fallback; True if exhausted."""
+        """Count a profile fallback attempt and report whether it exceeds the cap."""
         self.fallback_count += 1
         return self.fallback_count > self.max_profile_fallbacks
 
     def register_poll(self, *, made_progress: bool) -> bool:
-        """Track the empty-poll streak; True if the no-progress ceiling hit."""
+        """Report whether consecutive polls without progress reached the limit."""
         if made_progress:
             self.no_progress_count = 0
             return False
@@ -502,10 +502,7 @@ class _ContinuationLoop:
     def _attempt_profile_fallback(
         self, reason: str = "repeated incomplete continuation responses"
     ) -> bool:
-        """Try the next request profile on incomplete data; True means retry.
-
-        If disabled or exhausted, return False; callers re-raise the original error.
-        """
+        """Return whether a new profile was applied for a continuation retry."""
         downloader = self.downloader
         if not downloader._auto_profile_fallback:
             return False
@@ -529,18 +526,16 @@ class _ContinuationLoop:
     def _recover_incomplete_continuation(
         self, reason: str = "repeated incomplete continuation responses"
     ) -> bool:
-        """Try incomplete-continuation profile fallback.
+        """Try profile recovery for incomplete data or an initial rejection.
 
-        Return True to retry, or False to re-raise the active
-        IncompleteContinuationError.
+        Return False to let the caller surface the underlying error.
         """
         previous_profile = getattr(self.downloader, "_request_profile", None)
         if self.progress.register_fallback():
             log(
                 "warning",
-                "Exhausted profile fallbacks "
-                f"({self.progress.max_profile_fallbacks}) for incomplete "
-                "continuation responses; surfacing the underlying error.",
+                f"Profile fallback limit ({self.progress.max_profile_fallbacks}) "
+                f"reached. Cannot retry after {reason}.",
             )
             return False
         if not self._attempt_profile_fallback(reason):

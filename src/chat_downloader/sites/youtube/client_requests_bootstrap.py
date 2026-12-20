@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 
-"""Fallback YouTube bootstrap requests backed by InnerTube endpoints."""
+"""Primary and fallback YouTube bootstrap requests using InnerTube endpoints."""
 
 from __future__ import annotations
 

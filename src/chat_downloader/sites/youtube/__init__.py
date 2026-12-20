@@ -7,7 +7,7 @@ bootstrap, request, continuation, parsing, and discovery modules:
 
 - extractor.py: Main YouTubeChatDownloader class and site entry points.
 - video_initialization.py, video_metadata.py, and video_status.py: watch-page
-  bootstrap, metadata, and playability state.
+  and InnerTube bootstrap, metadata, and playability state.
 - client_context.py and client_requests_*.py: request construction, bootstrap,
   continuation calls, and response-error classification.
 - chat_streams.py: Live and replay stream entry points.
