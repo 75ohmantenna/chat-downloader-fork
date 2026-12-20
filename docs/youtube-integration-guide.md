@@ -557,8 +557,8 @@ these four presets raise `ValueError` during configuration.
 
 When `auto_profile_fallback` is enabled, initial bootstrap rotates YouTube
 profiles when an `UNPLAYABLE` response contains only a generic reason such as
-`Video unavailable`. A more specific response (for example, a country
-restriction) is surfaced without further rotation. The continuation loop can
+`Video unavailable` or `The page needs to be reloaded.` A more specific
+response, such as a country restriction, stops rotation. The continuation loop can
 also rotate profiles after repeated incomplete continuation payloads. The
 fallback logic lives in `video_initialization.py` and `continuation.py`;
 profile headers and InnerTube context adjustments live in `client_context.py`

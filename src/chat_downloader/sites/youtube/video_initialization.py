@@ -50,7 +50,13 @@ _VideoDetails = dict[str, Any]
 
 
 _GENERIC_UNPLAYABLE_REASONS = frozenset(
-    {"", "video unavailable", "video is unavailable", "video is unplayable"}
+    {
+        "",
+        "video unavailable",
+        "video is unavailable",
+        "video is unplayable",
+        "the page needs to be reloaded",
+    }
 )
 
 

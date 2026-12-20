@@ -63,7 +63,12 @@ def test_mobile_premiere_uses_replay_endpoint_and_preserves_seek(
     assert len(calls) == 3
 
 
-def test_generic_web_failure_with_tokens_bootstraps_mobile_before_poll(monkeypatch):
+@pytest.mark.parametrize(
+    "reason", ["Video unavailable", "The page needs to be reloaded."]
+)
+def test_generic_web_failure_with_tokens_bootstraps_mobile_before_poll(
+    monkeypatch, reason
+):
     calls = []
     with closing(YouTubeChatDownloader(request_profile="youtube_web")) as site:
 
@@ -80,6 +85,8 @@ def test_generic_web_failure_with_tokens_bootstraps_mobile_before_poll(monkeypat
                 )
                 if client == "ANDROID":
                     player["playabilityStatus"] = {"status": "OK"}
+                else:
+                    player["playabilityStatus"]["reason"] = reason
                 return http_response(payload=player)
             if "/next?" in url:
                 return http_response(
