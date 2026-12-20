@@ -150,10 +150,15 @@ InnerTube bootstrap requests ask for compact JSON with `prettyPrint=false`.
 This reduces whitespace in large `next` responses without dropping fields.
 The 16 MiB decoded body limit still applies.
 
-After a transport, HTTP, decoding, or incomplete-response failure, the mobile
-bootstrap tries the watch page. A returned video identity must match the
-request. Authenticated requests and clips retain page bootstrap so
-authentication and clip bounds remain available.
+During direct mobile bootstrap, `VideoNotFound` (HTTP or API error 404)
+and `CaptchaChallengeRequired` stop the attempt without trying the watch
+page. Other HTTP errors, transport failures, decoding errors, and incomplete
+responses such as a missing video ID trigger a watch-page attempt. If the
+direct bootstrap succeeds but returns a different video ID, the identity
+check raises `ParsingError` without a watch-page attempt.
+
+Authenticated requests and clips retain page bootstrap so authentication
+and clip bounds remain available.
 
 Mobile premieres can omit broadcast timestamps and report `isLiveContent=false`.
 When the chat renderer explicitly sets `isReplay=true`, a non-live premiere is
