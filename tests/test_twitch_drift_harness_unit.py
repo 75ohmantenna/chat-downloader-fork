@@ -66,9 +66,11 @@ _EXPECTED_IRC_TYPES = {
     "irc-roomstate-follower-slow.json": "room_state",
     "irc-usernotice-announcement.json": "announcement",
     "irc-usernotice-charity-donation.json": "charity_donation",
+    "irc-usernotice-emote-chest.json": "emotelevelingchestshare",
     "irc-usernotice-gift-sub-base-match.json": "gift_subscription_match",
     "irc-usernotice-moderator-anniversary.json": "moderator_anniversary",
     "irc-usernotice-modiversary.json": "moderator_anniversary",
+    "irc-usernotice-mystery-gift-match.json": "mystery_subscription_gift",
     "irc-usernotice-one-tap-breakpoint.json": "one_tap_breakpoint_achieved",
     "irc-usernotice-one-tap-gift-redeemed.json": "one_tap_gift_redeemed",
     "irc-usernotice-one-tap-streak-expired.json": "one_tap_streak_expired",
@@ -95,6 +97,7 @@ def drift_recorder(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(_mir, "debug_log", _spy)
     monkeypatch.setattr(_me, "debug_log", _spy)
     monkeypatch.setattr(_messages, "debug_log", _spy)
+    monkeypatch.setattr(_messages, "capture_debug_sample", _spy)
     monkeypatch.setattr(_replay, "debug_log", _spy)
     return seen
 
@@ -103,7 +106,9 @@ def drift_recorder(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     "name",
     sorted({path.name for path in _FX_DIR.glob("*.json")} | _EXPECTED_IRC_TYPES.keys()),
 )
-def test_irc_fixture_parses_without_drift(name: str, drift_recorder: list[str]) -> None:
+def test_irc_fixture_parses_without_drift(
+    name: str, drift_recorder: list[str], caplog: pytest.LogCaptureFixture
+) -> None:
     """All curated IRC fixtures must parse without triggering drift logs."""
     payload = json.loads((_FX_DIR / name).read_text(encoding="utf-8"))
     assert isinstance(payload, dict), f"{name} must contain a fixture object"
@@ -114,7 +119,8 @@ def test_irc_fixture_parses_without_drift(name: str, drift_recorder: list[str]) 
     if match is None:
         pytest.fail(f"{name}: MESSAGE_REGEX did not match the raw string")
     badge_set = BadgeSet(global_badges={}, channel_badges={})
-    parsed = _messages._parse_irc_item(match, badge_set=badge_set)
+    with caplog.at_level(logging.DEBUG, logger=_messages.logger.name):
+        parsed = _messages._parse_irc_item(match, badge_set=badge_set)
     unexpected_keys = parsed.keys() - build_known_irc_keys()
     assert not drift_recorder, f"{name} triggered drift log(s):\n" + "\n".join(
         f"  {line}" for line in drift_recorder

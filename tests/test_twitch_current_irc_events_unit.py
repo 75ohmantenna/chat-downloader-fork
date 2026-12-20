@@ -8,7 +8,9 @@ from typing import Any
 
 import pytest
 
+from chat_downloader.formatting.format import ItemFormatter
 from chat_downloader.sites.filters import MessageFilter
+from chat_downloader.sites.twitch.capture_inspection import inspect_capture
 from chat_downloader.sites.twitch.constants import MESSAGE_GROUPS, MESSAGE_REGEX
 from chat_downloader.sites.twitch.parsing.messages import _parse_irc_item
 from chat_downloader.sites.twitch.types import BadgeSet
@@ -30,6 +32,7 @@ def _parse_fixture(name: str) -> dict[str, Any]:
     ("fixture", "message_type", "group"),
     [
         ("irc-usernotice-charity-donation.json", "charity_donation", "charity"),
+        ("irc-usernotice-emote-chest.json", "emotelevelingchestshare", "notices"),
         (
             "irc-usernotice-gift-sub-base-match.json",
             "gift_subscription_match",
@@ -80,6 +83,32 @@ def test_current_usernotice_types_are_parsed_and_grouped(
         MESSAGE_GROUPS,
         groups_to_add=["messages"],
     ).should_add(parsed)
+
+
+def test_emote_chest_notice_renders_and_passes_inspection(tmp_path: Path) -> None:
+    parsed = _parse_fixture("irc-usernotice-emote-chest.json")
+    assert parsed["action_type"] == "user_notice"
+    assert {
+        "msg_param_emote_id_0": "emotesv2_example",
+        "msg_param_emote_rarity_0": "5",
+        "msg_param_emote_token_0": "SampleWave",
+    }.items() <= parsed.items()
+    path = tmp_path / "chat.jsonl"
+    path.write_text(json.dumps(parsed) + "\n", encoding="utf-8")
+    assert inspect_capture(path)["status"] == "ok"
+    for preset in ("twitch", "twitch_events"):
+        rendered = ItemFormatter().format(parsed, preset)
+        assert rendered.endswith("Opened a chest and got 1 emote(s)!")
+        with_text = ItemFormatter().format({**parsed, "message": "Hello"}, preset)
+        assert with_text == f"{rendered} — Hello"
+
+
+def test_mystery_gift_match_preserves_bonus_tags() -> None:
+    parsed = _parse_fixture("irc-usernotice-mystery-gift-match.json")
+    assert parsed["msg_param_gift_match"] == "bonus"
+    assert parsed["msg_param_gift_match_bonus_count"] == "1"
+    assert parsed["msg_param_gift_match_extra_count"] == "0"
+    assert parsed["msg_param_gift_match_gifter_display_name"] == "Supporter"
 
 
 def test_paid_pinned_chat_preserves_integer_monetary_components() -> None:

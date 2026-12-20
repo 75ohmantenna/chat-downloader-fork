@@ -307,6 +307,9 @@ MESSAGE_GROUP_REMAPPINGS = {
     "milestones": {
         "viewermilestone": "viewermilestone",
     },
+    "notices": {
+        "emotelevelingchestshare": "emotelevelingchestshare",
+    },
     "other": {
         "cmds_available": "cmds_available",
         "unrecognized_cmd": "unrecognized_cmd",

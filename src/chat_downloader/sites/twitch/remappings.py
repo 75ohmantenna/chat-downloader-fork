@@ -276,6 +276,17 @@ def build_irc_remapping() -> dict[str, Any]:
         "subs-only": r("subscriber_only", _parse_bool),
         "rituals": r("rituals_enabled", _parse_bool),
         "system-msg": r("system_message", _decode_pseudo_bnf),
+        # Keep the original JSONL field names and string values for these
+        # USERNOTICE tags, including the observed first emote slot.
+        "msg-param-emote-id-0": "msg_param_emote_id_0",
+        "msg-param-emote-rarity-0": "msg_param_emote_rarity_0",
+        "msg-param-emote-token-0": "msg_param_emote_token_0",
+        "msg-param-gift-match": "msg_param_gift_match",
+        "msg-param-gift-match-bonus-count": "msg_param_gift_match_bonus_count",
+        "msg-param-gift-match-extra-count": "msg_param_gift_match_extra_count",
+        "msg-param-gift-match-gifter-display-name": (
+            "msg_param_gift_match_gifter_display_name"
+        ),
         "number-of-viewers": "number_of_viewers",
         "target-user-id": r("target_author_id", str_or_none),
         "animation-id": "animation_id",
