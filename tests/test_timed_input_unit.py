@@ -67,6 +67,72 @@ def test_timed_input_returns_default_on_timeout(pipe_stdin) -> None:
     assert timed_utils.timed_input(timeout=0.02, default="fallback") == "fallback"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX pipe regression")
+@pytest.mark.parametrize("suffix", ["", "\nnext line\n"])
+def test_expired_input_discards_only_the_decoded_partial_line(
+    monkeypatch, pipe_stdin, suffix
+):
+    stream, writer = pipe_stdin
+    writer.write(("partial 🎵" + suffix).encode())
+    original_read = stream.read
+    now = 0.0
+
+    def read_and_expire(size):
+        nonlocal now
+        character = original_read(size)
+        assert character == "p"
+        now = 1.0
+        # A pipe has no terminal flush. Prove cleanup does not read fresh bytes.
+        writer.write(b"later\n")
+        return character
+
+    monkeypatch.setattr(stream, "read", read_and_expire)
+    monkeypatch.setattr(timed_utils, "time", SimpleNamespace(monotonic=lambda: now))
+
+    assert timed_utils.timed_input(0.05, default="expired") == "expired"
+    writer.close()
+    if suffix:
+        assert stream.readline() == "next line\n"
+    assert stream.readline() == "later\n"
+    assert os.get_blocking(stream.fileno())
+    assert "readinto" not in vars(stream.buffer.raw)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX terminal regression")
+@pytest.mark.parametrize("raw", [False, True])
+@pytest.mark.parametrize("buffered", [False, True])
+def test_expired_retry_keeps_decoded_tail_out_of_next_prompt(
+    monkeypatch, raw, buffered
+):
+    import tty
+
+    from chat_downloader.utils.retry_utils import RetryPolicy
+
+    master, slave = os.openpty()
+    try:
+        if raw:
+            tty.setraw(slave)
+        binary = io.FileIO(slave, "r", closefd=False)
+        with io.TextIOWrapper(
+            io.BufferedReader(binary) if buffered else binary, encoding="utf-8"
+        ) as stream:
+            monkeypatch.setattr(timed_utils.sys, "stdin", stream)
+            os.write(master, b"partial" if raw else b"partial\n")
+            clock = iter([0.0, 1.0])
+            with monkeypatch.context() as patch:
+                # Expire the wait just after the first character has been read.
+                patch.setattr(
+                    timed_utils, "time", SimpleNamespace(monotonic=clock.__next__)
+                )
+                RetryPolicy(retry_timeout=0.05).wait(1)
+            os.write(master, b"later\n")
+            assert timed_utils.timed_input(1) == "later"
+            assert os.get_blocking(slave)
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
 @pytest.mark.parametrize("timeout", [0, 1.5])
 def test_posix_timed_input_returns_complete_line(
     monkeypatch, pipe_stdin, timeout

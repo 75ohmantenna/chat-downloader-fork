@@ -307,7 +307,9 @@ such as `--logging` are defined in `cli_args.py`.
   Enter to skip supported timed retry waits. Pass `--interruptible_retry false`
   to disable that shortcut. Timed YouTube HTTP request retries wait out their
   delay regardless of this setting. A negative `--retry_timeout` still prompts
-  for Enter in an interactive terminal.
+  for Enter in an interactive terminal. On POSIX, if a timed retry expires
+  while reading a partial line, the reader discards the rest of that decoded
+  line. It preserves any following line already decoded by Python.
 
 HTTP retries honor valid `Retry-After` integer seconds and HTTP dates as a
 minimum wait, alongside the configured backoff or fixed retry delay. Enter

@@ -103,8 +103,12 @@ retries and manual terminal prompts. Console reads serialize ownership with
 cancellable acquisition, preserve decoded and partially entered input between
 polls, and restore descriptor state on exit. Finite POSIX input waits use the
 same nonblocking deadline-aware reader even outside a timed worker, so partial
-terminal input cannot extend a retry delay indefinitely. Cancellation does not
-flush the terminal. Twitch replay checks cancellation around page and fallback
+terminal input cannot extend a retry delay indefinitely. If a timeout occurs
+mid-line, the reader discards the remainder already decoded by Python without
+requesting more bytes from the descriptor. On timeout it also attempts to flush
+the terminal input queue. Cancellation does not flush the terminal.
+
+Twitch replay checks cancellation around page and fallback
 requests and between filtered edges, so a non-yielding page does not bypass stop
 delivery. Shared Requests reads observe cancellation and one completion budget
 across redirects, with separate decoded-body and wire-byte ceilings. Kick

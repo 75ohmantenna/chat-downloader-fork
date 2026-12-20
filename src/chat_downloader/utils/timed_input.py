@@ -66,7 +66,7 @@ def _input_owner(timeout: float | None) -> Generator[float | None]:
 
 
 class TimeoutOccurred(Exception):
-    """Thrown when a timeout has occurred."""
+    """The input deadline expired before the reader returned a line."""
 
 
 def echo(text: str) -> None:
@@ -156,7 +156,11 @@ except ImportError:
         had_override = method_name in vars(raw)
         previous_override = vars(raw).get(method_name)
 
+        expired = False
+
         def read_available(argument: object) -> object:
+            if expired:
+                raise BlockingIOError
             result = original_read(argument)
             if result is None:
                 # Do not let temporary exhaustion finalize stdin's decoder.
@@ -199,6 +203,13 @@ except ImportError:
                 if timeout is not None and (timeout > 0 or not character):
                     remaining = timeout - (time.monotonic() - started)
                     if remaining <= 0:
+                        if character:
+                            # tcflush cannot discard characters already decoded by
+                            # TextIOWrapper. Stop at the line boundary or the next
+                            # raw read, preserving later lines and the decoder.
+                            expired = True
+                            with contextlib.suppress(BlockingIOError):
+                                sys.stdin.readline()
                         raise TimeoutOccurred
         finally:
             try:
@@ -221,7 +232,7 @@ except ImportError:
             The line of input typed by the user.
 
         Raises:
-            TimeoutOccurred: If no input is received within ``timeout``.
+            TimeoutOccurred: If the deadline expires before the reader returns a line.
         """
         with _input_owner(timeout) as timeout:
             _check_polling_cancelled()

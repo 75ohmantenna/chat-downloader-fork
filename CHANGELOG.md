@@ -8,6 +8,11 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ## Unreleased
 
+### Fixes
+
+- Discard decoded text left by an expired POSIX retry prompt so it cannot
+  appear in the next response.
+
 ### Security
 
 - Require urllib3 2.8.1 or later within the 2.x series for fixes to proxy
