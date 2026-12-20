@@ -4,97 +4,27 @@
 
 from __future__ import annotations
 
-import os
 import sqlite3
-import stat
-from contextlib import contextmanager
-from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from chat_downloader.errors import ChatDownloaderError
-from chat_downloader.output._artifact_hash import (
-    _ArtifactBytes,
-    _ArtifactContentError,
-    _ArtifactHash,
-)
+from chat_downloader.output._artifact_hash import _ArtifactContentError
 from chat_downloader.output.capture_parity import audit_capture
 from chat_downloader.utils.dict_utils import copy_containers
 from chat_downloader.utils.filename_utils import output_path_identity
 
+from .capture_evidence import parity_expectations
+
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
-    from typing import BinaryIO
+    from collections.abc import Mapping
 
     from chat_downloader.output.targets import _OutputArtifact
     from chat_downloader.sites.models import Chat
     from chat_downloader.utils.json_types import JSONDict
 
+    from .capture_evidence import ArtifactSignature
     from .runner import RunResult
-
-
-type _ArtifactSignature = tuple[tuple[int, int], str, int]
-
-
-@contextmanager
-def _open_artifact(
-    path: Path, expected: tuple[int, int] | None = None
-) -> Generator[tuple[BinaryIO, os.stat_result]]:
-    """Open a regular artifact and reject aliases or substituted paths."""
-    before = path.lstat()
-    if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
-        msg = "Capture artifacts must be regular files with exactly one link."
-        raise ValueError(msg)
-    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
-    descriptor = os.open(path, flags)
-    with os.fdopen(descriptor, "rb") as source:
-        opened = os.fstat(source.fileno())
-        identity = (opened.st_dev, opened.st_ino)
-        if (
-            not stat.S_ISREG(opened.st_mode)
-            or opened.st_nlink != 1
-            or identity != (before.st_dev, before.st_ino)
-            or (expected is not None and identity != expected)
-        ):
-            msg = "Manifest artifact identity changed after capture."
-            raise ValueError(msg)
-        yield source, opened
-
-
-def _artifact_signature(
-    path: Path,
-    expected: tuple[int, int] | None = None,
-    *,
-    contents: _ArtifactBytes | None = None,
-) -> _ArtifactSignature:
-    """Hash an artifact and validate its capture evidence as we read."""
-    with _open_artifact(path, expected) as (source, opened):
-        artifact_hash = _ArtifactHash(contents)
-        while chunk := source.read(262_144):
-            artifact_hash.update(chunk)
-        return (
-            (opened.st_dev, opened.st_ino),
-            artifact_hash.require_match(),
-            source.tell(),
-        )
-
-
-def _capture_bytes(
-    artifact: _OutputArtifact, previous: _ArtifactSignature | None = None
-) -> _ArtifactBytes | None:
-    """Carry a verified checkpoint prefix into the writer's byte evidence."""
-    accepted = artifact.accepted_bytes
-    if accepted is None:
-        if artifact.summary["file_created"]:
-            msg = "Output certification requires recorded byte evidence."
-            raise ValueError(msg)
-        return _ArtifactBytes(0, previous[1]) if previous is not None else None
-    if previous is None:
-        return accepted
-    if accepted.offset != previous[2]:
-        msg = "Capture files changed after checkpoint verification."
-        raise ValueError(msg)
-    return replace(accepted, prefix_digest=previous[1])
 
 
 class _ChatFormatter:
@@ -141,27 +71,13 @@ def verify_capture(
     chat: Chat,
     *,
     resets: tuple[int, ...] = (),
-    previous_artifacts: Mapping[Path, _ArtifactSignature] | None = None,
+    previous_artifacts: Mapping[Path, ArtifactSignature] | None = None,
 ) -> None:
     """Audit the files owned by this capture or its verified checkpoint."""
     artifacts = _capture_pair(chat)
-    previous_artifacts = previous_artifacts or {}
-    expected_identities: dict[Path, tuple[int, int] | None] = {}
-    expected_bytes: dict[Path, _ArtifactBytes] = {}
-    for artifact in artifacts.values():
-        identity = artifact.identity
-        previous = previous_artifacts.get(artifact.path.absolute())
-        if previous is not None:
-            if identity is not None and identity != previous[0]:
-                msg = "Output artifact identity changed after checkpoint verification."
-                raise ChatDownloaderError(msg)
-            identity = previous[0]
-        if artifact.summary["file_created"] and identity is None:
-            msg = "Output verification requires a recorded file identity."
-            raise ChatDownloaderError(msg)
-        expected_identities[artifact.path] = identity
-        if (contents := _capture_bytes(artifact, previous)) is not None:
-            expected_bytes[artifact.path] = contents
+    expected_identities, expected_bytes = parity_expectations(
+        artifacts.values(), previous_artifacts
+    )
     try:
         stats = audit_capture(
             artifacts[".jsonl"].path,

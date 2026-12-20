@@ -19,28 +19,23 @@ from chat_downloader.errors import ChatDownloaderError
 from chat_downloader.formatting import format as format_module
 from chat_downloader.metadata import __version__
 from chat_downloader.models import ChatRequest
-from chat_downloader.output._artifact_hash import _ArtifactContentError
 from chat_downloader.utils._source_close import _SourceClose
 from chat_downloader.utils.atomic_files import sync_directory
 from chat_downloader.utils.filename_utils import output_path_identity
 
+from .capture_evidence import checkpoint_artifacts, existing_signature, open_artifact
 from .capture_manifest import (
     has_record_loss,
     is_completed_replay,
 )
 from .capture_replay_order import ordered_initial_preroll
-from .capture_verification import _artifact_signature, _capture_bytes, _open_artifact
 from .chat_pipeline import _configure_timeouts
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
 
-    from chat_downloader.output._artifact_hash import _ArtifactBytes
-    from chat_downloader.output.targets import _OutputArtifact
     from chat_downloader.sites.models import Chat
     from chat_downloader.utils.json_types import JSONDict
-
-    from .capture_verification import _ArtifactSignature
 
 _BOUNDARY_LIMIT = 10_000
 # Allow substantial reset history beyond the roughly 1 MiB event boundary.
@@ -85,50 +80,6 @@ def _valid_offset(value: object) -> TypeGuard[int | float]:
     return (type(value) is int or type(value) is float) and math.isfinite(value)
 
 
-def _file_state(
-    path: Path,
-    expected: tuple[int, int] | None = None,
-    *,
-    contents: _ArtifactBytes | None = None,
-) -> _ArtifactSignature | None:
-    """Read a regular artifact without following a substituted pathname."""
-    try:
-        return _artifact_signature(path, expected, contents=contents)
-    except FileNotFoundError:
-        return None
-
-
-def _file_signature(path: Path) -> str | None:
-    """Hash a regular artifact, distinguishing lazy absence from bad inputs."""
-    state = _file_state(path)
-    return state[1] if state is not None else None
-
-
-def _verified_file_state(
-    path: Path,
-    artifact: _OutputArtifact,
-    previous: _ArtifactSignature | None,
-) -> _ArtifactSignature | None:
-    """Require the opened artifact, or the unchanged verified resumed prefix."""
-    writer_identity = artifact.identity
-    expected = writer_identity or (previous[0] if previous else None)
-    try:
-        current = _file_state(
-            path, expected, contents=_capture_bytes(artifact, previous)
-        )
-    except _ArtifactContentError as error:
-        msg = "Capture files changed after checkpoint verification."
-        raise ValueError(msg) from error
-    if (
-        (writer_identity is not None and current is None)
-        or (writer_identity is None and current != previous)
-        or (previous is not None and current is not None and current[0] != previous[0])
-    ):
-        msg = "Capture files changed after checkpoint verification."
-        raise ValueError(msg)
-    return current
-
-
 def _output_directories(path: Path) -> Generator[Path, None, None]:
     """Yield directories to sync if a lazy writer creates its capture here."""
     for directory in path.parents:
@@ -166,7 +117,7 @@ def _atomic_json(
             os.link(temporary, path)
             Path(temporary).unlink()
         else:
-            with _open_artifact(path, expected):
+            with open_artifact(path, expected):
                 pass
             Path(temporary).replace(path)
         sync_directory(path.parent)
@@ -272,9 +223,12 @@ class CaptureCheckpoint:
         ):
             identity.pop(key, None)
         identity["output"] = [str(path) for path in self.outputs]
-        identity["format_file"] = (
-            _file_signature(Path(request.format_file)) if request.format_file else None
+        custom_format = (
+            existing_signature(Path(request.format_file))
+            if request.format_file
+            else None
         )
+        identity["format_file"] = custom_format.digest if custom_format else None
         identity["program_version"] = __version__
         identity["builtin_formats"] = _builtin_format_signature()
         self.fingerprint = hashlib.sha256(
@@ -299,14 +253,14 @@ class CaptureCheckpoint:
         self._source_exhausted = False
         self._prior_offset: float | None = None
         self._prior_events: Counter[str] = Counter()
-        initial_files = [_file_state(path) for path in self.outputs]
+        initial_files = [existing_signature(path) for path in self.outputs]
         self.artifacts = {
             path: state
             for path, state in zip(self.outputs, initial_files, strict=True)
             if state is not None
         }
         self._initial_signatures = [
-            state[1] if state is not None else None for state in initial_files
+            state.digest if state is not None else None for state in initial_files
         ]
         self._load()
         if not self.loaded and any(
@@ -324,7 +278,7 @@ class CaptureCheckpoint:
 
     def _load(self) -> None:
         try:
-            with _open_artifact(self.path) as (source, opened):
+            with open_artifact(self.path) as (source, opened):
                 if opened.st_size > _CHECKPOINT_SIZE_LIMIT:
                     msg = "Resume checkpoint exceeds the size limit."
                     raise ValueError(msg)
@@ -554,14 +508,11 @@ class CaptureCheckpoint:
             msg = "Checkpoint not saved: output records disagree."
             raise ChatDownloaderError(msg)
         outputs, seen_keys = dispatcher.checkpoint_writes(count)
-        artifacts = {}
-        for path, artifact in outputs.items():
-            state = _verified_file_state(path, artifact, self.artifacts.get(path))
-            if state is not None:
-                artifacts[path] = state
+        artifacts = checkpoint_artifacts(outputs, self.artifacts)
         checkpoint_identity = output_path_identity(self.path)
         if any(
-            checkpoint_identity == ("inode", *state[0]) for state in artifacts.values()
+            checkpoint_identity == ("inode", *state.identity)
+            for state in artifacts.values()
         ):
             msg = "Checkpoint and output paths must be distinct."
             raise ValueError(msg)
@@ -590,7 +541,7 @@ class CaptureCheckpoint:
                 "completed": self.completed and not record_loss,
                 "record_loss": record_loss,
                 "artifacts": [
-                    artifacts[path][1] if path in artifacts else None
+                    artifacts[path].digest if path in artifacts else None
                     for path in self.outputs
                 ],
             },

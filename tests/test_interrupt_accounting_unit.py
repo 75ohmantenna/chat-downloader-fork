@@ -12,8 +12,9 @@ from typing import ClassVar
 
 import pytest
 
+from chat_downloader.output._artifact_hash import _ArtifactHash
 from chat_downloader.output.continuous_write import ContinuousWriter
-from chat_downloader.runtime import capture_checkpoint, capture_manifest, runner
+from chat_downloader.runtime import capture_checkpoint, runner
 from chat_downloader.runtime.capture_checkpoint import CaptureCheckpoint
 from chat_downloader.runtime.capture_manifest import RunManifest
 from chat_downloader.runtime.runner import execute_run
@@ -331,14 +332,6 @@ def test_first_shutdown_signal_preserves_resume_and_reports_interruption(
 
     monkeypatch.setattr(CaptureCheckpoint, "save", save)
 
-    original_signature = capture_checkpoint._file_state
-
-    def signature(path, *args, **kwargs):
-        if boundary == "checkpoint_hash" and saving_checkpoint:
-            interrupt()
-        return original_signature(path, *args, **kwargs)
-
-    monkeypatch.setattr(capture_checkpoint, "_file_state", signature)
     original_manifest = RunManifest.write
 
     def manifest(manifest, *args, **kwargs):
@@ -350,15 +343,17 @@ def test_first_shutdown_signal_preserves_resume_and_reports_interruption(
             writing_manifest = False
 
     monkeypatch.setattr(RunManifest, "write", manifest)
-    original_digest = capture_manifest._artifact_signature
+    original_digest = _ArtifactHash.require_match
 
-    def digest(*args, **kwargs):
-        value = original_digest(*args, **kwargs)
+    def digest(artifact_hash):
+        if boundary == "checkpoint_hash" and saving_checkpoint:
+            interrupt()
+        value = original_digest(artifact_hash)
         if boundary == "manifest_hash" and writing_manifest:
             interrupt()
         return value
 
-    monkeypatch.setattr(capture_manifest, "_artifact_signature", digest)
+    monkeypatch.setattr(_ArtifactHash, "require_match", digest)
     original_dumps = json.dumps
 
     def dumps(*args, **kwargs):

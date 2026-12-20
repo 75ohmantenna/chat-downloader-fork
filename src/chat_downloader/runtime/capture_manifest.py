@@ -9,22 +9,20 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from chat_downloader.metadata import __version__
-from chat_downloader.output._artifact_hash import _ArtifactContentError
 from chat_downloader.redaction import sanitize_for_log
 from chat_downloader.utils.atomic_files import atomic_text_file
 from chat_downloader.utils.filename_utils import output_path_identity
 from chat_downloader.utils.time_utils import ensure_seconds
 
-from .capture_verification import _artifact_signature, _capture_bytes
+from .capture_evidence import manifest_digests
 from .site_dispatch import select_manifest_diagnostics
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from chat_downloader.output.targets import _OutputArtifact
     from chat_downloader.sites.models import Chat
 
-    from .capture_verification import _ArtifactSignature
+    from .capture_evidence import ArtifactSignature
     from .runner import RunResult
 
 
@@ -89,30 +87,6 @@ def _effective_window(
     }
 
 
-def _manifest_artifact_digest(
-    artifact: _OutputArtifact,
-    previous: _ArtifactSignature | None,
-    *,
-    capture_succeeded: bool,
-) -> str | None:
-    """Certify matching bytes and retain failure reports without a false hash."""
-    if not artifact.summary["file_created"] and previous is None:
-        return None
-    expected = artifact.identity or (previous[0] if previous else None)
-    try:
-        observed = _artifact_signature(
-            artifact.path, expected, contents=_capture_bytes(artifact)
-        )
-    except _ArtifactContentError:
-        if capture_succeeded:
-            raise
-        return None
-    if previous is not None and observed != previous:
-        msg = "Manifest artifact changed after checkpoint verification."
-        raise ValueError(msg)
-    return observed[1]
-
-
 class RunManifest:
     """Validate artifact separation before capture; never replace an existing file."""
 
@@ -163,7 +137,7 @@ class RunManifest:
         chat: Chat | None,
         result: RunResult,
         *,
-        verified_artifacts: Mapping[Path, _ArtifactSignature] | None = None,
+        verified_artifacts: Mapping[Path, ArtifactSignature] | None = None,
     ) -> None:
         """Write closed artifacts and outcome using the observed provider counters."""
         if not self.valid:
@@ -172,17 +146,13 @@ class RunManifest:
         dispatcher = getattr(chat, "_output_dispatcher", None)
         outputs = dispatcher.output_artifacts() if dispatcher is not None else []
         self._check_output_paths([artifact.path for artifact in outputs])
-        artifacts: list[dict[str, object]] = []
-        for artifact in outputs:
-            previous = (
-                verified_artifacts.get(artifact.path.absolute())
-                if verified_artifacts is not None
-                else None
-            )
-            signature = _manifest_artifact_digest(
-                artifact, previous, capture_succeeded=result.success
-            )
-            artifacts.append({**artifact.summary, "sha256": signature})
+        digests = manifest_digests(
+            outputs, verified_artifacts, succeeded=lambda: result.success
+        )
+        artifacts = [
+            {**output.summary, "sha256": digest}
+            for output, digest in zip(outputs, digests, strict=True)
+        ]
         recording_start = getattr(chat, "_recording_start_time", None)
         if recording_start is None:
             recording_start = getattr(chat, "start_time", None)

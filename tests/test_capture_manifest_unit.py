@@ -19,6 +19,7 @@ from chat_downloader.runtime.runner import RunResult, execute_run
 from chat_downloader.sites.models import Chat
 from chat_downloader.sites.twitch.irc_diagnostics import _TwitchLiveDiagnostics
 from chat_downloader.utils import atomic_files
+from chat_downloader.utils.interrupts import raise_or_defer_interrupt
 from tests.test_capture_checkpoint_unit import (
     Downloader,
     capture_params,  # noqa: F401 - pytest discovers this imported fixture
@@ -33,7 +34,7 @@ def _intercept_manifest_open(monkeypatch, replacement):
     def write(manifest, *args, **kwargs):
         with monkeypatch.context() as scoped:
             scoped.setattr(
-                "chat_downloader.runtime.capture_verification.os",
+                "chat_downloader.runtime.capture_evidence.os",
                 SimpleNamespace(**(vars(os) | {"open": replacement})),
             )
             return original_write(manifest, *args, **kwargs)
@@ -771,6 +772,58 @@ def test_manifest_checks_bytes_again_after_parity(tmp_path, params, monkeypatch)
     assert result.failure_stage == "manifest"
     assert "bytes differ" in result.error_message
     assert not manifest.exists()
+
+
+def test_manifest_checks_the_whole_resumed_file_after_checkpoint_save(
+    tmp_path, params, monkeypatch
+):
+    assert execute_run(Downloader, **params, max_messages=1).success
+    manifest = tmp_path / "run.json"
+    output = Path(params["output"][0])
+    write = RunManifest.write
+
+    def change_prefix(*args, **kwargs):
+        original = output.read_bytes()
+        assert load_json(Path(params["resume"]))["artifacts"][0] == (
+            hashlib.sha256(original).hexdigest()
+        )
+        edited = original.replace(b"Record 1", b"Edited 1")
+        assert edited != original
+        output.write_bytes(edited)
+        return write(*args, **kwargs)
+
+    monkeypatch.setattr(RunManifest, "write", change_prefix)
+    result = execute_run(Downloader, **params, run_manifest=str(manifest))
+
+    assert result.parity_status == "passed"
+    assert not result.success
+    assert result.failure_stage == "manifest"
+    assert "Manifest artifact changed after checkpoint verification" in (
+        result.error_message
+    )
+    assert not manifest.exists()
+
+
+def test_manifest_uses_interrupted_outcome_for_later_hashes(
+    params, manifest, monkeypatch
+):
+    params.pop("resume")
+    raw, text = map(Path, params["output"])
+
+    def interrupt_first_hash(path, flags, *args, **kwargs):
+        if path == raw:
+            raise_or_defer_interrupt()
+            text.write_bytes(b"unaccepted bytes")
+        return os.open(path, flags, *args, **kwargs)
+
+    _intercept_manifest_open(monkeypatch, interrupt_first_hash)
+    result, report = manifest(**params)
+    assert result.interrupted
+    assert not report["success"]
+    assert report["failure_stage"] == "manifest"
+    first, second = report["outputs"]
+    assert first["sha256"] == hashlib.sha256(raw.read_bytes()).hexdigest()
+    assert second["sha256"] is None
 
 
 def test_manifest_refuses_to_certify_an_output_without_byte_evidence(tmp_path):

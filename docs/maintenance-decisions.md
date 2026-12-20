@@ -35,13 +35,21 @@ shared abstraction would remove knowledge rather than merely move code.
 
 ## Keep checkpoint verification and persistence together
 
-**Decision:** `runtime/capture_checkpoint.py` owns request and artifact identity,
+**Decision:** `runtime/capture_checkpoint.py` owns request and output matching,
 event-kind and occurrence boundaries, accepted-record rollback, and atomic
 checkpoint persistence. A reproduced inconsistent boundary (`offset: null`
 with recorded events) allowed duplicate appends despite matching output hashes.
 Validate the offset, event identities, occurrence counts, and total together
 before binding a source. The module is narrowly allowlisted above 400 lines;
 separating validation from this state would obscure the append contract.
+
+Parity and checkpoint saving both need to verify an append against the
+previously observed prefix. A manifest instead compares the entire file
+with any checkpoint signature supplied at publication. These callers share
+the rules for interpreting [capture evidence](../GLOSSARY.md#capture-evidence)
+in `runtime/capture_evidence.py`. Each checks the bytes it reads during
+its own scan. The checkpoint still decides which outputs belong to the
+request and when progress can advance.
 
 **Revisit when:** checkpoint validation has an independent consumer or a new
 ownership boundary removes coupling without splitting its integrity checks.

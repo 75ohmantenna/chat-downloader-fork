@@ -7,7 +7,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
@@ -959,6 +958,29 @@ def test_empty_capture_distinguishes_absent_and_stale_artifacts(
         assert not (tmp_path / "chat.jsonl").exists()
 
 
+@pytest.mark.parametrize("empty", [False, True])
+def test_checkpoint_checks_output_presence_without_parity(params, empty):
+    params["verify_output"] = False
+    output = Path(params["output"][0])
+
+    class Changed(Downloader):
+        records = [] if empty else Downloader.records
+
+        def close(self):
+            if empty:
+                output.write_bytes(b"unrelated")
+            else:
+                output.unlink()
+
+    result = execute_run(Changed, **params)
+    assert not result.success
+    assert result.failure_stage == "verification"
+    assert "Capture files changed" in result.error_message
+    assert not Path(params["resume"]).exists()
+    if empty:
+        assert output.read_bytes() == b"unrelated"
+
+
 def test_verifier_rejects_missing_writers() -> None:
     with pytest.raises(ValueError):
         verify_capture(Chat(iter([])))
@@ -1640,17 +1662,17 @@ def test_atomic_checkpoint_refuses_to_publish_oversized_state(tmp_path, monkeypa
 def test_checkpoint_read_is_bounded_if_file_grows_after_open(params, monkeypatch):
     path = Path(params["resume"])
     path.touch()
-    open_artifact = checkpoints._open_artifact
+    checkpoint = path.stat()
+    fstat = os.fstat
     monkeypatch.setattr(checkpoints, "_CHECKPOINT_SIZE_LIMIT", 16)
 
-    @contextmanager
-    def grow_after_open(candidate, *args, **kwargs):
-        with open_artifact(candidate, *args, **kwargs) as (source, opened):
-            if candidate == path:
-                path.write_bytes(b"x" * 100)
-            yield source, opened
+    def grow_after_open(fd):
+        opened = fstat(fd)
+        if os.path.samestat(opened, checkpoint):
+            path.write_bytes(b"x" * 100)
+        return opened
 
-    monkeypatch.setattr(checkpoints, "_open_artifact", grow_after_open)
+    monkeypatch.setattr(os, "fstat", grow_after_open)
     result = execute_run(Downloader, **params)
     assert not result.success
     assert "checkpoint exceeds the size limit" in result.error_message

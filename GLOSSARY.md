@@ -16,6 +16,12 @@ The point when a pending file in an **output group** becomes ready for
 records. Overwrite clears the previous contents at activation. Append may
 repair the final line.
 
+### Capture evidence
+
+The file identity and accepted bytes that tie an output to a capture. On
+resume, the evidence also includes the verified bytes that preceded
+**output activation**.
+
 ### Record recovery
 
 An attempt to return each file in an **output group** to its length before
