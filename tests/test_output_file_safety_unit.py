@@ -83,6 +83,44 @@ def test_direct_lazy_jsonl_write_preserves_existing_file_on_invalid_first_record
     assert output.read_text() == '{"z": 3, "a": 1}\n'
 
 
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_direct_lazy_text_rejects_invalid_utf8_before_changing_file(
+    tmp_path, overwrite
+):
+    output = tmp_path / "capture.txt"
+    original = b"existing\r\nunfinished"
+    output.write_bytes(original)
+    with ContinuousWriter(
+        str(output), lazy_initialise=True, overwrite=overwrite
+    ) as writer:
+        with pytest.raises(UnicodeEncodeError):
+            writer.write("invalid \ud800")
+        assert output.read_bytes() == original
+        assert not writer.is_initialised()
+        writer.write("retry")
+    expected = (
+        b"retry" + os.linesep.encode() if overwrite else original + b"\r\nretry\r\n"
+    )
+    assert output.read_bytes() == expected
+
+
+def test_direct_lazy_text_stringifies_once_before_creating_output(tmp_path):
+    output = tmp_path / "missing" / "capture.txt"
+
+    class Rendered(str):
+        def __str__(self):
+            raise AssertionError("Text was converted twice")
+
+    class Message(dict):
+        def __str__(self):
+            assert not output.parent.exists()
+            return Rendered("rendered")
+
+    with ContinuousWriter(str(output), lazy_initialise=True) as writer:
+        writer.write(Message())
+    assert output.read_text() == "rendered\n"
+
+
 def test_mixed_eager_and_lazy_writers_preserve_existing_literal_paths(tmp_path):
     first = tmp_path / "prior-{id}.jsonl"
     second = tmp_path / "second.jsonl"

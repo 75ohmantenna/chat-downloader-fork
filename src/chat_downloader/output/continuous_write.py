@@ -36,6 +36,15 @@ UNSUPPORTED_OUTPUT_FORMAT_MESSAGE = (
 )
 
 
+def _prepare_text(item: object) -> str:
+    """Check that the exact text to be written can be encoded before activation."""
+    # A custom __str__ can itself return a str subclass. Freeze its value so
+    # TextContinuousWriter cannot invoke another conversion after opening.
+    text = str.__str__(str(item))
+    text.encode("utf-8")
+    return text
+
+
 def validate_output_extension(
     file_name: str | None,
     format: str | None = None,  # noqa: A002 — mirrors the ContinuousWriter parameter
@@ -202,12 +211,13 @@ class ContinuousWriter:
     def write(self, item: dict[str, Any] | str, *, flush: bool = False) -> None:
         """Write *item* using the underlying writer."""
         if self._writer is None:
-            line = (
-                _encode_jsonl_record(item, sort_keys=self.sort_keys)
-                if self.file_name is not None
-                and self._get_extension(self.file_name) == "jsonl"
-                else None
-            )
+            line = None
+            if self.file_name is not None:
+                extension = self._get_extension(self.file_name)
+                if extension == "jsonl":
+                    line = _encode_jsonl_record(item, sort_keys=self.sort_keys)
+                elif extension == "txt":
+                    item = _prepare_text(item)
             self._initialize_if_needed()
             if isinstance(self._writer, JsonLinesContinuousWriter):
                 self._writer._staged_line = line

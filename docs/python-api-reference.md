@@ -411,6 +411,11 @@ the factory accepts it for TXT output without changing the text. Concrete text
 writers do not accept JSON-specific options. Use `overwrite=False` to append to
 an explicit output path; a misspelling such as `over_write` is an error.
 
+With `lazy_initialise=True`, a direct `ContinuousWriter.write()` call checks
+the first record before opening the file. If JSON serialization, text
+conversion or UTF-8 encoding fails, the writer stays uninitialized and you
+can retry with a valid record.
+
 `TimedGenerator` transfers source exceptions to the consuming thread, including
 `SystemExit` and `GeneratorExit`. Call `close()` when stopping consumption early
 to request worker shutdown and cancel its timers. Deadline expiry requests
