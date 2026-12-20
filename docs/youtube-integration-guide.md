@@ -489,7 +489,9 @@ YouTube `--verify_output` runs the same inspector after output closes, including
 video, clip, and channel/handle retrieval. Its report is retained in
 `provider_inspection`; findings or inspection errors fail the verified run even
 when JSONL/TXT parity passes. Resume accounting includes verified prior records
-and retains known prior parser loss. Missing mobile timestamps remain observations.
+in the total, checks the newly appended records against the current run's
+message-type counts, and retains known prior parser loss. Missing mobile
+timestamps remain observations.
 
 ### Replays and completed streams
 

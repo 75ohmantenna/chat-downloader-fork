@@ -109,6 +109,8 @@ def test_invalid_received_timestamps_require_review(tmp_path, received):
         _summary(message_count=True),
         _summary(message_count=-1),
         _summary(prior_message_count="private"),
+        _summary(prior_message_count=True),
+        _summary(prior_message_count=-1),
         _summary(success="private"),
         _summary(message_type_counts={"private": True}),
         _summary(message_type_counts=[]),
@@ -121,10 +123,12 @@ def test_invalid_summary_is_rejected(summary):
         inspect_capture(None, run_summary=summary)
 
 
+@pytest.mark.parametrize("prior", [_text("one"), {"message_type": "paid_message"}])
 def test_resume_manifest_does_not_compare_current_type_counts_with_prior_records(
     tmp_path,
+    prior,
 ):
-    path = _write(tmp_path / "capture.jsonl", [_text("one"), _text("two")])
+    path = _write(tmp_path / "capture.jsonl", [prior, _text("two")])
     report = inspect_capture(
         path,
         run_summary=_summary(
@@ -136,6 +140,49 @@ def test_resume_manifest_does_not_compare_current_type_counts_with_prior_records
     assert report["status"] == "ok"
     assert report["run_accounting"]["type_counts_comparable"] is False
     assert report["run_accounting"]["message_type_count_mismatches"] is None
+    assert report["run_accounting"]["resumed_type_count_mismatches"] == 0
+
+
+def test_resumed_inspection_detects_a_type_swap_across_the_boundary(tmp_path, capsys):
+    path = _write(
+        tmp_path / "capture.jsonl",
+        [_text("private"), {"message_type": "paid_message"}],
+    )
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            _summary(
+                message_count=1,
+                prior_message_count=1,
+                message_type_counts={"text_message": 1},
+            )
+        )
+    )
+    assert main([str(path), "--manifest", str(manifest)]) == 1
+    output = capsys.readouterr().out
+    assert "private" not in output
+    report = json.loads(output)
+    assert report["status"] == "review"
+    assert report["message_types"] == {"text_message": 1, "paid_message": 1}
+    assert report["run_accounting"]["summary_minus_records"] == 0
+    assert report["run_accounting"]["resumed_type_count_mismatches"] == 2
+
+
+@pytest.mark.parametrize("prefix", ["", "invalid\n"])
+def test_unreliable_resume_boundary_skips_type_comparison(tmp_path, prefix):
+    path = tmp_path / "capture.jsonl"
+    rows = [_text("one"), _text("two")] if prefix else [_text("one")]
+    path.write_text(prefix + "".join(json.dumps(row) + "\n" for row in rows))
+    report = inspect_capture(
+        path,
+        run_summary=_summary(
+            message_count=1,
+            prior_message_count=1,
+            message_type_counts={"paid_message": 1},
+        ),
+    )
+    assert report["status"] == "review"
+    assert report["run_accounting"]["resumed_type_count_mismatches"] is None
 
 
 @pytest.mark.parametrize(

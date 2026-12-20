@@ -295,12 +295,17 @@ def test_resume_inspection_reconciles_prior_records(tmp_path, youtube):
     assert report["records"] == 3
     assert report["run_accounting"]["summary_minus_records"] == 0
     assert report["run_accounting"]["type_counts_comparable"] is False
+    assert report["run_accounting"]["resumed_type_count_mismatches"] == 0
     params["run_manifest"] = str(tmp_path / "already-completed.json")
     finished = run(**params, require_complete=True)
     assert finished.success
     assert finished.message_count == 0
     assert finished.provider_inspection["records"] == 3
     assert finished.provider_inspection["run_accounting"]["summary_minus_records"] == 0
+    assert (
+        finished.provider_inspection["run_accounting"]["resumed_type_count_mismatches"]
+        == 0
+    )
 
 
 def test_resume_inspection_retains_known_prior_parser_loss(tmp_path, youtube):

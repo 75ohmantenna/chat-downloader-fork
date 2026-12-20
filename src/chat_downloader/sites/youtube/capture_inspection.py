@@ -94,13 +94,15 @@ class _Inspection:
     """Keep aggregate counts in memory and text-message IDs in temporary storage."""
 
     def __init__(
-        self, database: sqlite3.Connection, capture_start: int | None = None
+        self, database: sqlite3.Connection, capture_start: int | None, prior: int
     ) -> None:
         self.database = database
         self.source_timing = SourceTimingCounter(capture_start)
         database.execute("CREATE TABLE ids (id TEXT PRIMARY KEY) WITHOUT ROWID")
         self.lines = 0
         self.records = 0
+        self.prior = prior
+        self.appended_types: dict[str, int] = {}
         self.types = dict.fromkeys(sorted(_KNOWN_TYPES), 0)
         self.issues: dict[str, dict[str, int]] = {}
         self.missing_timestamps = 0
@@ -122,6 +124,8 @@ class _Inspection:
         kind = get_str(record, "message_type")
         if kind in self.types:
             self.types[kind] += 1
+            if self.prior and self.records > self.prior:
+                self.appended_types[kind] = self.appended_types.get(kind, 0) + 1
         else:
             self.issue("unknown_message_type")
         if kind == "text_message" and get_str(record, "action_type") in {
@@ -206,23 +210,23 @@ def _accounting(
             raise ValueError(_INVALID_SUMMARY)
         counters[key] = value
     count = summary.get("message_count")
-    prior = summary.get("prior_message_count", 0)
+    prior = inspection.prior
     prior_loss = diagnostics.get("prior_record_loss", False)
     types = get_dict(summary, "message_type_counts")
     if (
         type(count) is not int
         or count < 0
-        or type(prior) is not int
-        or prior < 0
         or type(prior_loss) is not bool
         or type(summary.get("success")) is not bool
         or not isinstance(summary.get("message_type_counts"), dict)
         or any(type(v) is not int or v < 0 for v in types.values())
     ):
         raise ValueError(_INVALID_SUMMARY)
+    # A resumed manifest's type counts describe just the appended records.
+    observed = inspection.appended_types if prior else inspection.types
     mismatches = sum(
-        types.get(key, 0) != inspection.types.get(key, 0)
-        for key in types.keys() | inspection.types.keys()
+        types.get(key, 0) != observed.get(key, 0)
+        for key in types.keys() | observed.keys()
     )
     return {
         "counters": counters,
@@ -237,6 +241,12 @@ def _accounting(
         "type_counts_comparable": prior == 0,
         "prior_record_loss": prior_loss,
         "message_type_count_mismatches": mismatches if prior == 0 else None,
+        # Trust the boundary only if every line parsed and the totals match.
+        "resumed_type_count_mismatches": (
+            mismatches
+            if prior and inspection.lines == inspection.records == prior + count
+            else None
+        ),
         "run_failed": summary.get("success") is not True,
         "parity_failed": summary.get("parity_status") == "failed",
         "live_timing_mismatches": _live_timing_mismatches(
@@ -300,7 +310,10 @@ def inspect_capture(
         start = (
             group.get("capture_start_timestamp") if isinstance(group, dict) else None
         )
-        inspection = _Inspection(database, start if type(start) is int else None)
+        prior = run_summary.get("prior_message_count", 0) if run_summary else 0
+        if type(prior) is not int or prior < 0:
+            raise ValueError(_INVALID_SUMMARY)
+        inspection = _Inspection(database, start if type(start) is int else None, prior)
         if path is not None:
             inspection.read(path)
         accounting = (
@@ -335,6 +348,7 @@ def inspect_capture(
                 and (
                     accounting["summary_minus_records"]
                     or accounting["message_type_count_mismatches"]
+                    or accounting["resumed_type_count_mismatches"]
                     or accounting["run_failed"]
                     or accounting["prior_record_loss"]
                     or accounting["parity_failed"]

@@ -10,6 +10,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Fixes
 
+- Check message-type counts for newly appended YouTube replay records
+  during output verification and offline inspection with a manifest.
 - Preserve YouTube `simpleText` fields including chat bodies, deletion
   notices, video titles and replay availability messages. Recognize
   disabled-chat notices regardless of capitalization.

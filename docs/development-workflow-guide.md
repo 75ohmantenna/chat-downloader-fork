@@ -204,8 +204,18 @@ fallback, and backstep fields with the file and lists differing fields in
 `run_accounting.live_timing_mismatches`. A non-empty list requires review;
 `null` means the file and provider records were not comparable.
 Use the matching manifest from one retrieval run. A resumed file can contain
-prior records: total counts include `prior_message_count`, while current-run
-type counts are explicitly marked incomparable with the whole file.
+prior records. Total counts include `prior_message_count`, while the manifest's
+type counts describe only the current run. With a nonempty prefix,
+`type_counts_comparable` stays false for the whole file. The inspector compares
+the records after that prefix with the current run's type counts and reports
+the number of differing types in `run_accounting.resumed_type_count_mismatches`.
+Only recognized types contribute to the per-type counts. Unknown types are
+separate findings.
+A nonzero count requires review. This field is `null` without prior records or
+when malformed lines or an incorrect total prevent a reliable comparison.
+The offline check relies on the manifest's boundary. It does not verify file
+hashes. The type comparison cannot detect changes within the prefix or
+replacements that preserve type counts.
 
 The fixed report recognizes supported tooltip and banner-removal controls even
 though they have no selectable message group. It includes unknown message types,
