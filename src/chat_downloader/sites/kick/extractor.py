@@ -234,9 +234,9 @@ class KickChatDownloader(BaseChatDownloader):
     ) -> Chat:
         """Get chat replay for a Kick clip.
 
-        ``start_time`` and ``end_time`` remain relative to the clip. The web
-        metadata path maps the bounded interval onto the source VOD; the
-        mobile fallback uses the clip's validated absolute timestamp window.
+        ``start_time`` and ``end_time`` remain relative to the clip. Both web
+        and mobile metadata can locate it within a source VOD. The mobile
+        path can also use a validated clip timestamp without a usable VOD.
 
         Raises:
             KickCountryBlocked: If Kick blocks the request's country or region.

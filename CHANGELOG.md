@@ -22,6 +22,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   during capture verification.
 - Correct Twitch GraphQL warnings when a required field error rejects the
   response.
+- Report Kick transport recovery without attributing every provider error
+  to a stale Pusher key.
 
 ### Security
 

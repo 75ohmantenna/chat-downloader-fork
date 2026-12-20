@@ -88,7 +88,8 @@ def parse_pinned_message_created_event(raw: object) -> dict[str, Any]:
         ``"pinned_message"``.
 
     Raises:
-        ParsingError: If ``raw`` is not an object or lacks an ``id``.
+        ParsingError: If ``raw`` is not an object or has no usable ``id`` or
+            nested ``message.id``.
     """
     if not isinstance(raw, dict):
         msg = "Kick pinned-message-created event payload was not a JSON object."
@@ -140,7 +141,8 @@ def parse_pinned_message_deleted_event(raw: object) -> dict[str, Any]:
         ``"pinned_message_deleted"``.
 
     Raises:
-        ParsingError: If ``raw`` is not an object or lacks an ``id``.
+        ParsingError: If ``raw`` is not an object or has no usable ``id`` or
+            nested ``message.id``.
     """
     if not isinstance(raw, dict):
         msg = "Kick pinned-message-deleted event payload was not a JSON object."

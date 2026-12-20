@@ -291,9 +291,10 @@ backlog, and does not establish an event timestamp or replay offset. Capture
 inspection reports source omissions and receive fallbacks separately.
 
 Kick VOD offsets are relative to the recording start and are clamped to its
-duration. Kick clip offsets are relative to the clip; the web path maps them
-onto its source VOD, while the mobile fallback maps them onto a validated
-absolute timestamp window. Kick live channel URLs reject `start_time` and
+duration. Kick clip offsets are relative to the clip. Both web and mobile
+metadata can locate the clip within its source VOD. The mobile fallback can
+also use the validated clip start timestamp if the VOD is unavailable or
+subscriber-only. Kick live channel URLs reject `start_time` and
 `end_time` because the public live feed cannot seek. A Kick live WebSocket event
 that lacks a valid provider `timestamp` receives a distinct
 UTC-microsecond `received_timestamp`; provider timestamps retain priority, TXT

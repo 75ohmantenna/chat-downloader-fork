@@ -303,7 +303,8 @@ def _open_subscribed_transport(  # noqa: C901 — retry, cancellation, and clean
         chatroom_id: Numeric chatroom identifier to subscribe to.
         request: Chat request carrying retry and receive-timeout settings.
         transport_factory: Factory producing a fresh transport.
-        force_discover: Bypass the cached Pusher application key.
+        force_discover: Bypass the cached key on the legacy Pusher transport.
+            The public transport always negotiates fresh connection descriptors.
         control: Optional owner for interrupting an active receive on cancellation.
     """
     for attempt_number in _attempt_numbers(request.max_attempts):
@@ -704,7 +705,7 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                     if pusher_error_recoveries > 1:
                         raise
                     failure_count = pusher_error_recoveries
-                    provider = "Kick Pusher protocol"
+                    provider = "Kick realtime"
                     counter = "pusher_key_recovery_count"
                 else:
                     # Shutdown returned above; only unexpected disconnects reach here.
@@ -727,8 +728,7 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                 if force_discover:
                     log(
                         "warning",
-                        "Kick Pusher rejected the cached application key; "
-                        "reconnected with a freshly discovered key.",
+                        "Reopened the Kick realtime transport after a provider error.",
                     )
                 diagnostics.increment(counter)
                 recovery.expect_reconnect()

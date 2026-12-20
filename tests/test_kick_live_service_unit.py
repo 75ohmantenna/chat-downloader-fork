@@ -968,7 +968,9 @@ def test_get_chat_by_channel_adds_distinct_receive_timestamp_fallback() -> None:
     assert "received_timestamp" not in messages[1]
 
 
-def test_get_chat_by_channel_rediscovers_key_after_pusher_error(transports) -> None:
+def test_pusher_error_requests_fresh_transport_without_assuming_cause(
+    transports, caplog
+) -> None:
     session = _recovery_session(
         [
             raw_message("during-refresh", "2026-01-01T00:00:08Z", "recovered"),
@@ -1002,6 +1004,9 @@ def test_get_chat_by_channel_rediscovers_key_after_pusher_error(transports) -> N
     assert len(created) == 2
     assert created[0].force_discover is False
     assert created[1].force_discover is True
+    assert "Reopened the Kick realtime transport after a provider error." in caplog.text
+    assert "cached application key" not in caplog.text
+    assert chat.diagnostics["pusher_key_recovery_count"] == 1
 
 
 @pytest.mark.parametrize(

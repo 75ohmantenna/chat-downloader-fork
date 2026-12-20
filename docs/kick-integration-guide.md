@@ -243,9 +243,9 @@ the edges of the window.
   `_PARSER_DISPATCH`. Decodes Kick's double-encoded `data` field. Control
   frames are omitted from output; unknown events are captured when explicitly
   enabled, debug-logged by name, and skipped; a `pusher:error` frame raises
-  `KickError`. Live-only compact subscription/host and empty-array pin-clear shapes
-  plus ID-less poll state events are expanded with namespaced receive-time IDs
-  before normal parsing.
+  `KickError`. Live parsing expands compact subscriptions, gifted subscriptions
+  and hosts. It supplies namespaced receive-time IDs for chat clears without
+  IDs, empty-array pin clears and poll state events without IDs.
 - `parsing/messages.py`: chat-message normalization for both live
   `ChatMessageEvent` payloads and preloaded history (same shape); badge and
   timestamp handling, including reply context from object- or string-encoded
@@ -390,8 +390,10 @@ are never logged or persisted. Temporary command errors reconnect; permanent
 rejections terminate. See the [Centrifugo JSON protocol](https://centrifugal.dev/docs/transports/client_protocol).
 
 Both negotiated providers use one-second socket and queue receive polls,
-bounded subscription waits, and idle watchdogs. Invalid shapes and unsupported
-event names remain visible in bounded diagnostics and opt-in sanitized samples.
+bounded subscription waits, and idle watchdogs. Diagnostics count invalid
+frame shapes for both transports. Only Pusher captures invalid wire shapes
+as opt-in samples. Raw Centrifugo frames can contain tokens. Unsupported
+event names can be sampled after dispatch receives a decoded envelope.
 Counters include provider connections,
 confirmed public subscriptions, snapshot polls/failures, WebSocket frames, and
 synthetic REST frames separately. These fixed counters are retained in manifests.
@@ -477,11 +479,11 @@ the offline inspector uses the debug summary for reconciliation.
 | `invalid_websocket_frame_count` | Invalid frame JSON or envelope shapes |
 | `websocket_reconnect_count` | Successful reconnects after temporary connection failures |
 | `pusher_error_count` | Pusher error events |
-| `pusher_key_recovery_count` | Successful recovery reconnects after Pusher protocol errors |
+| `pusher_key_recovery_count` | Historical name for successful reconnects after recoverable Kick provider errors |
 | `pusher_connection_count` | Opened negotiated Pusher connections |
 | `centrifugo_connection_count` | Opened negotiated Centrifugo connections |
 | `public_state_poll_count` | Successful public channel metadata polls |
-| `public_state_poll_failure_count` | Failed channel metadata or viewer polls |
+| `public_state_poll_failure_count` | Channel metadata or viewer poll failures handled by deferring the poll |
 | `public_subscription_count` | Confirmed public feed subscriptions |
 | `synthetic_frame_count` | Event envelopes generated from REST snapshots |
 | `preloaded_emitted_count` | Emitted startup history and current pin records |
@@ -549,8 +551,11 @@ socket failed without a close frame, the frame had no valid peer status, or a
 protocol timeout or command error ended the connection. Fields the transport
 cannot attribute are `unknown`. The close reason text, URLs, and tokens are
 never logged. Deadline and user shutdown stop the receive loop without this
-line or a reconnect. The legacy Pusher seam retains its one-shot key-discovery recovery;
-production transports renegotiate both descriptors. Recovery waits for the
+line or a reconnect. A recoverable provider error allows one reconnect
+until another socket event parses into a message. The legacy Pusher transport
+requests fresh key discovery on that reconnect. Production transports
+renegotiate both descriptors. Reopening the transport does not establish that
+a cached key caused the error. Recovery waits for the
 primary chat feed acknowledgement or a text chat message before history
 backfill. A lifecycle feed acknowledgement or REST snapshot cannot confirm
 that primary chat has resubscribed. Recovery traverses reverse history from
@@ -862,8 +867,10 @@ API, anonymous negotiation, and public snapshot requests share response
 classification in `api_client.py::_classify_response`. Redirect rejection comes
 before body inspection; HTTP 423 takes precedence over challenge heuristics.
 During live setup, transient failures enter the configured retry loop. Periodic
-snapshot polls count ordinary request failures and oversized responses in
-`public_state_poll_failure_count` and keep the live chat stream open.
+snapshot polls count ordinary request failures, oversized responses and
+HTTP 423 in `public_state_poll_failure_count` and defer the affected poll.
+A challenge or ordinary HTTP 403 raises `CaptchaChallengeRequired` and
+ends live capture without incrementing the deferred-poll counter.
 
 Status mapping:
 
@@ -875,7 +882,10 @@ Status mapping:
   `status: subscriber_only` → `KickVideoRestricted` (terminal for VOD replay;
   eligible for public mobile metadata fallback during clip replay)
 - other `403` / challenge body → `CaptchaChallengeRequired`
-- provider-specific `423` → `KickCountryBlocked` (terminal; no fallback/retry)
+- provider-specific `423` → `KickCountryBlocked` (no retry or fallback during
+  channel lookup, connection negotiation or replay metadata resolution.
+  Periodic snapshot polls defer, preload remains best effort and live history
+  recovery reports incompleteness.)
 - `429` / `5xx` → `KickServerError` (transient, retried)
 - other non-`200` → `KickError`
 
@@ -918,7 +928,7 @@ For failures in the legacy standalone Pusher transport, also inspect
 
 Kick can capture sanitized diagnostic samples for unsupported event names,
 unknown chat-message types, malformed event/preloaded payloads, Pusher errors,
-and invalid WebSocket shapes. Capture requires both debug logging and explicit
+and invalid Pusher WebSocket shapes. Capture requires both debug logging and explicit
 opt-in:
 
 ```bash

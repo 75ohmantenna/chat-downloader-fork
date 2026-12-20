@@ -108,7 +108,7 @@ def get_vod_chat(
     *,
     api_client: KickApiClient,
 ) -> Chat:
-    """Paginate the VOD history window in chronological order."""
+    """Build a chronological VOD replay from newest-first history pages."""
     diagnostics: dict[str, object] = {}
     video_data = fetch_vod_metadata(
         api_client, username, video_id, request, diagnostics=diagnostics
@@ -218,7 +218,7 @@ def _iter_reverse_vod_messages(  # noqa: C901 — compatibility protocol guards 
     diagnostics: dict[str, object] | None = None,
     cancelled: Event | None = None,
 ) -> Generator[JSONDict, None, None]:
-    """Yield replay through Kick's legacy newest-first cursor protocol."""
+    """Fetch newest-first cursor pages and yield the replay chronologically."""
     state = diagnostics if diagnostics is not None else {}
     state["history_complete"] = False
     if msg_filter is None:

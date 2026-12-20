@@ -466,15 +466,31 @@ def test_public_state_challenge_keeps_access_policy():
         state.metadata("slug")
 
 
-@pytest.mark.parametrize("redirect_at", ["metadata", "viewers"])
-def test_public_http_redirect_poll_preserves_other_snapshot_and_chat(redirect_at):
+@pytest.mark.parametrize("failure_at", ["metadata", "viewers"])
+def test_public_snapshot_403_propagates_without_deferring(failure_at):
+    responses = [FakeResponse(403)]
+    if failure_at == "viewers":
+        responses.insert(0, FakeResponse(200, {"livestream": {"id": 123}}))
+    state = KickPublicState(session=FakeKickSession(responses))
+    counters = []
+    try:
+        with pytest.raises(CaptchaChallengeRequired):
+            list(state.snapshots("slug", Event(), counters.append))
+        assert "public_state_poll_failure_count" not in counters
+    finally:
+        state.close()
+
+
+@pytest.mark.parametrize("status", [302, 423])
+@pytest.mark.parametrize("failure_at", ["metadata", "viewers"])
+def test_deferred_public_poll_preserves_other_snapshot_and_chat(failure_at, status):
     channel = {"livestream": {"id": 123}}
     viewers = [{"livestream_id": 123, "viewers": 42}]
-    redirect = FakeResponse(302, text="<html>redirect, not a challenge</html>")
+    failure = FakeResponse(status, text="<html>challenge</html>")
     session = FakeKickSession(
         [
-            redirect if redirect_at == "metadata" else FakeResponse(200, channel),
-            redirect if redirect_at == "viewers" else FakeResponse(200, viewers),
+            failure if failure_at == "metadata" else FakeResponse(200, channel),
+            failure if failure_at == "viewers" else FakeResponse(200, viewers),
         ]
     )
     transport = public_state_transport()
@@ -487,7 +503,7 @@ def test_public_http_redirect_poll_preserves_other_snapshot_and_chat(redirect_at
     transport._queue.put({"event": "chat"}, 18)
     try:
         snapshot = transport.recv()
-        if redirect_at == "metadata":
+        if failure_at == "metadata":
             assert snapshot["event"] == "kick:viewer_count"
             assert snapshot["data"] == viewers
         else:
