@@ -38,16 +38,22 @@ def is_completed_replay(chat: Chat | None) -> bool:
     return bool(classifier(chat.status))
 
 
+def replay_history_complete(reason: object, state: Mapping[str, object]) -> bool:
+    """Check provider traversal independently of run success and record loss."""
+    return (
+        reason in ("completed", "empty_window")
+        and state.get("history_complete", True) is True
+    )
+
+
 def replay_complete(chat: Chat | None, result: RunResult) -> bool:
     """Require successful exhaustion with no loss in the provider observation."""
     if chat is None or not is_completed_replay(chat) or not result.success:
         return False
     state = result.provider_diagnostics
-    return (
-        result.termination_reason in {"completed", "empty_window"}
-        and state.get("history_complete", True) is True
-        and not has_record_loss(state)
-    )
+    return replay_history_complete(
+        result.termination_reason, state
+    ) and not has_record_loss(state)
 
 
 def has_record_loss(state: Mapping[str, object]) -> bool:

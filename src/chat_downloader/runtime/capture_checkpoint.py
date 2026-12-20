@@ -33,6 +33,7 @@ from .capture_evidence import (
 from .capture_manifest import (
     has_record_loss,
     is_completed_replay,
+    replay_history_complete,
 )
 from .capture_replay_order import ordered_initial_preroll
 from .chat_pipeline import _configure_timeouts
@@ -497,9 +498,8 @@ class CaptureCheckpoint:
 
     def _finish_source(self, chat: Chat) -> None:
         """Mark completion only when the consumer observes source exhaustion."""
-        self.completed = (
-            self._source_exhausted
-            and chat.diagnostics.get("termination_reason", "completed") == "completed"
+        self.completed = self._source_exhausted and replay_history_complete(
+            chat.diagnostics.get("termination_reason", "completed"), chat.diagnostics
         )
 
     def reset_positions(self, count: int) -> tuple[int, ...]:

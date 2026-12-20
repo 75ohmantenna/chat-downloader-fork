@@ -548,6 +548,25 @@ def test_completeness_does_not_certify_partial_or_lossy_replay(
     result = execute_run(Downloader, **params, require_complete=True)
     assert not result.success
     assert result.parity_status == "passed"
+    assert not load_json(Path(params["resume"]))["completed"]
+
+
+@pytest.mark.parametrize("history_complete", [True, False])
+def test_empty_resume_keeps_saved_boundary_and_checks_history(
+    monkeypatch, params, chat_state, manifest, history_complete
+):
+    assert execute_run(Downloader, **params, max_messages=1).success
+    checkpoint = Path(params["resume"])
+    before = load_json(checkpoint)
+    monkeypatch.setattr(Downloader, "records", [])
+    chat_state.update(
+        termination_reason="empty_window", history_complete=history_complete
+    )
+
+    result, report = manifest(**params, require_complete=True)
+    assert result.success is history_complete
+    assert report["replay_complete"] is history_complete
+    assert load_json(checkpoint) == {**before, "completed": history_complete}
 
 
 def test_empty_manifest_does_not_hash_stale_outputs(tmp_path, monkeypatch, manifest):

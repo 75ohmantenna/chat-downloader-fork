@@ -658,8 +658,11 @@ selected window is exhausted without known record loss. Timeouts, inactivity
 timeouts, interrupts, and message limits do not qualify, even when file parity
 passes. Reaching exactly `--max_messages` is conservatively treated as limited:
 exhaustion has not been observed. Live and unknown recording states are rejected
-before writing. Explicit empty windows may complete normally. Completion means
-provider history traversal, not proof that the provider retained every event.
+before writing. A provider-confirmed `empty_window` counts as complete in both
+the checkpoint and the manifest when the iterator finishes without known loss.
+Lazy output files can remain absent. A provider that reports incomplete history
+prevents both completion flags from being set. Completion describes traversal
+of the available history. It cannot prove that the provider retained every event.
 Twitch pagination stalls and known skipped Twitch or YouTube replay records
 prevent a capture from qualifying as complete.
 

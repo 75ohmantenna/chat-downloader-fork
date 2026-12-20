@@ -173,6 +173,38 @@ def test_run_manifest_uses_absolute_kick_replay_origin(
         client.fetch_message_page.assert_called_once()
 
 
+def test_empty_clip_window_completes_on_capture_and_resume(monkeypatch, tmp_path):
+    client = _client()
+    monkeypatch.setattr(KickChatDownloader, "_kick_client", property(lambda _: client))
+    checkpoint = tmp_path / "checkpoint.json"
+    outputs = [tmp_path / "clip.jsonl", tmp_path / "clip.txt"]
+
+    for name in ("initial", "resumed"):
+        manifest = tmp_path / f"{name}.json"
+        result = execute_run(
+            ChatDownloader,
+            url=f"https://kick.com/n3on/clips/{CLIP_ID}",
+            start_time=9,
+            end_time=9,
+            output=[str(path) for path in outputs],
+            resume=str(checkpoint),
+            run_manifest=str(manifest),
+            verify_output=True,
+            require_complete=True,
+            quiet=True,
+        )
+        assert result.success, result.error_message
+        assert result.parity_status == "passed"
+        assert result.termination_reason == "empty_window"
+        assert json.loads(manifest.read_text())["replay_complete"] is True
+        state = json.loads(checkpoint.read_text())
+        assert state["completed"] is True
+        assert state["total"] == 0
+        assert state["offset"] is None
+        assert not any(path.exists() for path in outputs)
+    client.fetch_message_page.assert_not_called()
+
+
 def test_subscriber_only_source_vod_uses_public_mobile_clip_replay():
     recorded = load_fixture("video_subscriber_only_recorded.json")
     primary = FakeKickSession(
