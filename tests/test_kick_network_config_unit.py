@@ -140,3 +140,9 @@ def test_clip_replay_contract_requires_matching_clip_id():
     case = load_fixture("replay_network_case_destiny_clip.json")
     with pytest.raises(pytest.fail.Exception, match="recording_id must match"):
         replay_check._validate_case(case | {"recording_id": "clip_other"})
+
+
+def test_clip_replay_contract_reports_clip_relative_bounds():
+    case = load_fixture("replay_network_case_destiny_clip.json")
+    with pytest.raises(pytest.fail.Exception, match="finite clip-relative bounds"):
+        replay_check._validate_case(case | {"start_time": "nan"})

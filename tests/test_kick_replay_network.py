@@ -67,8 +67,9 @@ def _validate_case(case):
     start = _relative_seconds(case.get("start_time"))
     end = _relative_seconds(case.get("end_time"))
     if start is None or end is None or not 0 <= start < end:
+        basis = "clip" if video_type == "clip" else "recording"
         pytest.fail(
-            "Kick replay contract requires ordered, finite recording-relative bounds.",
+            f"Kick replay contract requires ordered, finite {basis}-relative bounds.",
             pytrace=False,
         )
     expected = case.get("expected")
