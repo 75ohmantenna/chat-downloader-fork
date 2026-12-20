@@ -71,7 +71,7 @@ def _classify_empty_page(
     vod_id: str,
 ) -> Literal["break", "continue"]:
     """Decide whether an empty-edges page ends or continues pagination."""
-    if consecutive >= max_empty:
+    if has_next_page and consecutive >= max_empty:
         log(
             "warning",
             f"VOD {vod_id}: {max_empty} consecutive empty pages with "

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from chat_downloader.sites.twitch import _replay_vod_loop
 from chat_downloader.sites.twitch._replay_vod_loop import (
     _classify_empty_page,
     _init_vod_loop,
@@ -40,6 +41,7 @@ def test_init_vod_loop_offsets(
         (3, 3, True, "break"),
         (4, 3, True, "break"),
         (2, 3, True, "continue"),
+        (3, 3, False, "break"),
         (2, 3, False, "break"),
         (0, 3, True, "continue"),
         (0, 3, False, "break"),
@@ -48,12 +50,17 @@ def test_init_vod_loop_offsets(
         "at-limit",
         "over-limit",
         "under-limit",
+        "terminal-at-limit",
         "terminal",
         "fresh",
         "fresh-terminal",
     ],
 )
-def test_classify_empty_page(consecutive, max_empty, has_next_page, expected) -> None:
+def test_classify_empty_page(
+    monkeypatch, consecutive, max_empty, has_next_page, expected
+) -> None:
+    warnings = []
+    monkeypatch.setattr(_replay_vod_loop, "log", lambda *args: warnings.append(args))
     assert (
         _classify_empty_page(
             consecutive=consecutive,
@@ -63,6 +70,7 @@ def test_classify_empty_page(consecutive, max_empty, has_next_page, expected) ->
         )
         == expected
     )
+    assert bool(warnings) is (has_next_page and expected == "break")
 
 
 @pytest.mark.parametrize(
