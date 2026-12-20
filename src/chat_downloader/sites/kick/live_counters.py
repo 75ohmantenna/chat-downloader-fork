@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 
-"""Counter names and legacy defaults for Kick live summaries and inspection."""
+"""Kick manifest counters and defaults for older live summaries."""
 
 from __future__ import annotations
 
@@ -49,11 +49,28 @@ DELIVERY_COUNTERS = (
 LIVE_OUTCOMES = ("live_emitted_count", "live_duplicate_count", "live_filtered_count")
 PARTIAL_LIVE_STOPS = ("message_limit", "timeout", "inactivity_timeout", "interrupted")
 
+REPLAY_COUNTERS = (
+    "pages",
+    "empty_pages",
+    "raw_records",
+    "skipped_records",
+    "before_start",
+    "after_end",
+    "malformed_timestamp",
+    "malformed_object",
+    "parse_error",
+    "filtered_records",
+    "duplicate_records",
+    "selected_records",
+    "emitted_records",
+)
+
 MANIFEST_FIELDS = ManifestFields(
     counters=(
         *LIVE_COUNTER_DEFAULTS,
         *DELIVERY_COUNTERS,
         "last_websocket_frame_timestamp",
         "last_rest_snapshot_timestamp",
+        *REPLAY_COUNTERS,
     )
 )

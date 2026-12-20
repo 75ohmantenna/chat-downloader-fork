@@ -227,8 +227,8 @@ the edges of the window.
 - `live_iterator.py`: interruptible ownership of the active live transport.
 - `live_recovery.py`: primary chat progress, provider clock estimates, and
   bounded startup and reconnect history windows.
-- `live_counters.py`: ordered live counter names and defaults for summaries
-  written before a counter existed.
+- `live_counters.py` defines the live counter order, defaults for older
+  summaries, and the counters allowed in live and replay run manifests.
 - `capture_inspection.py`: content-free Kick record validation and live/replay
   ledger reconciliation shared by automatic live verification and the offline
   command; strict JSONL reading uses `utils/capture_reader.py`.
@@ -1187,7 +1187,16 @@ message was retained by the provider.
 
 ## Replay audit diagnostics
 
-Replay summaries retain the aggregate `skipped_records` counter and add
+For each VOD or clip run, the manifest's `provider_diagnostics` includes
+the counters recorded during that run. `pages` includes `empty_pages`.
+For fully processed pages, `raw_records` is the sum of `skipped_records`,
+`filtered_records`, `duplicate_records`, and `selected_records`. An error or
+interruption during page processing can leave the raw count above that sum.
+`emitted_records` counts messages yielded by the provider, including any
+later suppressed by a checkpoint. Counters absent from the summary are
+omitted from the manifest.
+
+Replay summaries break down `skipped_records` into
 `before_start`, `after_end`, `malformed_timestamp`, `malformed_object`, and
 `parse_error` reason counts. `selected_records` counts eligible buffered records
 before message limits or checkpoint overlap suppression. Expected boundary

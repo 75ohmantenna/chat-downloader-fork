@@ -703,7 +703,10 @@ monotonic clock; output verification and manifest writing are excluded.
 `provider_diagnostics` retains supported bounded YouTube action and
 continuation counters, including skipped-action reasons and parsing loss, plus
 Kick live transport, public-feed, snapshot, and backfill counters and the latest
-WebSocket and REST snapshot timestamps. It also retains the fixed set of
+WebSocket and REST snapshot timestamps. For Kick VODs and clips it includes
+[replay page and record counts](kick-integration-guide.md#replay-audit-diagnostics)
+and distinguishes out-of-window skips from malformed records.
+It also retains the fixed set of
 Twitch live metadata, connection, frame, keepalive, filtering,
 deduplication, and emission counters. Twitch diagnostics also retain setup and
 reconnect outage durations in milliseconds, an optional-metadata field/cause

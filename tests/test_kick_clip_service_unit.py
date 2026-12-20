@@ -160,6 +160,9 @@ def test_run_manifest_uses_absolute_kick_replay_origin(
     report = json.loads(manifest.read_text())
     assert report["replay_complete"] is True
     assert report["message_count"] == 0
+    counters = report["provider_diagnostics"]
+    assert counters["raw_records"] == counters["emitted_records"] == 0
+    assert counters["pages"] == counters.get("empty_pages", 0) == int(not empty)
     assert report["recording"]["start_time"] == origin
     assert report["effective_window"] == {
         "start_time": start,
@@ -171,6 +174,58 @@ def test_run_manifest_uses_absolute_kick_replay_origin(
         client.fetch_message_page.assert_not_called()
     else:
         client.fetch_message_page.assert_called_once()
+
+
+def test_kick_replay_manifest_reports_record_selection_and_loss(monkeypatch, tmp_path):
+    client = _client()
+    inside = "2026-08-18T22:20:28Z"
+    client.fetch_message_page.side_effect = [
+        message_page([], cursor="older"),
+        message_page(
+            [
+                raw_message("early", "2026-08-18T22:20:25Z"),
+                raw_message("late", "2026-08-18T22:20:31Z"),
+                raw_message("keep", inside, content="PRIVATE"),
+                raw_message("keep", inside),
+                raw_message("filter", inside, type="subscription"),
+                raw_message("bad-time", "invalid"),
+                raw_message(None, inside),
+                None,
+            ]
+        ),
+    ]
+    monkeypatch.setattr(KickChatDownloader, "_kick_client", property(lambda _: client))
+    manifest = tmp_path / "run.json"
+    result = execute_run(
+        ChatDownloader,
+        url=f"https://kick.com/n3on/videos/{VIDEO_ID}",
+        start_time=1,
+        end_time=5,
+        message_groups=["messages"],
+        run_manifest=str(manifest),
+        quiet=True,
+    )
+
+    assert result.success, result.error_message
+    report = json.loads(manifest.read_text())
+    assert report["message_count"] == 1
+    assert report["replay_complete"] is False
+    assert "PRIVATE" not in manifest.read_text()
+    assert report["provider_diagnostics"] == {
+        "pages": 2,
+        "empty_pages": 1,
+        "raw_records": 8,
+        "skipped_records": 5,
+        "before_start": 1,
+        "after_end": 1,
+        "malformed_timestamp": 1,
+        "malformed_object": 1,
+        "parse_error": 1,
+        "filtered_records": 1,
+        "duplicate_records": 1,
+        "selected_records": 1,
+        "emitted_records": 1,
+    }
 
 
 def test_empty_clip_window_completes_on_capture_and_resume(monkeypatch, tmp_path):

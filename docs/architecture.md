@@ -377,7 +377,7 @@ parsing subpackages. The Kick table lists individual parsers.
 |--------|---------|
 | `extractor.py` | `KickChatDownloader` — URL matching, public API entry point |
 | `capture_inspection.py` | Content-free Kick record validation and live/replay ledger reconciliation using the shared strict reader; shared by automatic live verification and the offline CLI |
-| `live_counters.py` | Ordered live counter names and missing-field defaults for older summaries |
+| `live_counters.py` | Live summary counter order, legacy defaults and manifest counters for live and replay |
 | `live_service.py` | Live chat orchestration: channel metadata, preloaded history and pin state, message streaming with deduplication, clock/latency-safe reconnect backfill, bounded diagnostics, and rejected-key recovery |
 | `live_recovery.py` | Primary chat progress, provider clock estimates, and bounded startup and reconnect history windows |
 | `deleted_message_cache.py` | Bounded FIFO original-text and author-name cache for live deletion notices |
