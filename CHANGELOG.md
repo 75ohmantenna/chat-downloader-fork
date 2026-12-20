@@ -23,6 +23,7 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 - Require import-linter 2.18 or later for the new `ignored_imports` setting.
   The site registry keeps its single exception to the provider import rules.
+- Run all GitHub Actions jobs with uv 0.14.0 and setup-uv v10.4.2.
 
 ## 2.8.0 — 2026-12-11
 

@@ -441,15 +441,15 @@ uv run pytest -v -rs -m network --run-network
 | `make clean` | Remove caches, coverage data, build output, and package metadata |
 
 `make ci` runs `lock-check`, `lint`, `spell`, `fmt-check`, `typecheck`,
-`coverage`, and `smoke`. GitHub Actions invokes this exact target after
-`uv sync --locked`. CI pins uv to `0.13.13` and `astral-sh/setup-uv` to
-`v10.3.3` by full commit SHA. Checkout `v7.0.1` and setup-python `v7.1.0` are
+`coverage`, and `smoke`. The Linux test matrix runs this target after
+`uv sync --locked`. CI pins uv to `0.14.0` and `astral-sh/setup-uv` to
+`v10.4.2` by full commit SHA. Checkout `v7.0.1` and setup-python `v7.1.0` are
 also pinned by full commit SHA. Python setup checks for the latest patch in
 each supported minor series. Installation and validation pass the selected
 interpreter path through `UV_PYTHON`, so the local `.python-version` cannot
 override the CI matrix or the scheduled job's Python version. Use the same uv
-version locally when validating tooling changes; standalone installations can
-run `uv self update 0.13.13`.
+version locally when validating tooling changes. For standalone installations,
+run `uv self update 0.14.0`.
 
 ## Dependency refreshes
 

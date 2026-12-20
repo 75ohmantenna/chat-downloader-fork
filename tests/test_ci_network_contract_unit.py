@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,25 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 REPLAY_COMMAND = "uv run pytest -q -p no:rerunfailures -m network_replay --run-network"
+
+
+def test_ci_jobs_share_pinned_uv_and_setup_action() -> None:
+    jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    pins = set()
+    for job in ("test", "windows-smoke", "network-replay"):
+        steps = [
+            step
+            for step in jobs[job]["steps"]
+            if step.get("uses", "").startswith("astral-sh/setup-uv@")
+        ]
+        assert len(steps) == 1, job
+        action = steps[0]["uses"]
+        version = steps[0]["with"]["version"]
+        assert re.fullmatch(r"astral-sh/setup-uv@[0-9a-f]{40}", action)
+        assert re.fullmatch(r"\d+\.\d+\.\d+", version)
+        pins.add((action, version))
+
+    assert len(pins) == 1
 
 
 def test_ci_runs_network_replay_on_schedule_dispatch_and_release_repo_pushes() -> None:
