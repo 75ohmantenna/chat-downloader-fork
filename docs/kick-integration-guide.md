@@ -792,9 +792,9 @@ environments diagnosable:
 3. **Plain requests session** with browser-like headers — last resort when
    neither specialized backend can be imported.
 
-The curl-cffi requirement starts at 0.17.1b1 for the patched Zstandard
-decoder. The offline transport checks require libcurl 8.23.0 or later, plus
-Brotli 1.2.1 and Zstandard 1.6.0 or later when those decoders are available.
+The package requires curl-cffi 0.17.1 or later. The offline transport checks
+require libcurl 8.23.0 or later. When the corresponding decoders are
+available, they also require at least Brotli 1.2.1 and Zstandard 1.6.0.
 They exercise valid identity, gzip, Brotli, and supported Zstandard JSON
 responses through the real Kick session. Standard installations retain
 automatic response decoding and require certifi 2026.11.20 or later.

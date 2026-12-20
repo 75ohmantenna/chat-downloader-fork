@@ -8,6 +8,17 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ## Unreleased
 
+### Security
+
+- Require urllib3 2.8.1 or later within the 2.x series for fixes to proxy
+  header leaks on low-level redirects and denial of service in streamed
+  responses.
+
+### Dependencies
+
+- Move the minimum curl-cffi version for Kick from the 0.17.1 beta to the
+  stable 0.17.1 release.
+
 ## 2.8.0 — 2026-12-11
 
 ### Security

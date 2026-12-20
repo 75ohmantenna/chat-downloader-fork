@@ -456,9 +456,14 @@ run `uv self update 0.13.13`.
 Preview compatible updates with `uv lock --upgrade --dry-run`. Run
 `uv audit --locked` as a separate network check for known dependency
 vulnerabilities and adverse package statuses. The audit command is experimental.
-When reviewing the minimum versions published in the wheel, resolve the runtime
-requirements with `--resolution lowest-direct` in a temporary project and audit
-that lockfile too.
+Check the maintainers' security advisories too. Newly announced fixes may
+be missing from the audit results.
+
+To check the minimum versions published in the wheel, put its runtime
+requirements in a temporary project. Run `uv lock --resolution lowest-direct`,
+then `UV_RESOLUTION=lowest-direct uv audit --locked` there to keep the same
+resolution mode during the audit.
+
 Run the offline HTTP policy, SOCKS, Kick HTTP backend, and Twitch transport
 tests against the locked versions and any proposed transport upgrade. Use
 `uv run --isolated --locked --with PACKAGE==VERSION python -m pytest` with the
@@ -469,16 +474,22 @@ in `pyproject.toml`, then `uv sync --locked` and `make ci`. Review the resolved
 versions and release notes, especially for networking libraries. Commit the
 generated `uv.lock` when intentionally updating dependencies. Wheel installers
 use the requirements in `pyproject.toml`, not this lockfile. Raise minimum
-versions there when a fix must reach installed users. The current security
-floors are requests 2.34.2, certifi 2026.11.20, urllib3 2.8.0, cloudscraper
-1.2.71, and curl-cffi 0.17.1b1. The cloudscraper floor excludes earlier releases
-that can install Js2Py affected by CVE-2024-28397. The `[build-system]`
-requirements pin setuptools to 84.2.1. The urllib3
-floor covers HTTPS proxy TLS and streamed response security fixes. The certifi
-floor includes the November root removals. The curl-cffi prerelease floor
-includes the fix for CVE-2026-124851 in Zstandard 1.6.0. The offline Kick
-transport checks inspect the loaded libcurl, Brotli, and Zstandard versions
-and exercise response decoding.
+versions there when a fix must reach installed users.
+
+The project requires requests 2.34.2 or later and pins the build dependency
+setuptools to 84.2.1. The HTTP transport requirements include these fixes.
+
+- urllib3 2.8.1 prevents proxy header leaks when the low-level connection
+  pool follows an HTTPS-to-HTTP redirect through a tunnel. It also fixes
+  denial of service involving multi-member gzip, malformed chunk sizes, or
+  chunked Brotli responses decoded with `brotlicffi`.
+- certifi 2026.11.20 includes the November root removals.
+- cloudscraper 1.2.71 excludes older releases that can install Js2Py
+  affected by CVE-2024-28397.
+- curl-cffi 0.17.1 replaces the beta used for the Zstandard security fix.
+  The offline Kick checks exercise response decoding and inspect the loaded
+  libcurl, Brotli, and Zstandard versions. When Zstandard is available,
+  they require version 1.6.0 or later to cover CVE-2026-124851.
 
 Use the November 24, 2026 or newer managed builds of Python 3.12.16, 3.13.18,
 and 3.14.10. The Python releases block compromised certificate authority keys
