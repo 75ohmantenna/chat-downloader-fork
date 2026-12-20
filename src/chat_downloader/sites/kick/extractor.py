@@ -25,7 +25,7 @@ from chat_downloader.utils.json_types import get_dict, get_int, get_list, get_st
 from .api_client import KickApiClient
 from .clip_service import get_clip_chat as build_clip_chat
 from .constants import VALID_URLS
-from .errors import KickCountryBlocked, KickError
+from .errors import KickCountryBlocked, KickError, KickVideoNotFound
 from .live_counters import MANIFEST_FIELDS
 from .live_service import get_chat_by_channel as build_channel_chat
 from .replay_service import get_vod_chat as build_vod_chat
@@ -157,7 +157,7 @@ class KickChatDownloader(BaseChatDownloader):
         params: ChatRequest | dict[str, Any],
     ) -> Chat:
         """Replay VOD chat for match groups ``id`` (username) and ``video_id``."""
-        return self.get_chat_by_video(  # pragma: no cover — network-dependent VOD API
+        return self.get_chat_by_video(
             match.group("id"), match.group("video_id"), params
         )
 
@@ -204,7 +204,7 @@ class KickChatDownloader(BaseChatDownloader):
         warn_unconfigured_chat_options(request)
         return build_channel_chat(self, username, request)
 
-    def get_chat_by_video(  # pragma: no cover — network-dependent VOD API
+    def get_chat_by_video(
         self,
         username: str,
         video_id: str,
@@ -214,17 +214,25 @@ class KickChatDownloader(BaseChatDownloader):
 
         Raises:
             KickCountryBlocked: If Kick blocks the request's country or region.
-            KickError: If the video is not found or metadata is incomplete.
+            KickVideoNotFound: If neither metadata endpoint finds the video.
+            KickError: If required metadata is incomplete.
         """
         request = self._coerce_chat_request(params)
         self._warn_ignored_request_options(request)
         warn_unconfigured_chat_options(request, supports_message_limit=True)
-        return build_vod_chat(
-            username,
-            video_id,
-            request,
-            api_client=self._kick_client,
-        )  # pragma: no cover
+        try:
+            return build_vod_chat(
+                username,
+                video_id,
+                request,
+                api_client=self._kick_client,
+            )
+        except KickVideoNotFound as error:
+            msg = (
+                f"{error}. If the recording is still listed, copy its current "
+                "link from the channel's Videos page."
+            )
+            raise KickVideoNotFound(msg) from error
 
     def get_chat_by_clip(
         self,

@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from unittest.mock import Mock
 
 import pytest
 
+from chat_downloader import ChatDownloader
 from chat_downloader.models import ChatRequest
 from chat_downloader.sites.kick.api_client import KickApiClient
 from chat_downloader.sites.kick.clip_service import _resolve_clip_source_vod_window
@@ -75,6 +77,27 @@ def fallback_client():
         "video_metadata_web.json"
     )
     return client
+
+
+def test_missing_video_on_both_endpoints_suggests_current_link():
+    primary = FakeKickSession(
+        [
+            FakeResponse(404, {}),
+            FakeResponse(200, {"id": 12345, "slug": "examplechannel"}),
+        ]
+    )
+    web = FakeKickSession([FakeResponse(404, {})])
+    with session_patch(primary) as create, closing(ChatDownloader()) as downloader:
+        create.side_effect = [primary, web]
+        with pytest.raises(KickVideoNotFound, match=rf"{VIDEO}.*Videos page"):
+            downloader.get_chat(
+                f"https://kick.com/examplechannel/videos/{VIDEO}", max_attempts=1
+            )
+    assert len(primary.calls) == 2
+    assert len(web.calls) == 1
+    assert (
+        web.calls[0][0] == f"https://web.kick.com/api/v1/channels/12345/videos/{VIDEO}"
+    )
 
 
 def test_new_vod_metadata_and_reverse_history_compose_without_alias_lookup():

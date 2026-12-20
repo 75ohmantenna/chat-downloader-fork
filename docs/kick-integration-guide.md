@@ -121,6 +121,9 @@ The Kick flow depends on the target type.
    `web.kick.com/api/v1/channels/{channel_id}/videos/{video_id}` through an
    isolated anonymous session. Validate the returned video/channel identity
    and public completed state. Challenges and country restrictions are terminal.
+   If both lookups return 404, the error suggests checking the channel's
+   Videos page for a current link. The downloader keeps the requested video
+   ID for both lookups and never guesses a replacement by date or title.
 3. Derive the UTC recording window from `start_time` plus `duration`; legacy
    duration is milliseconds, while the current website reports seconds.
    Do not substitute `end_time`: observed metadata can disagree with media duration.
