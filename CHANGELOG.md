@@ -20,6 +20,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 - Account for Kick duplicate suppression and filtering by source. Flag
   unexplained differences between parsed live events and delivery counts
   during capture verification.
+- Correct Twitch GraphQL warnings when a required field error rejects the
+  response.
 
 ### Security
 

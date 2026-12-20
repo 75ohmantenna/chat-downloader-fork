@@ -224,9 +224,10 @@ def _log_service_error(error_message: str, error_path: JSONList) -> bool:
     path_str = " -> ".join(str(p) for p in error_path) if error_path else "unknown"
     is_optional = tuple(error_path) in _OPTIONAL_SERVICE_ERROR_PATHS
     level = "debug" if is_optional else "warning"
+    action = "skipping" if is_optional else "rejecting response"
     log(
         level,
-        f"Transient GraphQL field error at {path_str}: {error_message} (skipping)",
+        f"GraphQL field error at {path_str}: {error_message} ({action})",
     )
     return is_optional
 

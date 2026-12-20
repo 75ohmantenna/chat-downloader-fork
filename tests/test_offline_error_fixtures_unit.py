@@ -129,7 +129,7 @@ def test_continuation_retries_on_forbidden_fixture() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Twitch: GraphQL service error is handled gracefully (Item 5)
+# Twitch GraphQL service errors are classified by field path.
 # ---------------------------------------------------------------------------
 
 
@@ -150,15 +150,12 @@ def test_handle_gql_errors_known_optional_service_error_logs_debug(
     assert logged == [
         (
             "debug",
-            (
-                "Transient GraphQL field error at user -> primaryTeam: "
-                "service error (skipping)"
-            ),
+            ("GraphQL field error at user -> primaryTeam: service error (skipping)"),
         )
     ]
 
 
-def test_handle_gql_errors_unfamiliar_service_error_still_warns(
+def test_handle_gql_errors_unfamiliar_service_error_warns_and_rejects(
     monkeypatch,
 ) -> None:
     """Do not hide service failures outside the known optional field set."""
@@ -177,8 +174,8 @@ def test_handle_gql_errors_unfamiliar_service_error_still_warns(
         (
             "warning",
             (
-                "Transient GraphQL field error at video -> comments: "
-                "service error (skipping)"
+                "GraphQL field error at video -> comments: "
+                "service error (rejecting response)"
             ),
         )
     ]

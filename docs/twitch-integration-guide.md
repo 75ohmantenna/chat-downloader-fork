@@ -437,10 +437,10 @@ downloader exceptions such as:
 
 A Twitch `service error` for the optional `user.primaryTeam` field retains the
 usable response data, logs at debug level, and contributes to the content-free
-live metadata-degradation counter. The same error on an unfamiliar GraphQL path
-remains a warning and does not increment the counter, so new partial-response
-failures stay visible without being misclassified, including when Twitch returns
-multiple errors together.
+live metadata-degradation counter when the response is accepted. A service
+error on any other path logs a warning and raises `ParsingError`. This rejects
+the response even if Twitch also reports an optional field error. Rejected
+responses do not increment the degradation counter.
 
 The default public Client-ID is defined in `constants.py`; callers can override
 it with `DownloaderConfig(twitch_client_id=...)` or `--twitch_client_id`.
