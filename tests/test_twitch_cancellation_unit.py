@@ -51,18 +51,26 @@ def test_twitch_deadline_interrupts_receive_and_closes_without_reconnect(
         lambda *_args, **_kw: [{"data": {"user": {"id": "1", "stream": None}}}],
     )
     monkeypatch.setattr(site, "_update_badge_info", lambda *_: None)
-    request = ChatRequest(
-        max_messages=limit,
-        **({"timeout": 60} if option == "close" else {option: 0.1}),
-    ).resolved_for_site(site)
+    deadline = "timeout" if option == "close" else option
+    request = ChatRequest(max_messages=limit, **{deadline: 60}).resolved_for_site(site)
     chat = site.get_chat_by_stream_id("example", request)
     configure_chat(chat, request, site)
     try:
         assert entered.wait(2)
+        assert getattr(chat.chat, deadline) == 60
         if option == "close":
             chat.close()
         else:
+            # Start the short deadline only once the worker is blocked in recv.
+            if option == "timeout":
+                chat.chat.timeout = 0.1
+                chat.chat.start_timer()
+            else:
+                chat.chat.inactivity_timeout = 0.1
+                chat.chat.start_inactivity_timer()
             assert list(chat) == []
+            assert released.wait(2)
+            assert chat.diagnostics["termination_reason"] == option
         chat.chat._worker.join(2)
         assert not chat.chat._worker.is_alive()
         transport.shutdown.assert_any_call(socket.SHUT_RDWR)
@@ -106,9 +114,12 @@ def test_cancellation_during_irc_setup_closes_late_connection(failure):
         irc_factory=connect,
         control=control,
     )
-    timed = TimedGenerator(control, timeout=0.05)
+    timed = TimedGenerator(control)
     try:
         assert entered.wait(2)
+        timed.timeout = 0.05
+        timed.start_timer()
+        assert control.stopped.wait(2)
         assert list(timed) == []
     finally:
         control.request_stop()
