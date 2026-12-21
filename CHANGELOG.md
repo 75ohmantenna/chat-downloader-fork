@@ -8,8 +8,31 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ## Unreleased
 
+## 2.9.0 — 2026-12-21
+
+### Features
+
+- Include page and record counts in Kick replay manifests. The counts show
+  how many records fell outside the requested window, were filtered or
+  duplicated, and how many the downloader selected and emitted.
+
 ### Fixes
 
+- Validate the first JSONL and TXT record before changing existing files in
+  an output group. If a later write fails, attempt to roll back every file
+  in the group even when one rollback fails.
+- Report unexpected `StopIteration` from a formatter or writer as a capture
+  error. Previously it could make a replay appear to finish normally.
+- Recheck output files together after hashing and verify resumed files
+  against the checkpoint even when writing a failure manifest.
+- Reject malformed HTTP framing and incomplete compressed responses before
+  parsing provider data. Restrict Kick's Pusher key lookup to HTTPS scripts
+  on Kick domains and limit the time spent fetching them.
+- Keep Twitch replay comments and their offsets when the source timestamp
+  is malformed. Avoid negative seeks when resuming at zero and skip comment
+  requests for windows entirely outside a clip.
+- Use exact microsecond timestamps for Kick replay offsets and window
+  checks. Flag replay activity reported for an empty window.
 - Give neutral `--logging debug` guidance for parser, dispatch, and testing
   errors. Avoid adding a second period or assuming the site changed.
 - Request compact JSON when starting YouTube chat so large mobile
@@ -82,6 +105,13 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 - Require import-linter 2.18 or later for the new `ignored_imports` setting.
   The site registry keeps its single exception to the provider import rules.
 - Run all GitHub Actions jobs with uv 0.14.0 and setup-uv v10.4.2.
+
+### Compatibility
+
+- Finish existing replay checkpoints with the version that created them
+  before upgrading. The checkpoint fingerprint includes the package version.
+- Attach custom writers between records. Attaching a writer during output
+  dispatch now raises `RuntimeError`.
 
 ## 2.8.0 — 2026-12-11
 
