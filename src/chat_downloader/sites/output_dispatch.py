@@ -15,6 +15,7 @@ from chat_downloader.output.continuous_write import ContinuousWriter, _RecordRec
 from chat_downloader.output.targets import (
     ChatOutputWriter,
     _OutputArtifact,
+    _OutputMetadata,
     _OutputTargets,
     _PreparedText,
 )
@@ -29,12 +30,8 @@ if TYPE_CHECKING:
     from chat_downloader.utils.json_types import JSONDict
 
 
-class _ChatHost(Protocol):
+class _ChatHost(_OutputMetadata, Protocol):
     """Narrow interface the dispatcher requires from its Chat host."""
-
-    title: str | None
-    id: str | None
-    _metadata_pending: bool
 
     def format(self, item: dict[str, Any]) -> str:
         """Render one chat item with the currently configured formatter."""
@@ -54,7 +51,7 @@ class _ChatOutputDispatcher:
         max_seen_message_ids: int = DEFAULT_MAX_SEEN_MESSAGE_IDS,
     ) -> None:
         self._chat = chat
-        self._targets = _OutputTargets()
+        self._targets = _OutputTargets(chat)
         self.writers = self._targets.writers
         self._dispatching = False
         self._records_written_by_writer: dict[int, int] = {}
@@ -86,22 +83,14 @@ class _ChatOutputDispatcher:
                 if isinstance(writer, ContinuousWriter)
                 else None,
             )
-            for writer, name in self._targets.named_writers(
-                title=self._chat.title, video_id=self._chat.id
-            )
+            for writer, name in self._targets.named_writers()
         ]
 
     def add_output_path_check(
         self, check: _OutputPathCheck, *, allow_partial: bool = False
     ) -> None:
         """Bind a run-level constraint to this chat's output selection."""
-        self._targets.add_path_check(
-            check,
-            title=self._chat.title,
-            video_id=self._chat.id,
-            metadata_pending=self._chat._metadata_pending,
-            allow_partial=allow_partial,
-        )
+        self._targets.add_path_check(check, allow_partial=allow_partial)
 
     def prepare_checkpoint(
         self,
@@ -113,9 +102,7 @@ class _ChatOutputDispatcher:
         """Match paths to writers and protect checkpoint output reservations."""
         targets = [
             (Path(name).absolute(), writer)
-            for writer, name in self._targets.named_writers(
-                title=self._chat.title, video_id=self._chat.id
-            )
+            for writer, name in self._targets.named_writers()
         ]
         if len(targets) != len(paths) or {path for path, _ in targets} != set(paths):
             msg = "Resume output paths do not match the checkpoint request."
@@ -156,12 +143,7 @@ class _ChatOutputDispatcher:
     def _dispatch_record(self, item: JSONDict) -> None:
         """Activate pending files and snapshot them before writing the record."""
         try:
-            prepared = self._targets.activate_for(
-                item,
-                title=self._chat.title,
-                video_id=self._chat.id,
-                render=self._render_if_eligible,
-            )
+            prepared = self._targets.activate_for(item, render=self._render_if_eligible)
         except BaseException:
             with suppress(Exception):
                 self.close()
@@ -312,18 +294,13 @@ def configure_outputs(
     """Attach a provisionally selected lazy group without changing existing writers."""
     if not outputs:
         return
-    targets = _OutputTargets()
+    targets = _OutputTargets(chat)
     for name in outputs if isinstance(outputs, list) else [outputs]:
         targets.attach(
             ContinuousWriter(
                 name, overwrite=overwrite, sort_keys=sort_keys, lazy_initialise=True
             )
         )
-    targets.resolve(
-        title=chat.title,
-        video_id=chat.id,
-        provisional=True,
-        metadata_pending=chat._metadata_pending,
-    )
+    targets.resolve(provisional=True)
     for writer in targets.writers:
         chat.attach_writer(writer)

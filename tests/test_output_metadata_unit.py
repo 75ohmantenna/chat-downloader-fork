@@ -383,6 +383,80 @@ def test_path_observation_does_not_freeze_provisional_metadata(tmp_path):
     assert {path.name for path in tmp_path.iterdir()} == {"Final.jsonl", "final.txt"}
 
 
+def test_final_selection_merges_equal_names_even_with_metadata_pending(tmp_path):
+    message = {"message": "once"}
+    with Chat(iter([message]), title="same", id="same") as chat:
+        chat._metadata_pending = True
+        configure_chat(
+            chat,
+            ChatRequest(
+                output=[str(tmp_path / "{title}.jsonl"), str(tmp_path / "{id}.jsonl")]
+            ),
+            SimpleNamespace(is_live_status=lambda _: False),
+        )
+        assert len(chat._output_dispatcher.writers) == 2
+        assert list(chat) == [message]
+        assert len(chat._output_dispatcher.writers) == 1
+
+    assert json.loads((tmp_path / "same.jsonl").read_text()) == message
+
+
+def test_output_names_use_one_metadata_snapshot_per_pass(tmp_path):
+    message = {"message": "hello"}
+    with Chat(iter([message]), title="First", id="first") as chat:
+
+        class UpdatingWriter(ContinuousWriter):
+            def is_initialised(self):
+                chat.title, chat.id = "Later", "later"
+                return super().is_initialised()
+
+        chat.attach_writer(
+            UpdatingWriter(str(tmp_path / "{title}.txt"), lazy_initialise=True)
+        )
+        chat.attach_writer(
+            ContinuousWriter(str(tmp_path / "{id}.jsonl"), lazy_initialise=True)
+        )
+        assert capture_paths(chat) == {
+            ".txt": tmp_path / "First.txt",
+            ".jsonl": tmp_path / "first.jsonl",
+        }
+        assert capture_paths(chat) == {
+            ".txt": tmp_path / "Later.txt",
+            ".jsonl": tmp_path / "later.jsonl",
+        }
+
+        assert not list(tmp_path.iterdir())
+        chat.title, chat.id = "Final", "final"
+        assert next(chat) == message
+        assert capture_paths(chat) == {
+            ".txt": tmp_path / "Final.txt",
+            ".jsonl": tmp_path / "final.jsonl",
+        }
+
+
+def test_late_writer_uses_new_metadata_without_renaming_active_output(tmp_path):
+    first, second = {"message": "first"}, {"message": "second"}
+    with Chat(iter([first, second]), title="One", id="one") as chat:
+        chat.attach_writer(
+            ContinuousWriter(str(tmp_path / "{id}.jsonl"), lazy_initialise=True)
+        )
+        assert next(chat) == first
+        chat.title, chat.id = "Two", "two"
+        chat.attach_writer(
+            ContinuousWriter(str(tmp_path / "{title}.txt"), lazy_initialise=True)
+        )
+        assert next(chat) == second
+        chat.title, chat.id = "Three", "three"
+        assert capture_paths(chat) == {
+            ".jsonl": tmp_path / "one.jsonl",
+            ".txt": tmp_path / "Two.txt",
+        }
+
+    records = (tmp_path / "one.jsonl").read_text().splitlines()
+    assert [json.loads(record) for record in records] == [first, second]
+    assert (tmp_path / "Two.txt").read_text().splitlines() == [str(second)]
+
+
 @pytest.mark.parametrize("configured", [False, True])
 def test_output_configuration_retains_previously_attached_writers(tmp_path, configured):
     existing = tmp_path / "existing.jsonl"

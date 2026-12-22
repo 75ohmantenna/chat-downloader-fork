@@ -178,10 +178,19 @@ def _prepare_writers(pending: list[ChatOutputWriter]) -> bool:
     return bool(files)
 
 
+class _OutputMetadata(Protocol):
+    """Current chat metadata for output path checks, observation and activation."""
+
+    title: str | None
+    id: str | None
+    _metadata_pending: bool
+
+
 class _OutputTargets:
     """Keep selected writers and their template state behind one interface."""
 
-    def __init__(self) -> None:
+    def __init__(self, metadata: _OutputMetadata) -> None:
+        self._metadata = metadata
         self.writers: list[ChatOutputWriter] = []
         self._attached: set[int] = set()
         self._pending: set[int] = set()
@@ -217,32 +226,28 @@ class _OutputTargets:
             if field is not None
         }
 
-    def named_writers(
-        self, *, title: str | None, video_id: str | None
+    def named_writers(self) -> Iterator[tuple[ChatOutputWriter, str]]:
+        """Observe current names without freezing provisional metadata."""
+        return self._named_writers(self._metadata.title, self._metadata.id)
+
+    def _named_writers(
+        self, title: str | None, video_id: str | None
     ) -> Iterator[tuple[ChatOutputWriter, str]]:
-        """Observe each writer's name without freezing provisional metadata."""
         for writer in self.writers:
             name = self.name(writer)
             if not writer.is_initialised() and id(writer) not in self._resolved:
                 name = _expand_output_file_name(name, title=title, video_id=video_id)
             yield writer, name
 
-    def add_path_check(
-        self,
-        check: _OutputPathCheck,
-        *,
-        title: str | None,
-        video_id: str | None,
-        metadata_pending: bool,
-        allow_partial: bool,
-    ) -> None:
+    def add_path_check(self, check: _OutputPathCheck, *, allow_partial: bool) -> None:
         """Check known names now when possible and all names before activation."""
+        title, video_id = self._metadata.title, self._metadata.id
         unresolved = _unresolved_fields(
-            title, video_id, metadata_pending=metadata_pending
+            title, video_id, metadata_pending=self._metadata._metadata_pending
         )
         settled = [
             (writer, name)
-            for writer, name in self.named_writers(title=title, video_id=video_id)
+            for writer, name in self._named_writers(title, video_id)
             if self._fields(writer).isdisjoint(unresolved)
         ]
         if allow_partial or len(settled) == len(self.writers):
@@ -282,23 +287,19 @@ class _OutputTargets:
                 self._generated.add(id(writer))
         return identities
 
-    def resolve(
-        self,
-        *,
-        title: str | None,
-        video_id: str | None,
-        provisional: bool = False,
-        metadata_pending: bool = False,
-    ) -> None:
+    def resolve(self, *, provisional: bool = False) -> None:
         """Select aliases now, committing names and preflight only when final."""
-        if all(writer.is_initialised() for writer in self.writers):
-            return
-        targets = list(self.named_writers(title=title, video_id=video_id))
+        title, video_id = self._metadata.title, self._metadata.id
         unresolved = (
-            _unresolved_fields(title, video_id, metadata_pending=metadata_pending)
+            _unresolved_fields(
+                title, video_id, metadata_pending=self._metadata._metadata_pending
+            )
             if provisional
             else set()
         )
+        if all(writer.is_initialised() for writer in self.writers):
+            return
+        targets = list(self._named_writers(title, video_id))
         identities = self._identities(targets, unresolved=unresolved)
         generated = {identities[key] for key in self._generated if key in identities}
         selected = _select_writers(targets, identities, warn_on_duplicate=True)
@@ -322,8 +323,6 @@ class _OutputTargets:
         self,
         item: JSONDict,
         *,
-        title: str | None,
-        video_id: str | None,
         render: Callable[[JSONDict], _PreparedText],
     ) -> _PreparedText | None:
         """Activate newly selected files only after their whole group is ready.
@@ -332,7 +331,7 @@ class _OutputTargets:
         """
         if not self._pending:
             return None
-        self.resolve(title=title, video_id=video_id)
+        self.resolve()
         pending = [writer for writer in self.writers if id(writer) in self._pending]
         prepared = None
         if _prepare_writers(pending):
