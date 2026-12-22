@@ -33,9 +33,8 @@ The Kick implementation is responsible for:
   the chatroom stays active when the stream is down)
 - emitting preloaded recent history and current pin state on connect, then
   deduplicating them against the live feed
-- recovering initial connection setup gaps and backfilling a ten-second
-  timestamp baseline, widened conservatively for bounded clock or delivery
-  skew, after reconnects and Pusher-key recovery
+- requesting history for the initial connection interval and after
+  reconnects, with bounded adjustments for clock skew or delivery delay
 - reading historical chat for VODs and clips by paginating the channel message
   API and filtering to the selected replay window
 - parsing Kick-specific message, badge, emote, subscription, moderation, pin,
@@ -82,9 +81,12 @@ The Kick flow depends on the target type.
 3. Resolve the channel ID, chatroom ID, and title. Offline channels are *not*
    rejected — the chatroom is still active.
    For live streams, `Chat.start_time` and manifest `recording.start_time` retain
-   the initial livestream start time as UTC Unix-epoch microseconds. Missing or
-   invalid or partial timestamps remain `None`; offline channels have no stream
-   start time. Full timestamps without a timezone are treated as UTC.
+   the initial livestream start time as UTC Unix-epoch microseconds. The
+   parser requires a string of at least 19 characters with `T` or a space
+   as the eleventh character. It uses `datetime.fromisoformat`, assumes UTC
+   for naive values and converts other times to UTC. A numeric offset can
+   satisfy the length check even if the time omits minutes or seconds. Offline
+   channels, missing values and failed parsing or conversion yield `None`.
 4. Fetch recent messages and the current pin state. Ordinary preload failures
    leave the live feed available. A [resource limit](#resource-limits) stops
    capture. Reverse the newest-first messages before emitting the current pin.
@@ -105,13 +107,13 @@ The Kick flow depends on the target type.
    current viewer counts on a 60-second schedule, honoring longer retry
    delays. Emit only changed snapshots. The metadata fetched for initial feed
    selection seeds the first snapshot without a second metadata request.
-7. After the initial primary chat subscription is confirmed, recover setup
-   history with bounded reverse pagination, deduplicate it against the preload
-   and queued live messages, and refresh the current pin. On temporary failures,
-   reconnect and renegotiate the active connections, then recover a ten-second
-   timestamp baseline through the bounded clock/latency-safe envelope. Reconnect when the polled category changes so
-   drop feeds follow current categories. Permanent Centrifugo command rejections
-   terminate the run. Deadline cancellation wakes socket and queue readers.
+7. On primary chat confirmation, request setup history and refresh the
+   current pin. Cached preload IDs suppress repeats during recovery, and
+   cached recovery IDs suppress later queued live copies. After temporary
+   failures, reconnect, renegotiate and request [recent history](#reconnect).
+   Reconnect when the polled category changes so drop feeds follow current
+   categories. Permanent Centrifugo command rejections terminate the run.
+   Deadline cancellation wakes socket and queue readers.
 
 ### VODs
 
@@ -322,8 +324,8 @@ Recent messages are fetched from `api/v2/channels/{id}/messages` before the
 WebSocket opens and emitted first. The downloader tries once and skips the
 preload on ordinary provider, challenge or transport errors. A
 `KickResourceLimit` stops capture and marks history incomplete. Process
-interrupts still propagate. Preloaded IDs seed the deduplication cache so
-they are not repeated when they also arrive over the socket.
+interrupts still propagate. Preloaded IDs suppress later copies from the
+socket while those IDs remain in the deduplication cache.
 The response's current pin state is emitted after recent messages. Current Kick
 pin events omit a top-level event ID, so the parser derives a namespaced event
 ID from the nested message ID to avoid colliding with the original chat message.
@@ -454,14 +456,15 @@ session from another thread. The polling worker constructs and closes its own
 fresh session on that worker thread, reusing only the channel metadata rather
 than a native HTTP handle. This also releases thread-local curl-cffi handles on
 their creating thread. Snapshot polling may miss transitions between polls.
-Long in-flight HTTP requests can outlive cancellation; incomplete deadline
-accounting is explicitly reported for review by automatic live verification and
-the offline inspector rather than certified.
+Long in-flight HTTP requests can outlive cancellation. Automatic live
+verification flags incomplete deadline accounting, truncated reconnect
+windows and uncovered time for review. Offline inspection needs the run's
+`--debug-log` for these checks. With only the JSONL file it can check the
+records but cannot reconcile them with the live counters. Reconciliation
+subtracts counted deadline-prefetched records from emissions before
+comparing them with persisted records.
 
-The live service reports truncated reconnect windows and uncovered time.
-Both automatic and offline inspection flag these intervals for review.
-The inspector subtracts counted deadline-prefetched records when reconciling
-emissions against persisted records. The default filter remains `messages`.
+The default filter remains `messages`.
 Live URLs cannot seek with `start_time` or `end_time`; use a VOD or clip URL.
 
 ### Live diagnostics
@@ -515,9 +518,11 @@ the offline inspector uses the debug summary for reconciliation.
 | `last_websocket_frame_timestamp` | UTC receive microseconds of the last decoded WebSocket frame |
 | `last_rest_snapshot_timestamp` | UTC receive microseconds of the last synthetic frame from a changed public REST snapshot |
 
-Run manifests include each source timestamp once that source has delivered a
-frame. The poll counter also tracks successful channel metadata polls that
-leave the snapshot timestamp unchanged.
+Run manifests include each source's last receipt time once it has delivered
+a frame. Socket and REST frames share one sequence. If the local clock
+repeats or moves backwards, the service assigns the previous receipt time
+plus one microsecond. Provider timestamps are independent of this sequence.
+Successful channel metadata polls count even when the snapshot is unchanged.
 
 ### Dedup and filtering
 
@@ -534,21 +539,25 @@ step. Only live decisions reconcile with `parsed_event_count`. A confirming
 text event can remain pending when capture stops during a backfill yield.
 Deadline prefetch is separate and applies to records already emitted.
 When verification runs after a user interruption during backfill, automatic
-and offline inspection both report `run_interrupted`. That stop explains
-the pending event. Other findings still require review.
+inspection and offline inspection with the run log both report
+`run_interrupted`. That stop explains the pending event. Other findings
+still require review.
 
 ### Startup recovery
 
-The initial primary chat acknowledgement, or first text message, triggers
-reverse history retrieval before that live message is emitted. The checkpoint
-is observed before filtering, so excluded preload messages still establish the
-latest provider time. Recovery starts at the earlier of capture startup and the
-latest preload timestamp, with at most ten seconds of pre-start history. The
-setup interval itself is covered even when connection negotiation takes longer
-than ten seconds. Empty or failed preloads use capture startup as the baseline.
-Global feed acknowledgements and REST snapshots do not trigger this recovery.
-Recovery starts are rounded down to the provider's whole-second precision so
-the first second is retained.
+The primary chat acknowledgement or first primary text message triggers
+reverse history retrieval before that message is emitted. Global feed
+acknowledgements and REST snapshots cannot trigger recovery. If the
+connection drops before confirmation, the first confirmation on the
+replacement connection still counts as startup.
+
+The service takes the latest provider timestamp from preloaded history
+before deduplication and filtering. It excludes the current pin and uses
+capture startup if no timestamp is available. It clamps this checkpoint
+to the ten seconds ending at startup, then rounds down to a whole second.
+The query can therefore reach almost eleven seconds before startup. It
+spans setup even when negotiation takes longer than ten seconds, subject
+to the [recovery limits](#recovery-limits). Startup records no gap.
 
 ### Reconnect
 
@@ -568,49 +577,73 @@ line or a reconnect. A recoverable provider error allows one reconnect
 until another socket event parses into a message. The legacy Pusher transport
 requests fresh key discovery on that reconnect. Production transports
 renegotiate both descriptors. Reopening the transport does not establish that
-a cached key caused the error. Recovery waits for the
-primary chat feed acknowledgement or a text chat message before history
-backfill. A lifecycle feed acknowledgement or REST snapshot cannot confirm
-that primary chat has resubscribed. Recovery traverses reverse history from
-the inclusive query end back to the newest provider timestamp observed in
-primary chat or chat history. When no provider time exists, it uses the last
-parsed primary chat event's receive time. REST snapshots, other WebSocket
-feeds, and HTTP current-pin state retain their usual output without advancing
-the chat recovery window. When the latest primary-feed clock delta is
-within the ten-second recovery window, the envelope uses the earlier of local
-confirmation and the provider-time estimate for its ten-second floor, and the
-later value for its query end. This treats a negative timestamp delta as either
-clock skew or ordinary delivery latency without opening a gap; larger or
-malformed offsets are ignored. A future or absent checkpoint uses the full
-baseline window. The service rounds the history start down to a whole second
-before measuring the gap from the last chat checkpoint. That interval can
-include quiet time before the connection dropped. A positive gap warrants
-review even when no messages were lost.
+a cached key caused the error. Recovery waits for the primary chat feed
+acknowledgement or a primary text message.
 
-The reconnect fetch is additionally capped at 100 pages and
-10,000 raw records so a degraded endpoint cannot indefinitely block the
-confirmed socket. Unless cancelled or stopped by a resource limit, recovery
-refreshes the preload once. It uses messages in the recovery window up to the
-remaining record limit, preferring reverse history for overlapping message
-IDs. The refreshed current pin follows the recovered messages.
-Both startup and reconnect recovery sort the bounded result before
-emission, including partial pages retained after a failure. Empty continuation
-pages are followed; repeated pages, repeated or non-decreasing cursors, and
-exhausted page/record budgets mark recovery incomplete. If reverse history
-fails and capture continues, recovery increments `history_recovery_failure_count`.
-Automatic and offline inspection require review even if output parity passes.
-Cancellation stops pagination between fetches, prevents retries or manual
-retry prompts after a failed in-flight history request, and skips a late pin
-refresh. The loop carries
-`# noqa: C901` for its intrinsic branchiness.
+Both startup and reconnect use the later of local confirmation time and
+estimated provider time as the inclusive query end. Each primary message
+with an integer provider timestamp updates the estimate, including the
+confirming message. The service adds the latest difference between provider
+and receipt time to the local clock. Differences over ten seconds in either
+direction reset the adjustment to zero. A missing or invalid timestamp
+leaves the adjustment unchanged.
+
+Reconnect uses the newest provider timestamp from earlier primary chat
+messages or chat history. If none exists, it uses the last parsed primary
+message's receipt time. Other feeds, REST snapshots and HTTP current pins
+do not advance this checkpoint. The confirming message advances progress
+only after the service chooses the window.
+
+The default reconnect window starts ten seconds before the earlier of the
+two clocks. A checkpoint strictly between that start and the earlier clock
+narrows the window to start at the checkpoint. The service rounds
+the start down to a whole second before measuring any positive gap from
+the checkpoint. A gap can include quiet time before disconnection. Zero
+does not prove coverage. For example, a future provider timestamp can
+advance the checkpoint even when its clock adjustment is discarded.
+
+### Recovery limits
+
+Startup and reconnect each allow 100 reverse pages and 10,000 raw records.
+Retries of one page share a page slot. Reaching either limit is allowed if
+retrieval finishes there. Truncating a page or needing another page beyond
+the limits makes recovery incomplete.
+
+The service follows empty pages with a continuation cursor. It rejects a
+repeated nonempty message list or an attempt to request a cursor twice.
+When consecutive cursors both contain only ASCII digits, the next value
+must be numerically smaller.
+
+An ordinary reverse history failure increments `history_recovery_failure_count`
+and retains the newest pages already collected. Automatic inspection and
+offline inspection with the run log flag the failure even if output parity
+passes. A later reconnect may start past the missing interval.
+
+After either success or an ordinary failure, the service tries one preload
+refresh. It adds messages from the refresh within the recovery window until
+the combined list reaches 10,000 parsed records. Reverse history takes
+precedence for matching nonempty IDs.
+The service sorts recovered messages by timestamp and then emits any usable
+refreshed pin, subject to deduplication and filtering. An ordinary refresh
+failure leaves the reverse results intact and does not increment the
+history failure counter.
+
+Cancellation detected during collection or refresh discards the buffered
+results. Cancellation checks between pages and after a failed request
+prevent further requests or retry prompts. A `KickResourceLimit` during
+collection or refresh stops capture before the buffer is emitted.
 
 ## Replay Capture Details
 
 VOD and clip chat use `api/v2/channels/{id}/messages`. Reverse pagination
 passes the returned cursor unchanged and emits the selected history from a
-bounded-memory spool with individual record readback. Repeated pages or cursors
-fail as incomplete retrieval instead of reporting successful truncation. The
-final debug summary includes the protocol, page and record counts,
+bounded-memory spool with individual record readback. Replay follows empty
+pages with continuation. Retrieval fails on a repeated nonempty message
+list, an attempt to request the same cursor twice or a non-decreasing
+pair of ASCII decimal cursors. Replay also enforces separate
+[cursor and spool limits](#resource-limits).
+
+The final debug summary includes the protocol, page and record counts,
 selected/observed timestamps, HTTP status totals and latency, and an explicit
 termination reason. Deadline cancellation is checked between requests and
 through hashing, record preparation, classification, encoding, and readback.

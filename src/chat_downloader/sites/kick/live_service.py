@@ -84,7 +84,7 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 def _stream_start_time(value: object) -> int | None:
-    """Return exact epoch microseconds only for a full, usable UTC timestamp."""
+    """Return UTC epoch microseconds for a usable stream start, else None."""
     if not isinstance(value, str) or len(value) < 19 or value[10] not in {"T", " "}:
         return None
     try:
@@ -161,7 +161,7 @@ class _KickLiveDiagnostics:
             )
 
     def record_frame(self, *, synthetic: bool = False) -> int:
-        """Keep distinct source timestamps on a shared monotonic sequence."""
+        """Keep receipt times strictly increasing across socket and REST frames."""
         received_timestamp = max(time_ns() // 1_000, self._last_received_timestamp + 1)
         self._last_received_timestamp = received_timestamp
         self.increment(
@@ -441,7 +441,7 @@ def _iter_reconnect_backfill(
     record_diagnostic: Callable[[str], None] | None = None,
     cancelled: Event | None = None,
 ) -> Generator[JSONDict, None, None]:
-    """Yield a bounded, latency-safe backfill followed by refreshed pin state."""
+    """Yield recovered history in time order, then any refreshed current pin."""
     start_dt = _datetime_from_microseconds(window.start_timestamp)
     end_dt = _datetime_from_microseconds(window.end_timestamp)
     log(
