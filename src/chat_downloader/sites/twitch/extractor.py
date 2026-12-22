@@ -7,7 +7,6 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from chat_downloader.debugging import logger
 from chat_downloader.errors import SiteError
 from chat_downloader.sites.base import (
     BaseChatDownloader,
@@ -28,8 +27,6 @@ from .live_service import get_chat_by_stream_id as build_stream_chat
 from .live_service import iter_stream_chat_messages
 from .replay_service import get_chat_by_clip_id as build_clip_chat
 from .replay_service import get_chat_by_vod_id as build_vod_chat
-from .replay_service import iter_vod_chat_messages
-from .replay_transport import get_chat_messages_by_vod_id
 from .types import _BADGE_CHANNEL_LIMIT, BadgeCache
 from .url_generation import generate_urls as generate_twitch_urls
 
@@ -172,40 +169,6 @@ class TwitchChatDownloader(BaseChatDownloader):
             clip_limit: Clips per livestream.
         """
         yield from generate_twitch_urls(self, livestream_limit, vod_limit, clip_limit)
-
-    def _get_chat_messages_by_vod_id(
-        self,
-        vod_id: str,
-        params: ChatRequest | dict[str, Any],
-        max_duration: float | None,
-        offset: float | None = None,
-        *,
-        diagnostics: dict[str, object] | None = None,
-    ) -> Generator[dict[str, Any], None, None]:
-        """Return a generator of parsed VOD or clip chat messages.
-
-        Args:
-            vod_id: Twitch VOD ID containing the replay chat.
-            params: Replay request options, including time bounds and filters.
-            max_duration: VOD seek limit or clip duration in seconds, if known.
-                A clip without a source offset supplies no seek limit.
-            offset: Clip start in the source VOD, in seconds. None for VODs
-                and clips without a known start.
-            diagnostics: Mutable replay completion and record-loss counters.
-        """
-        request = self._coerce_chat_request(params)
-
-        return iter_vod_chat_messages(
-            self,
-            vod_id,
-            request,
-            max_duration,
-            offset,
-            fetch_messages=get_chat_messages_by_vod_id,
-            logger_obj=logger,
-            diagnostics=diagnostics,
-            badge_set=self.badge_cache.snapshot(),
-        )
 
     def _get_chat_by_vod_id(
         self,

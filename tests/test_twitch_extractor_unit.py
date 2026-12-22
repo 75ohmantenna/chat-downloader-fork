@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
@@ -58,19 +59,20 @@ def vod_page(monkeypatch):
         )
     )
     monkeypatch.setattr(
-        "chat_downloader.sites.twitch.extractor.get_chat_messages_by_vod_id", fetch
+        "chat_downloader.sites.twitch.replay_service.get_chat_messages_by_vod_id", fetch
     )
     return fetch
 
 
 def _vod_messages():
-    return list(
-        TwitchChatDownloader()._get_chat_messages_by_vod_id(
-            "vod123",
-            {"max_attempts": 1, "message_groups": ["messages"]},
-            100,
+    with closing(TwitchChatDownloader()) as provider:
+        provider._download_gql = Mock(
+            return_value=[{"data": {"video": {"lengthSeconds": 100}}}]
         )
-    )
+        with provider.get_chat_by_vod_id(
+            "vod123", {"max_attempts": 1, "message_groups": ["messages"]}
+        ) as chat:
+            return list(chat)
 
 
 @pytest.mark.parametrize(
@@ -84,7 +86,7 @@ def _vod_messages():
 )
 def test_vod_typenames(vod_page, edge_type, node_type, monkeypatch):
     logger = Mock()
-    monkeypatch.setattr("chat_downloader.sites.twitch.extractor.logger", logger)
+    monkeypatch.setattr("chat_downloader.sites.twitch.replay_service.logger", logger)
     edge = _comment_edge(edge_type, node_type)
     unexpected = {edge_type, node_type} & {"UnexpectedEdgeType", "UnexpectedNodeType"}
     if unexpected:

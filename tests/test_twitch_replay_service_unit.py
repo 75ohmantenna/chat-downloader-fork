@@ -37,26 +37,21 @@ from tests.twitch_third_helpers import chat_request
 
 
 def test_clip_at_vod_offset_zero_retains_clip_duration() -> None:
-    downloader = SimpleNamespace(
-        _download_base_gql=Mock(
-            return_value={
-                "data": {
-                    "clip": {
-                        "video": {"id": "vod123"},
-                        "videoOffsetSeconds": 0,
-                        "durationSeconds": 45,
-                        "title": "Opening clip",
-                    }
-                }
+    clip = {"video": {"id": "vod123"}, "videoOffsetSeconds": 0, "durationSeconds": 45}
+    with closing(TwitchChatDownloader()) as downloader:
+        downloader._download_base_gql = Mock(return_value={"data": {"clip": clip}})
+        downloader._update_badge_info = Mock()
+        downloader._download_gql = Mock()
+        with downloader.get_chat_by_clip_id("clip123", {"start_time": 46}) as chat:
+            assert chat.duration == 45
+            assert chat._request_window == {
+                "start_time": 45,
+                "end_time": 45,
+                "time_basis": "clip",
             }
-        ),
-        _update_badge_info=Mock(),
-        _get_chat_messages_by_vod_id=Mock(return_value=iter(())),
-    )
-    replay_service.get_chat_by_clip_id(
-        cast("Any", downloader), "clip123", ChatRequest(max_attempts=1)
-    )
-    assert downloader._get_chat_messages_by_vod_id.call_args.args[2:] == (45.0, 0.0)
+            assert list(chat) == []
+            assert chat.diagnostics["termination_reason"] == "empty_window"
+        downloader._download_gql.assert_not_called()
 
 
 @pytest.fixture
@@ -67,7 +62,6 @@ def downloader():
         _download_base_gql=Mock(),
         badge_cache=SimpleNamespace(snapshot=dict),
         _update_badge_info=Mock(),
-        _get_chat_messages_by_vod_id=Mock(return_value=iter(())),
         retry=Mock(),
     )
 
@@ -1105,7 +1099,7 @@ def test_invalid_clip_video_id_fails_before_requesting_comments(downloader, vide
     }
     with pytest.raises(ParsingError, match="invalid backing video ID"):
         replay_service.get_chat_by_clip_id(downloader, "clip123", _request())
-    downloader._get_chat_messages_by_vod_id.assert_not_called()
+    downloader._download_gql.assert_not_called()
     downloader._update_badge_info.assert_not_called()
 
 
@@ -1213,7 +1207,7 @@ def test_oversized_clip_timing_fails_before_requesting_comments(downloader, fiel
     }
     with pytest.raises(ParsingError, match=f"{field} is out of range"):
         replay_service.get_chat_by_clip_id(downloader, "clip123", _request())
-    downloader._get_chat_messages_by_vod_id.assert_not_called()
+    downloader._download_gql.assert_not_called()
 
 
 @pytest.mark.parametrize("end_time", [None, 3690])

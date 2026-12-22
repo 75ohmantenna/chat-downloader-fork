@@ -243,13 +243,15 @@ def iter_vod_chat_messages(  # noqa: C901 — cursor-advance guard, first-iterat
     max_duration: float | None,
     offset: float | None = None,
     fetch_messages: _FetchMessages | None = None,
-    logger_obj: Logger | None = None,
     diagnostics: dict[str, object] | None = None,
     badge_set: BadgeSet | None = None,
 ) -> Generator[JSONDict, None, None]:
-    """Yield replay chat messages for a VOD or clip."""
+    """Yield replay chat messages for a VOD or clip.
+
+    Chat builders supply the badge snapshot before lazy iteration so later
+    channel lookups cannot evict badges needed by this replay.
+    """
     fetch_messages = fetch_messages or get_chat_messages_by_vod_id
-    effective_logger: Logger = logger_obj or logger
     state = diagnostics if diagnostics is not None else {}
 
     plan = _init_vod_loop(request, max_duration, offset)
@@ -346,7 +348,7 @@ def iter_vod_chat_messages(  # noqa: C901 — cursor-advance guard, first-iterat
                     badge_set,
                     plan.time_filter,
                     plan.msg_filter,
-                    effective_logger,
+                    logger,
                     state,
                 )
                 _check_polling_cancelled()
@@ -401,8 +403,13 @@ def get_chat_by_vod_id(
 
     diagnostics: dict[str, object] = {}
     return Chat(
-        downloader._get_chat_messages_by_vod_id(
-            vod_id, request, duration, diagnostics=diagnostics
+        iter_vod_chat_messages(
+            downloader,
+            vod_id,
+            request,
+            duration,
+            diagnostics=diagnostics,
+            badge_set=downloader.badge_cache.snapshot(),
         ),
         title=title,
         duration=duration,
@@ -477,8 +484,14 @@ def get_chat_by_clip_id(
     # cannot be inferred from the clip duration.
     seek_limit = duration if offset is not None else None
     chat = Chat(
-        downloader._get_chat_messages_by_vod_id(
-            vod_id, request, seek_limit, offset, diagnostics=diagnostics
+        iter_vod_chat_messages(
+            downloader,
+            vod_id,
+            request,
+            seek_limit,
+            offset,
+            diagnostics=diagnostics,
+            badge_set=downloader.badge_cache.snapshot(),
         ),
         title=f"{get_str(clip, 'title')} ({clip_id})",
         duration=duration,

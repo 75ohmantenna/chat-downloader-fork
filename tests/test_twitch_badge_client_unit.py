@@ -500,7 +500,7 @@ def test_lazy_replay_owns_badges_before_provider_reuse_evicts_channel(
         )
     )
     monkeypatch.setattr(
-        "chat_downloader.sites.twitch.extractor.get_chat_messages_by_vod_id", fetch
+        "chat_downloader.sites.twitch.replay_service.get_chat_messages_by_vod_id", fetch
     )
     request = ChatRequest(max_attempts=1)
     chat = (
