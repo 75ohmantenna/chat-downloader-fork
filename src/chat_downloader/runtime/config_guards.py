@@ -36,18 +36,21 @@ def _is_loopback_host(host: str) -> bool:
 
 
 def check_proxy_cookie_safety(proxy: str | None, cookies: str | None) -> None:
-    """Guard against leaking cookie credentials to a non-local proxy.
+    """Check selected proxy hosts once when configuring a cookie file.
 
-    Warns when a loopback proxy is combined with cookie authentication (the
-    credentials stay on the local machine) and raises for any other proxy,
-    where the credentials would be exposed to a remote process.
+    When cookies is not None, check the explicit proxy or the proxies that
+    Requests selects for the provider roots. An empty proxy disables the check.
+    If proxies are selected and all hosts are loopback, log a warning.
+    The host check cannot determine how a proxy handles credentials.
 
     Args:
         proxy: The configured proxy URL, if any.
         cookies: Path to a cookies file, if cookie auth is in use.
 
     Raises:
-        InvalidParameter: If a non-loopback proxy is used with cookies.
+        InvalidParameter: A selected proxy host fails the loopback check.
+        ValueError: URL parsing fails before the host can be checked.
+            The message can include proxy credentials.
     """
     if cookies is None or proxy == "":
         return
@@ -77,7 +80,7 @@ def check_proxy_cookie_safety(proxy: str | None, cookies: str | None) -> None:
 
 
 def _environment_proxies() -> set[str]:
-    """Return environment proxies effective for cookie-authenticated sites."""
+    """Return the proxies Requests selects for the three provider roots."""
     proxies: set[str] = set()
     for target_url in _COOKIE_AUTH_TARGETS:
         environment = requests.utils.get_environ_proxies(target_url)

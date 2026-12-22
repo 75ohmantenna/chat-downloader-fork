@@ -484,8 +484,9 @@ it with `DownloaderConfig(twitch_client_id=...)` or `--twitch_client_id`.
 An explicit proxy URL takes precedence over environment proxies for both
 Twitch HTTP and IRC. When no explicit proxy is supplied, standard environment
 proxy variables may apply.
-Combining cookies with an effective remote proxy is rejected before a session
-is created; `proxy=""` explicitly opts out of environment proxies.
+With a cookie file, `ChatDownloader` rejects selected non-loopback proxies
+[during construction](python-api-reference.md#downloaderconfig).
+Set `proxy=""` to disable environment proxies.
 
 GraphQL authentication selects `auth-token` cookies only from applicable Twitch
 domain/path/port/expiry scope. Foreign or inapplicable cookies and conflicting

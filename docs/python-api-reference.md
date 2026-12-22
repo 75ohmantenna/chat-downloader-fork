@@ -52,12 +52,16 @@ Important methods:
 
 - `get_chat(...)`: resolve the site from the URL and return a `Chat` object
 - `get_chat_request(request)`: typed entry point that accepts a `ChatRequest`
-- `create_session(...)`: create a session for a site class explicitly
-- `get_session(...)`: return an existing site session if present
-- `clear_cookies()`: clear local and session cookies
-- `set_cookie_value(...)` and `get_cookie_value(...)`: manage cookies before or
-  after site sessions exist; `set_cookie_value` raises `InvalidParameter` for
-  empty, whitespace-padded, or unscoped (no dot) cookie domains
+- `create_session(...)` reuses an open session for the same class unless
+  `overwrite=True`. It replaces closed sessions. A different class with the
+  same cached name raises `TypeError` even with `overwrite=True`.
+- `get_session(...)` returns the cached session for that class, even if
+  closed, or `None` if there is no match.
+- `clear_cookies()` clears current cookies and stops future sessions from
+  loading the configured cookie file.
+- `set_cookie_value(...)` and `get_cookie_value(...)` work before and after
+  session creation. `set_cookie_value` raises `InvalidParameter` for empty or
+  whitespace-padded domains and domains with no dot after removing leading dots.
 - `close()`: close all owned sessions
 
 Use `ChatDownloader` when you want direct control over lifecycle, cookies, or
@@ -204,7 +208,7 @@ finished.
 | --- | --- | --- |
 | `headers` | `None` | Custom HTTP headers |
 | `cookies` | `None` | Path to a UTF-8 Netscape-format cookies file |
-| `proxy` | `None` | HTTP, HTTPS, or SOCKS proxy URL; `InvalidParameter` is raised for unknown schemes, a missing host, or a port outside 1–65535. `None` permits standard environment proxies, and a malformed environment proxy raises `InvalidParameter` when a provider request uses it; `""` disables them. With `cookies`, any effective remote proxy raises `InvalidParameter`, while loopback proxies (`127.0.0.0/8`, `::1`, `localhost`) emit a warning. |
+| `proxy` | `None` | HTTP, HTTPS, or SOCKS proxy URL. `None` allows system proxy settings. `""` disables environment proxies. |
 | `connect_timeout` | `10.0` | TCP connect timeout in seconds. Use a finite positive number. |
 | `read_timeout` | `30.0` | HTTP read timeout in seconds. Use a finite positive number. |
 | `request_profile` | `None` | Optional request-header preset (`youtube_web`, `youtube_android`, `youtube_ios`, `twitch_web`); any other value raises `ValueError` during configuration |
@@ -214,6 +218,27 @@ finished.
 Both timeouts accept integers and floats. Booleans, other types, nonpositive
 values, NaN, infinity, and integers outside the float range raise `ValueError`.
 
+`DownloaderConfig` stores the proxy setting. When `cookies` is not `None`,
+`ChatDownloader` checks proxy hosts once during construction. It checks an
+explicit proxy directly. With `proxy=None` it checks the proxies Requests
+selects for `https://www.youtube.com/`, `https://www.twitch.tv/` and
+`https://kick.com/` regardless of which site you plan to use. An empty proxy
+skips this check.
+
+The downloader raises `InvalidParameter` if any selected host fails the
+loopback check. It logs a warning if it finds one or more proxies and all
+use loopback addresses or `localhost`. This check covers only the settings
+at construction and does not examine other destinations.
+
+A malformed URL can raise `ValueError` during the cookie-file check. Its
+message can include proxy credentials. Redact them before sharing the error.
+
+When a site session opens, explicit proxy URL validation raises
+`InvalidParameter` for an unsupported scheme, missing host or a specified
+port outside 1–65535. If Requests raises `ValueError` on a GET or POST, the
+shared HTTP session checks the effective proxy for that URL. An invalid
+environment proxy can therefore raise `InvalidParameter` at request time.
+
 Helper:
 
 - `as_dict()`: convert the dataclass to the keyword shape accepted by
@@ -221,7 +246,8 @@ Helper:
 
 `headers` is part of the Python API but is handled specially by the CLI through
 `--user-agent` and repeatable `--header "Name: Value"` flags. The CLI normalizes
-header names to title-case (`content-type` → `Content-Type`).
+header names to title-case (`content-type` → `Content-Type`). See the
+[CLI header precedence rules](cli-usage.md#common-flags).
 
 Example:
 

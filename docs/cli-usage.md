@@ -387,9 +387,11 @@ Request control:
 - `--proxy`, `--cookies` — proxy and UTF-8 Netscape-format cookie file. When
   `--proxy` is omitted, standard proxy environment variables apply. An explicit
   proxy URL takes precedence over environment proxies for YouTube and Twitch
-  HTTP requests and Twitch IRC. Cookie authentication rejects an effective
-  remote proxy and warns for a loopback proxy. Pass `--proxy ""` to disable
-  environment proxies explicitly.
+  HTTP requests and Twitch IRC. With `--cookies`, the
+  [startup check](python-api-reference.md#downloaderconfig) rejects a
+  non-loopback explicit proxy or any non-loopback proxy selected from the
+  environment for the three provider roots. It warns when only loopback
+  proxies are selected. Pass `--proxy ""` to disable environment proxies.
   Use `socks5://host:port` to resolve the destination locally or
   `socks5h://host:port` to let the proxy resolve it.
 - `--request_profile` — request-header preset: `youtube_web`,
@@ -415,7 +417,9 @@ Request control:
   and replay requests.
 - `--buffer_size` sets the Twitch IRC receive buffer in bytes and defaults
   to 4096.
-- `--user-agent`, `--header "Name: Value"` (repeatable) — request headers.
+- A nonempty `--user-agent` sets the User-Agent. Repeat `--header "Name: Value"`
+  to set request headers. For each name, the last `--header` wins. A User-Agent set
+  this way overrides `--user-agent` in either argument order.
 
 Kick accepts `--start_time` and `--end_time` for VOD and clip replay URLs.
 In-progress VOD errors suggest using the live channel URL. Nondefault YouTube

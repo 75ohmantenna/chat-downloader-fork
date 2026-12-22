@@ -915,8 +915,9 @@ Status mapping:
 
 The isolated REST transport follows the downloader's proxy configuration. With
 no explicit proxy it also preserves the backend's normal environment-proxy
-behavior; `proxy=""` disables that behavior. Cookie authentication is checked
-against the same effective-proxy safety policy before provider setup.
+behavior. Set `proxy=""` to disable it. When configured with a cookie file,
+`ChatDownloader` rejects selected non-loopback proxies
+[during construction](python-api-reference.md#downloaderconfig).
 
 ## Common Failure Points
 

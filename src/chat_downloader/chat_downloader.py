@@ -106,7 +106,7 @@ class ChatDownloader:
         self._session_pool.sessions = value
 
     def clear_cookies(self) -> None:
-        """Clear cookies for this downloader and all its site sessions."""
+        """Clear cookies and stop future sessions from loading the cookie file."""
         self._session_pool.clear_cookies()
 
     def set_cookie_value(
@@ -206,10 +206,13 @@ class ChatDownloader:
         *,
         overwrite: bool = False,
     ) -> BaseChatDownloader:
-        """Create a downloader-class session, reusing it unless overwrite=True.
+        """Reuse an open session for this class unless ``overwrite=True``.
+
+        A closed session is replaced on the next call.
 
         Raises:
-            TypeError: The class is not a valid downloader class.
+            TypeError: The class is invalid or a different cached class has
+                the same name.
         """
         return self._session_pool.create(chat_downloader_class, overwrite=overwrite)
 
@@ -217,7 +220,7 @@ class ChatDownloader:
         self,
         chat_downloader_class: type[BaseChatDownloader],
     ) -> BaseChatDownloader | None:
-        """Get an existing session for a downloader class, or None."""
+        """Return the cached session for this class, even if closed, or None."""
         return self._session_pool.get(chat_downloader_class)
 
     def close(self) -> None:

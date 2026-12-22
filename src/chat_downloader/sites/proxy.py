@@ -105,7 +105,8 @@ class ProxyConfig:
 def parse_proxy_url(proxy_url: str) -> ProxyConfig:
     """Parse and validate a configured proxy URL.
 
-    Errors omit the URL and its parse failure, which can carry credentials.
+    The InvalidParameter messages omit the URL. A ValueError from urlparse
+    propagates and can include credentials from the proxy address.
     """
     parsed = urlparse(proxy_url)
     scheme = parsed.scheme.lower()

@@ -54,7 +54,7 @@ _DEFAULT_SESSION_HEADERS = {
 
 
 def _validate_cookie_domain(domain: str) -> None:
-    """Reject empty or unscoped cookie domains."""
+    """Require an unpadded domain with a dot after removing leading dots."""
     normalized_domain = domain.strip()
     if (
         normalized_domain != domain
@@ -136,8 +136,8 @@ def get_scoped_cookie(
     values = {cookie.value for cookie in matches}
     if len(values) != 1:
         return None
-    # Equal values need no jar-order tie breaker. Prefer the narrowest scope so
-    # derived cookies never broaden an otherwise identical credential.
+    # Prefer longer paths and domain strings among equal values. These
+    # preferences do not guarantee the narrowest scope across all attributes.
     return min(
         matches,
         key=lambda cookie: (

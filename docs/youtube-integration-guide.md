@@ -739,9 +739,9 @@ updates are logged without the identifier value.
 
 `client_auth.py` handles SAPISIDHASH-style authorization when suitable cookies
 are available. Header values are sanitized before they appear in debug logs.
-Cookie-authenticated sessions reject effective remote proxies, including
-proxies inherited from the environment. A loopback proxy emits a warning;
-`proxy=""` explicitly disables environment proxies.
+With a cookie file, `ChatDownloader` rejects selected non-loopback proxies
+[during construction](python-api-reference.md#downloaderconfig).
+Set `proxy=""` to disable environment proxies.
 
 Authentication cookies must apply to the YouTube origin, path, port, and
 transport and must not be expired. Conflicting applicable values are not used.

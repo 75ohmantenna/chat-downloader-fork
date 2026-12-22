@@ -127,8 +127,10 @@ def _rename_default_argument_groups(parser: argparse.ArgumentParser) -> None:
 
 
 def _build_request_headers(args_dict: dict[str, Any]) -> dict[str, str]:
-    """Assemble explicit --user-agent/--header overrides (later wins).
+    """Apply a nonempty --user-agent before the --header pairs.
 
+    The last --header for each normalized name wins, regardless of where
+    --user-agent appeared on the command line.
     Remove ``user_agent`` and ``headers_list`` from args_dict before forwarding
     to :func:`run`. The session applies request profiles.
     """
