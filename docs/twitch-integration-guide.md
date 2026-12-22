@@ -516,9 +516,11 @@ These are structural offline checks; no network access is required.
 For a bounded clean-run inspection of ordinary IRC traffic, enable
 `CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES=1`,
 `CHAT_DOWNLOADER_CAPTURE_TWITCH_IRC_FRAMES=1`, and debug logging. The first
-three successfully parsed raw IRC frames are sanitized and captured across the
-entire live run, including reconnects. This explicit second opt-in is required
-because valid frames contain ordinary public chat data.
+three successfully parsed raw IRC frames each get one capture attempt across
+the live run, including reconnects. Attempts count even when no file is
+written. The backend accepts at most three distinct sanitized payloads for
+this label across runs in the same process and directory. This second opt-in
+is required because valid frames contain ordinary public chat data.
 Sample redaction processes IRC tag values individually so redacting one value
 preserves neighboring tags and the frame terminator.
 
@@ -545,10 +547,11 @@ opaque key. Labels and in-memory keys are length-bounded and path-safe. Raw
 frames remain sanitized and retain their original `\r\n` terminator.
 
 The per-run sampler attempts at most 12 distinct event keys across all
-reconnects. A failed write is retried once for that key, for at most 24 backend
-capture attempts, and a key is considered captured only after the backend
-returns a path. The shared backend adds a 12-sample group limit scoped to the
-current process and absolute output directory. Consequently, a later run in
+reconnects. Each key takes a slot on its first attempt. If the backend returns
+no path, the sampler tries once more on the next frame with that key. It uses
+that new frame. This allows at most 24 attempts for event keys, plus the
+separate text attempts below. The backend limits the group to 12 samples per
+process and absolute output directory. Consequently, a later run in
 the same process that reuses that directory may have fewer than 12 group slots
 available; 12 is a ceiling, not a guaranteed fresh allowance. The backend's
 per-label `sample_limit=1` persists at that same scope: an exact payload from a
@@ -628,11 +631,10 @@ setup plus final output shutdown can make the command's total wall time longer
 than four minutes.
 
 JSONL is the lossless record for checking message types and provider metadata,
-while TXT verifies user-visible formatting. The raw-frame options capture only
-the first three successfully parsed IRC frames, the first frame for up to 12
-distinct event keys, and up to three frames each for emote text and replies.
-They do not capture the entire conversation. Review captured public chat
-data before sharing it.
+while TXT verifies user-visible formatting. The raw-frame options can retain
+up to 21 samples under the [limits above](#clean-run-raw-frame-sampling). Several
+labels can cover the same frame. Review captured public chat data before
+sharing it.
 
 Use `--message_groups all` for this output inspection because Twitch's default
 `messages` group emits ordinary chat messages but omits known system and

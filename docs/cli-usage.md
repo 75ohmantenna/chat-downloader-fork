@@ -458,33 +458,24 @@ Debug and automation:
   Redirected stderr stays plain text so offline inspectors can read its summaries.
   Each CLI invocation uses its current stderr. `--logging none` disables its
   console diagnostics, including warnings from the HTTP transport.
-- With `CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES=1`, Kick captures bounded,
-  sanitized samples for unknown or malformed REST/Pusher payloads; see the
-  Kick integration guide for storage and review guidance.
-- With both that setting and
-  `CHAT_DOWNLOADER_CAPTURE_YOUTUBE_RESPONSES=1`, YouTube captures the first
-  three structurally valid continuation responses for clean-run schema review.
-- With both that setting and
-  `CHAT_DOWNLOADER_CAPTURE_TWITCH_IRC_FRAMES=1`, Twitch captures the first
-  three successfully parsed raw IRC frames for clean-run schema review.
-- With both that setting and
-  `CHAT_DOWNLOADER_CAPTURE_TWITCH_IRC_EVENT_FRAMES=1`, Twitch captures one
-  successfully parsed raw IRC frame per known normalized message type, with an
-  unknown-type raw-action fallback, up to 12 event keys across reconnects. Raw
-  `msg-id` recognition prevents normalized-looking unknowns from aliasing known
-  events. Unknown action labels are opaque and hash only sanitized action
-  identities, keeping provider and credential fragments out of paths and
-  capture-path logs.
-  Backend group and per-label quotas are shared per process and output
-  directory, so later runs can retain fewer or reuse only an exact prior
-  payload. The event mode also has independent quotas for emote-bearing text
-  and replies. Capture precedes live deduplication and output filtering. See
-  the [Twitch sampling limits](twitch-integration-guide.md#clean-run-raw-frame-sampling)
-  for the combined quota and drift samples.
-- With both that setting and `CHAT_DOWNLOADER_CAPTURE_KICK_FRAMES=1`, Kick also
-  captures the first three successfully parsed samples per normalized event
-  type and source for clean-run schema review. WebSocket frames and public REST
-  snapshots use separate sample labels.
+- To sample unexpected provider data, enable `--logging debug` and set
+  `CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES=1`. See the
+  [storage requirements](development-workflow-guide.md#debug-sample-capture).
+  Samples can contain public chat data. To sample successfully parsed
+  traffic, also set the relevant flag below. Repeated payloads can reuse
+  files. Failed writes consume attempts.
+  - `CHAT_DOWNLOADER_CAPTURE_YOUTUBE_RESPONSES=1` samples up to the first
+    three structurally valid continuation responses per retrieval run.
+  - `CHAT_DOWNLOADER_CAPTURE_TWITCH_IRC_FRAMES=1` samples up to the first
+    three successfully parsed raw IRC frames across reconnects.
+  - `CHAT_DOWNLOADER_CAPTURE_TWITCH_IRC_EVENT_FRAMES=1` samples up to 12
+    distinct event keys across reconnects, with separate limits for
+    emote-bearing text and replies. See the
+    [Twitch sampling rules](twitch-integration-guide.md#clean-run-raw-frame-sampling).
+  - `CHAT_DOWNLOADER_CAPTURE_KICK_FRAMES=1` allows three attempts per
+    event type and source, with separate limits for replies, emotes and
+    badges. See the
+    [Kick sampling rules](kick-integration-guide.md#debug-sample-capture).
 - YouTube continuation polls report separate processed-action and
   emitted-message counts. Non-emitting actions are aggregated by bounded
   reason: known ignored controls or renderers, unparsed actions, invalid

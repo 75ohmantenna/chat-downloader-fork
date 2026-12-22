@@ -641,9 +641,9 @@ CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES=1 \
 chat_downloader "https://www.youtube.com/watch?v=QBFiiEVBWvE" --logging debug
 ```
 
-For clean-run diagnosis, YouTube can also capture the first three structurally
-valid continuation responses from each retrieval run. This requires a separate
-explicit opt-in because successful responses contain ordinary public chat data:
+For clean-run diagnosis, YouTube can attempt to capture the first three
+structurally valid continuation responses per retrieval run. This requires a
+separate opt-in because successful responses contain ordinary public chat data.
 
 ```bash
 CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES=1 \
@@ -658,10 +658,10 @@ structurally incomplete response bodies are not classified or captured as
 successful responses.
 
 Callers with several related anomaly labels can also provide `sample_group`
-and `group_limit` to enforce a second aggregate bound. Kick uses this for
-unsupported Pusher event names: each event name can retain up to three unique
-samples while the entire unknown-event group remains capped at ten. A noisy
-event therefore cannot consume another event name's individual quota.
+and `group_limit` to enforce an aggregate bound. Use distinct normalized names
+for groups and labels. See the
+[Kick event quotas](kick-integration-guide.md#debug-sample-capture) for an
+example where different inputs share a quota.
 
 Snapshots default to a temporary directory. Set
 `CHAT_DOWNLOADER_DEBUG_SAMPLE_DIR` to choose a stable location. Review captures
@@ -670,10 +670,11 @@ automatically trusted fixture.
 
 On supported POSIX systems, the capture directory must be owned by the current
 user with mode `0700`; sample files use mode `0600`. Capture rejects symbolic
-links, unexpected file types, foreign ownership, and broader permissions rather
-than risk exposing or redirecting diagnostic data. If secure directory-relative
-no-follow creation is unavailable, capture fails closed and logs a warning
-instead of writing through a path-based fallback.
+links, unexpected file types, foreign ownership and other permission modes.
+With sampling enabled, retrieval checks the directory before opening a site
+session. An unsafe directory or missing secure directory-relative no-follow
+support can stop retrieval here. Later sample I/O errors cause a warning
+and `capture_debug_sample()` returns `None`.
 Samples are staged privately and published atomically without replacement only
 after the complete file is synchronized. Publication requires same-filesystem
 hard-link support. Reusing a deterministic filename validates the stored bytes
@@ -686,8 +687,8 @@ or verified existing sample retains its label and group quota slots even if
 persistence confirmation fails; capture still warns and returns no successful
 path.
 
-Capture sanitization recursively removes known cookie, proxy, token, and API
-key fields. It also treats custom header names containing authentication,
+Capture sanitization recursively masks values in known cookie, proxy, token
+and API key fields. It also treats custom header names containing authentication,
 credential, secret, or token markers—and values using common authentication
 schemes—as sensitive. Provider `key`/`value` and `name`/`value` entries redact the
 value when either semantic label is sensitive. Review remains mandatory because
@@ -695,53 +696,21 @@ provider payloads can introduce new secret-bearing shapes. Successful YouTube
 samples also retain public chat contents after credential sanitization, so review
 them before sharing.
 
-Twitch supports clean-run IRC inspection with
-`CHAT_DOWNLOADER_CAPTURE_TWITCH_IRC_FRAMES=1`. Combined with the shared capture
-flag and debug logging, it captures at most the first three raw IRC frames that
-successfully parse. The per-run attempt cap spans reconnects and preserves the
-original `\r\n` terminator so reviewed samples can be promoted directly into
-live-event fixtures.
+With debug logging and the shared capture flag enabled, these additional
+flags sample parsed frames before live deduplication and message filtering.
+Attempts span reconnects and count even when a write fails. Repeated payloads
+can reuse files. The shared limits apply across runs in the same process and
+output directory.
 
-For event-diverse Twitch inspection, use
-`CHAT_DOWNLOADER_CAPTURE_TWITCH_IRC_EVENT_FRAMES=1`. It captures the first
-successfully parsed raw frame for each known normalized message type, or for a
-bounded, collision-resistant raw-action fallback when the parsed type is
-unknown. A message key requires a recognized raw `msg-id`; normalized-looking
-unknown values use the action fallback. Without `msg-id`, only known raw actions
-can use the parsed normalized type. Unknown raw actions are sanitized before
-hashing and use opaque labels, preventing provider or credential fragments from
-entering filenames and capture logs. The fixed per-run limit is 12 attempted
-event keys across reconnects, with one successful sample per key and one retry
-after a failed write. The backend separately caps this sample group and each
-label per process and output directory; later runs may retain fewer than 12. An
-exact prior payload can reuse its path, but a different payload for that label
-is rejected even with free group slots. Labels and in-memory keys are path-safe
-and length-bounded; payloads use the same sanitization and retain `\r\n`.
-The event mode also reserves three attempts each for emote-bearing text and
-replies, under fixed `text-shape-emotes` and `text-shape-in-reply-to` labels.
-These six attempts are independent of the event-key quota, span reconnects,
-and run before filtering and deduplication. Failed writes consume an attempt.
-Both modes run before live deduplication and output filtering. See the
-[Twitch sampling limits](twitch-integration-guide.md#clean-run-raw-frame-sampling)
-for the combined quota and drift samples.
-
-Kick supports the equivalent clean-run workflow with
-`CHAT_DOWNLOADER_CAPTURE_KICK_FRAMES=1`. Combined with the shared capture flag
-and debug logging, it captures at most the first three successfully parsed
-frames per normalized event type and source. WebSocket frames use
-`kick-websocket-frame-` labels, and synthetic frames from public REST snapshots
-use `kick-rest-snapshot-` labels. These per-run attempt caps span reconnects
-and exclude control, unknown, and malformed frames.
-
-Replies, emote-bearing text, and badge-bearing text each have an additional
-independent three-attempt quota under `text-shape-in-reply-to`,
-`text-shape-emotes`, and `text-shape-badges` labels. Shape detection uses the
-normalized reply, emote, and author-badge fields. These quotas add at most nine
-samples per run; overlapping shapes can capture the same frame under multiple
-labels. All quotas span reconnects, run before deduplication and message
-filtering, and retain the shared capture opt-in, redaction, and private-file
-requirements. Failed writes consume an attempt. Shared per-label limits can
-reduce the number of new samples when reusing a directory in one process.
+- `CHAT_DOWNLOADER_CAPTURE_TWITCH_IRC_FRAMES=1` makes one attempt for each of
+  the first three parsed IRC frames. `CHAT_DOWNLOADER_CAPTURE_TWITCH_IRC_EVENT_FRAMES=1`
+  uses event keys and separate text quotas. Both retain the `\r\n` terminator.
+  See the [Twitch rules](twitch-integration-guide.md#clean-run-raw-frame-sampling)
+  for limits, key selection and the second attempt on a later matching frame.
+- `CHAT_DOWNLOADER_CAPTURE_KICK_FRAMES=1` allows up to three attempts per
+  normalized event type and source. See the
+  [Kick rules](kick-integration-guide.md#debug-sample-capture) for the labels,
+  separate text quotas and anomaly sampling.
 
 The logging handler applies the same structured and string redaction to project
 messages, exception text, and stack information. It redacts credentials in

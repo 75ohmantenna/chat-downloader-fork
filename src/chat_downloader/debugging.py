@@ -236,7 +236,7 @@ def set_log_level(level: str) -> None:
 
 
 def disable_logger() -> None:
-    """Disable all chat-downloader loggers, suppressing all output."""
+    """Disable the configured package and urllib3 logger objects."""
     for configured_logger in loggers:
         configured_logger.disabled = True
 

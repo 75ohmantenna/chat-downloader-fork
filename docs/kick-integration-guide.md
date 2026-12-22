@@ -250,11 +250,12 @@ the edges of the window.
 - `parsing/events.py`: public frame dispatch. Maps raw event names to
   normalized message types via `EVENT_NAME_MAP`, then to parser functions via
   `_PARSER_DISPATCH`. Decodes Kick's double-encoded `data` field. Control
-  frames are omitted from output; unknown events are captured when explicitly
-  enabled, debug-logged by name, and skipped; a `pusher:error` frame raises
-  `KickError`. Live parsing expands compact subscriptions, gifted subscriptions
-  and hosts. It supplies namespaced receive-time IDs for chat clears without
-  IDs, empty-array pin clears and poll state events without IDs.
+  frames are omitted from output. Unknown event names are logged at debug
+  level, eligible for [sampling](#debug-sample-capture) and skipped. A
+  `pusher:error` frame raises `KickError`. Live parsing expands compact
+  subscriptions, gifted subscriptions and hosts. It supplies namespaced
+  receive-time IDs for chat clears without IDs, empty-array pin clears and
+  poll state events without IDs.
 - `parsing/messages.py`: chat-message normalization for both live
   `ChatMessageEvent` payloads and preloaded history (same shape); badge and
   timestamp handling, including reply context from object- or string-encoded
@@ -961,8 +962,8 @@ CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES=1 \
 chat_downloader "https://kick.com/xqc" --logging debug
 ```
 
-For clean-run schema review, a second explicit opt-in captures the first three
-successfully parsed samples per normalized event type and source. WebSocket
+For clean-run schema review, a second opt-in allows three capture attempts
+per normalized event type and source for successfully parsed frames. WebSocket
 frames use `kick-websocket-frame-` labels, and synthetic frames from public
 REST snapshots use `kick-rest-snapshot-` labels. Per-run attempt bounds
 survive reconnects and exclude Pusher control, unknown, and malformed frames.
@@ -970,8 +971,9 @@ survive reconnects and exclude Pusher control, unknown, and malformed frames.
 Replies, emote-bearing text, and badge-bearing text each have an additional
 independent three-attempt quota under `text-shape-in-reply-to`,
 `text-shape-emotes`, and `text-shape-badges` labels. Shape detection uses the
-normalized reply, emote, and author-badge fields. These quotas add at most nine
-samples per run; overlapping shapes can capture the same frame under multiple
+normalized reply, emote, and author-badge fields. These quotas add up to nine
+attempts per source per run. The current REST snapshots carry public state
+and viewer counts. A single WebSocket text frame can qualify under multiple
 labels. All quotas span reconnects, run before deduplication and message
 filtering, and retain the shared capture opt-in, redaction, and private-file
 requirements. Failed writes consume an attempt. Shared per-label limits can
@@ -991,16 +993,25 @@ this directory before opening a provider session. Existing directories must be
 owned by the current user, have mode `0700`, and not be symlinks; an unsafe
 directory stops retrieval with an actionable error before sampling quotas are
 consumed. Missing directories are created privately. Each write still checks
-directory and file safety. Most anomaly labels capture at most ten unique
-payloads per process and directory. Unsupported event names use isolated
-three-sample labels plus a ten-sample aggregate cap, so a noisy event cannot
-hide a different event name.
-Successful frame capture attempts at most three payloads per normalized event
-type and source in each retrieval run. The labels identify the event type and
-source without opening the file. The shared sanitizer redacts
-credential-bearing fields and sensitive URL or labeled values before secure
-`0600` files are written. Samples can still contain public chat content, so
-review them before sharing or promoting one into `tests/fixtures/kick/`.
+directory and file safety. Most anomaly labels allow ten unique payloads per
+process and directory.
+
+For unsupported event names, the label uses the part after the last backslash.
+The sampler lowercases the label, replaces runs outside `a-z` and `0-9` with a
+hyphen and strips leading and trailing hyphens. Names with the same nonempty
+normalized suffix share a three-sample limit. The group has ten slots in
+total, shared with missing and non-string event names.
+
+If the suffix disappears during normalization, the label and group both use
+`kick-unknown-event`. Each new sample needs two slots in the same counter,
+one for the group and one for the label. The label limits that counter to
+three during this check, so at most one such sample can be saved. Two slots
+already in use block it entirely.
+
+The shared sanitizer masks known sensitive values before writing private
+`0600` files. Filenames can include normalized event names and samples can
+contain public chat content. Check both filenames and contents before sharing
+or promoting a sample into `tests/fixtures/kick/`.
 
 Compact live `StreamHostEvent` payloads carry `host_username`, `number_viewers`,
 `chatroom_id`, and optional `optional_message` without an event ID. Valid shapes

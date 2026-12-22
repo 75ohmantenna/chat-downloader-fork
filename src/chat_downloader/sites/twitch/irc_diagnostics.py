@@ -298,7 +298,7 @@ def _event_capture_key(
 
 
 class _EventDiverseIrcFrameCapture:
-    """Capture one sanitized raw frame per bounded Twitch event key."""
+    """Limit event-key samples and text-shape attempts across reconnects."""
 
     def __init__(self) -> None:
         self._enabled = (
@@ -345,7 +345,7 @@ class _EventDiverseIrcFrameCapture:
         raw_action: str,
         raw_tags: str,
     ) -> None:
-        """Capture the first frame for one normalized, bounded event key."""
+        """Sample this frame if eligible, allowing two attempts per event key."""
         if not self._enabled:
             return
 

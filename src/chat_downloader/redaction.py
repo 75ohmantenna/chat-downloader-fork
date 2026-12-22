@@ -563,11 +563,11 @@ def capture_debug_sample(
     Capture requires debug logging and a truthy
     ``CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES`` environment variable.
 
-    ``sample_limit`` bounds unique payloads per label/directory in this process;
-    ``sample_group``/``group_limit`` additionally bound samples across labels
-    without making them compete for individual limits. Set ``skip_redundant``
-    to skip work once a quota is full and skip revalidating samples already
-    published in this process.
+    ``sample_limit`` bounds unique payloads per normalized label and absolute
+    directory path in this process. Use ``sample_group`` and ``group_limit``
+    for an aggregate limit. Labels and groups share the same normalized keys.
+    With ``skip_redundant``, a full quota or a previously published payload
+    under a bounded key can return None without rechecking the file.
     """
     if not _debug_sample_capture_enabled():
         return None
