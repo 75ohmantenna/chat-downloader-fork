@@ -605,6 +605,32 @@ def test_clip_bounds_are_relative_clamped_and_do_not_mutate_request(mobile, curs
         client.fetch_mobile_clip_metadata.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("mobile", "start", "end", "cursor"),
+    [
+        (False, 1.0, 10.0, "1787093674000000"),
+        (True, 1.0000004, 10.0000004, "1787093672000000"),
+    ],
+)
+def test_clip_window_precision_tracks_the_selected_origin(mobile, start, end, cursor):
+    client = _client()
+    if mobile:
+        client.fetch_clip_metadata.side_effect = KickError("web unavailable")
+    request = ChatRequest(start_time=1.0000004, end_time=10.0000004)
+    chat = _get_chat(client, request=request)
+
+    # Web offsets come from the bounded VOD datetimes. Mobile keeps the
+    # requested offsets even when the transport window rounds to microseconds.
+    assert (chat.start_time, chat.duration) == (start, 9.0)
+    assert chat._request_window == {
+        "start_time": start,
+        "end_time": end,
+        "time_basis": "clip",
+    }
+    assert list(chat) == []
+    client.fetch_message_page.assert_called_once_with("1227772", cursor=cursor)
+
+
 def test_clip_bounds_beyond_duration_yield_no_endpoint_messages():
     client = _client()
     client.fetch_message_page.return_value = message_page(
@@ -635,7 +661,15 @@ def test_clip_source_vod_window(changes, error):
     else:
         chat = _get_chat(client)
         assert chat.duration == 30
+        assert chat._request_window == {
+            "start_time": 0,
+            "end_time": 30,
+            "time_basis": "clip",
+        }
         assert list(chat) == []
+        client.fetch_message_page.assert_called_once_with(
+            "1227772", cursor="1787093694000000"
+        )
 
 
 def test_resolve_clip_metadata_accepts_zero_offset():

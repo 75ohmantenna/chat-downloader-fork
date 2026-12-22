@@ -23,7 +23,6 @@ from chat_downloader.utils.json_types import (
     get_int,
     get_str,
 )
-from chat_downloader.utils.time_utils import ensure_seconds
 
 from .constants import (
     MOBILE_CLIP_MAX_DURATION_SECONDS,
@@ -34,7 +33,7 @@ from .constants import (
 from .errors import KickCountryBlocked, KickError, KickVideoRestricted
 from .history import _epoch_microseconds
 from .replay_service import ReplaySource
-from .replay_window import _apply_request_window
+from .replay_window import _apply_request_window, _clamp_request_offsets
 from .request_retry import fetch_with_retry
 from .vod_metadata import (
     _reject_live_vod,
@@ -375,19 +374,6 @@ def _fetch_clip_metadata(
         )
 
 
-def _apply_clip_request_window(
-    metadata: _ClipMetadata | _MobileClipMetadata,
-    request: ChatRequest,
-) -> tuple[float, float]:
-    """Resolve caller bounds relative to the clip and clamp to its duration."""
-    start = cast("float", ensure_seconds(request.start_time, 0.0))
-    end = cast("float", ensure_seconds(request.end_time, metadata.duration))
-    return (
-        min(max(start, 0.0), metadata.duration),
-        min(max(end, 0.0), metadata.duration),
-    )
-
-
 def _resolve_clip_source_vod_window(
     data: JSONDict,
     username: str,
@@ -447,59 +433,38 @@ def get_clip_chat(
     if isinstance(transport, dict):
         diagnostics["transport"] = transport
     if isinstance(resolved, tuple):
-        mobile, origin = resolved
-        clip_start, clip_end = _apply_clip_request_window(mobile, request)
-        start_dt = origin + timedelta(seconds=clip_start)
-        end_dt = origin + timedelta(seconds=clip_end)
-        log("info", f"Clip time window: {start_dt} to {end_dt}")
-        chat = Chat(
-            ReplaySource(
-                mobile.channel_id,
-                start_dt,
-                end_dt,
-                request,
-                api_client=api_client,
-                origin=origin,
-                diagnostics=diagnostics,
-            ),
-            diagnostics=diagnostics,
-            title=mobile.title or username,
-            duration=max(0.0, (end_dt - start_dt).total_seconds()),
-            status="completed",
-            video_type="clip",
-            start_time=clip_start,
-            id=clip_id,
+        mobile, clip_origin = resolved
+        channel_id = mobile.channel_id
+        title = mobile.title or username
+        source_request = request
+        relative_start, relative_end = _clamp_request_offsets(request, mobile.duration)
+        start_dt = clip_origin + timedelta(seconds=relative_start)
+        end_dt = clip_origin + timedelta(seconds=relative_end)
+    else:
+        metadata = resolved
+        clip_start, clip_end = _clamp_request_offsets(request, metadata.duration)
+        channel_id, _chatroom_id, source_title, vod_start, vod_end = cast(
+            "tuple[str, str, str, datetime, datetime]",
+            vod_window,
         )
-        chat._recording_start_time = _epoch_microseconds(origin)
-        chat._request_window = {
-            "start_time": clip_start,
-            "end_time": clip_end,
-            "time_basis": "clip",
-        }
-        return chat
+        if channel_id != metadata.channel_id:
+            msg = f"Kick clip {clip_id!r} channel does not match its source VOD."
+            raise KickError(msg)
 
-    metadata = resolved
-    clip_start, clip_end = _apply_clip_request_window(metadata, request)
-    channel_id, _chatroom_id, source_title, vod_start, vod_end = cast(
-        "tuple[str, str, str, datetime, datetime]",
-        vod_window,
-    )
-    if channel_id != metadata.channel_id:
-        msg = f"Kick clip {clip_id!r} channel does not match its source VOD."
-        raise KickError(msg)
+        source_duration = max(0.0, (vod_end - vod_start).total_seconds())
+        if metadata.start_offset > source_duration:
+            msg = f"Kick clip {clip_id!r} starts outside its source VOD."
+            raise KickError(msg)
 
-    source_duration = max(0.0, (vod_end - vod_start).total_seconds())
-    if metadata.start_offset > source_duration:
-        msg = f"Kick clip {clip_id!r} starts outside its source VOD."
-        raise KickError(msg)
-
-    source_request = request.with_updates(
-        start_time=metadata.start_offset + clip_start,
-        end_time=metadata.start_offset + clip_end,
-    )
-    start_dt, end_dt = _apply_request_window(vod_start, vod_end, source_request)
-    clip_origin = vod_start + timedelta(seconds=metadata.start_offset)
-    relative_start = max(0.0, (start_dt - clip_origin).total_seconds())
+        source_request = request.with_updates(
+            start_time=metadata.start_offset + clip_start,
+            end_time=metadata.start_offset + clip_end,
+        )
+        start_dt, end_dt = _apply_request_window(vod_start, vod_end, source_request)
+        clip_origin = vod_start + timedelta(seconds=metadata.start_offset)
+        relative_start = max(0.0, (start_dt - clip_origin).total_seconds())
+        relative_end = max(0.0, (end_dt - clip_origin).total_seconds())
+        title = metadata.title or source_title
 
     log("info", f"Clip time window: {start_dt} to {end_dt}")
     chat = Chat(
@@ -513,7 +478,7 @@ def get_clip_chat(
             diagnostics=diagnostics,
         ),
         diagnostics=diagnostics,
-        title=metadata.title or source_title,
+        title=title,
         duration=max(0.0, (end_dt - start_dt).total_seconds()),
         status="completed",
         video_type="clip",
@@ -523,7 +488,7 @@ def get_clip_chat(
     chat._recording_start_time = _epoch_microseconds(clip_origin)
     chat._request_window = {
         "start_time": relative_start,
-        "end_time": max(0.0, (end_dt - clip_origin).total_seconds()),
+        "end_time": relative_end,
         "time_basis": "clip",
     }
     return chat

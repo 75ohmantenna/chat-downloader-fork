@@ -23,6 +23,18 @@ def _bump(state: dict[str, object], key: str, count: int = 1) -> None:
     state[key] = cast("int", state.get(key, 0)) + count
 
 
+def _clamp_request_offsets(
+    request: ChatRequest, duration: float
+) -> tuple[float, float]:
+    """Clamp relative offsets to a clip or recording before converting to UTC."""
+    start_offset = cast("float", ensure_seconds(request.start_time, 0.0))
+    end_offset = cast("float", ensure_seconds(request.end_time, duration))
+    return (
+        min(max(start_offset, 0.0), duration),
+        min(max(end_offset, 0.0), duration),
+    )
+
+
 def _apply_request_window(
     vod_start_dt: datetime,
     vod_end_dt: datetime,
@@ -30,11 +42,7 @@ def _apply_request_window(
 ) -> tuple[datetime, datetime]:
     """Apply request-relative offsets to a VOD's absolute time window."""
     duration = max(0.0, (vod_end_dt - vod_start_dt).total_seconds())
-    start_offset = cast("float", ensure_seconds(request.start_time, 0.0))
-    end_offset = cast("float", ensure_seconds(request.end_time, duration))
-
-    bounded_start = min(max(start_offset, 0.0), duration)
-    bounded_end = min(max(end_offset, 0.0), duration)
+    bounded_start, bounded_end = _clamp_request_offsets(request, duration)
     return (
         vod_start_dt + timedelta(seconds=bounded_start),
         vod_start_dt + timedelta(seconds=bounded_end),
