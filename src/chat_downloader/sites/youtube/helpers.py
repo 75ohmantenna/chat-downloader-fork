@@ -12,7 +12,6 @@ from chat_downloader.errors import ParsingError
 from chat_downloader.utils.dict_utils import multi_get
 from chat_downloader.utils.json_types import get_dict, get_list, get_str
 
-from .client_auth import _generate_sapisidhash_header
 from .client_context import _generate_headers, _get_innertube_context
 from .client_requests_continuation import _get_continuation_info
 from .constants_patterns import _YT_HOME
@@ -75,12 +74,7 @@ def _browse_api_headers(
     context = get_dict(continuation_params, "context")
     if context:
         request_ytcfg["INNERTUBE_CONTEXT"] = copy.deepcopy(context)
-    return _generate_headers(
-        request_ytcfg,
-        downloader,
-        _YT_HOME,
-        _generate_sapisidhash_header,
-    )
+    return _generate_headers(request_ytcfg, downloader)
 
 
 def _update_browse_visitor_data(

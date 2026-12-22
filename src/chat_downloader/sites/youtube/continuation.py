@@ -29,9 +29,9 @@ from chat_downloader.utils.json_types import get_dict, get_int, get_str
 from chat_downloader.utils.time_utils import ensure_seconds
 from chat_downloader.utils.timed_generator import polling_sleep
 
-from .client_auth import _generate_sapisidhash_header
 from .client_context import (
     _MANAGED_API_HEADER_NAMES,
+    _auth_headers,
     _generate_headers,
     _get_innertube_context,
     apply_request_profile_to_innertube_context,
@@ -39,7 +39,6 @@ from .client_context import (
 )
 from .client_requests_continuation import _get_continuation_info
 from .constants_patterns import (
-    _YT_HOME,
     _YT_MAX_NO_PROGRESS_POLLS,
     _YT_MAX_PROFILE_FALLBACKS,
     YOUTUBE_DEBUG_SAMPLE_GROUP_LIMIT,
@@ -339,14 +338,16 @@ class _ContinuationLoop:
 
     # -- setup --------------------------------------------------------------
 
-    def _apply_session_headers(self, init_page: str) -> None:
-        """Install the InnerTube auth and content-type headers on the session."""
+    def _replace_api_headers(self) -> None:
+        """Replace managed headers for the active profile and current cookies."""
         self.downloader.replace_session_headers(
-            _generate_headers(
-                self.ytcfg, self.downloader, _YT_HOME, _generate_sapisidhash_header
-            ),
+            _generate_headers(self.ytcfg, self.downloader),
             _MANAGED_API_HEADER_NAMES,
         )
+
+    def _apply_session_headers(self, init_page: str) -> None:
+        """Install the API headers and the initial page's request headers."""
+        self._replace_api_headers()
         self.downloader.update_session_headers(
             {"content-type": "application/json", "referer": init_page},
         )
@@ -442,9 +443,9 @@ class _ContinuationLoop:
 
     def _refresh_continuation_auth(self) -> None:
         """Refresh cookie-derived headers before a continuation request."""
-        auth = _generate_sapisidhash_header(self.downloader, _YT_HOME, self.ytcfg)
-        headers = {"authorization": auth, "x-origin": _YT_HOME} if auth else {}
-        self.downloader.replace_session_headers(headers, {"authorization", "x-origin"})
+        self.downloader.replace_session_headers(
+            _auth_headers(self.ytcfg, self.downloader), {"authorization", "x-origin"}
+        )
 
     def _handle_continuation_response(
         self,
@@ -545,15 +546,7 @@ class _ContinuationLoop:
         )
         if active_profile == previous_profile:
             return True
-        self.downloader.replace_session_headers(
-            _generate_headers(
-                self.ytcfg,
-                self.downloader,
-                _YT_HOME,
-                _generate_sapisidhash_header,
-            ),
-            _MANAGED_API_HEADER_NAMES,
-        )
+        self._replace_api_headers()
         return True
 
     def _parse_continuation(self, yt_info: JSONDict) -> ContinuationParseResult:

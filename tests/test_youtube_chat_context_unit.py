@@ -2,20 +2,30 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from contextlib import closing
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from chat_downloader.errors import InvalidParameter, NoContinuation
+from chat_downloader.errors import (
+    IncompleteContinuationError,
+    InvalidParameter,
+    NoContinuation,
+)
 from chat_downloader.models import ChatRequest
 from chat_downloader.request_profiles import REQUEST_PROFILE_INNERTUBE_CONTEXTS
 from chat_downloader.sites.filters import TimeRangeFilter
+from chat_downloader.sites.youtube.client_auth import _generate_sapisidhash_header
 from chat_downloader.sites.youtube.continuation import (
     _build_continuation_urls,
     _build_message_filters,
     _ContinuationLoop,
 )
-from tests.youtube_third_helpers import Downloader, returns, video_info
+from chat_downloader.sites.youtube.extractor import YouTubeChatDownloader
+from tests.youtube_third_helpers import Downloader, response, returns, video_info
+
+if TYPE_CHECKING:
+    from chat_downloader.utils.json_types import JSONDict
 
 URL = "https://www.youtube.com/watch?v=abc"
 
@@ -31,7 +41,7 @@ def _loop(owner=None, info=None, config=None, **params):
 
 def _patch_http(monkeypatch, *, headers=None, innertube=True):
     returns(monkeypatch, "continuation._generate_headers", headers or {})
-    returns(monkeypatch, "continuation._generate_sapisidhash_header", None)
+    returns(monkeypatch, "client_context._generate_sapisidhash_header", None)
     if innertube:
         returns(monkeypatch, "continuation._get_innertube_context", {"client": {}})
 
@@ -192,6 +202,55 @@ def test_replay_filter_skips_pre_range_across_pages():
     time_filter.end_page()
     assert time_filter.check({"time_in_seconds": 9.5}) == "skip"
     assert time_filter.check({"time_in_seconds": 10.0}) == "yield"
+
+
+def test_profile_recovery_replaces_api_headers_and_keeps_page_headers(monkeypatch):
+    monkeypatch.setattr(
+        "chat_downloader.sites.youtube.client_auth.time.time", lambda: 123
+    )
+    config: JSONDict = {"USER_SESSION_ID": "synthetic-user"}
+    seen = []
+
+    def fetch(*_args, **_kwargs):
+        headers = site.session.headers
+        seen.append(dict(headers))
+        if len(seen) == 1:
+            site.clear_cookies()
+            headers.update(
+                {
+                    "x-youtube-identity-token": "stale",
+                    "x-goog-pageid": "stale",
+                    "referer": "custom-page",
+                    "content-type": "custom-type",
+                }
+            )
+            raise IncompleteContinuationError("incomplete")
+        return response()
+
+    monkeypatch.setattr(
+        "chat_downloader.sites.youtube.continuation._get_continuation_info", fetch
+    )
+    with closing(YouTubeChatDownloader(request_profile="youtube_web")) as site:
+        site.set_cookie_value(".youtube.com", "SAPISID", "synthetic", secure=True)
+        expected = _generate_sapisidhash_header(site, "https://www.youtube.com", config)
+        assert expected is not None
+        items = list(_loop(site, config=config, chat_type="live").run())
+        assert [item["message_type"] for item in items] == ["chat_ended"]
+
+    first, second = seen
+    assert first["authorization"] == expected
+    assert first["x-origin"] == "https://www.youtube.com"
+    assert first["x-youtube-client-name"] == "1"
+    assert second["x-youtube-client-name"] == "3"
+    assert second["referer"] == "custom-page"
+    assert second["content-type"] == "custom-type"
+    for name in (
+        "authorization",
+        "x-origin",
+        "x-youtube-identity-token",
+        "x-goog-pageid",
+    ):
+        assert name not in second
 
 
 def test_session_headers_replace_stale_auth_preserve_custom(monkeypatch):

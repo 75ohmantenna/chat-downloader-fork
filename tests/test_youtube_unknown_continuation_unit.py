@@ -29,7 +29,7 @@ from chat_downloader.sites.youtube.continuations import (
     parse_continuation_response,
 )
 from tests.core_third_helpers import restore_loggers
-from tests.youtube_third_helpers import item_action
+from tests.youtube_third_helpers import item_action, returns
 
 _SECRETS = ("heartbeat-secret", "click-secret", "tracking-secret")
 
@@ -55,9 +55,9 @@ class _Downloader:
 
 @pytest.fixture(autouse=True)
 def _stub_setup_boundaries(monkeypatch) -> None:
+    returns(monkeypatch, "client_context._generate_sapisidhash_header", None)
     for name, value in {
         "_generate_headers": {},
-        "_generate_sapisidhash_header": None,
         "_get_innertube_context": {"client": {}},
     }.items():
         monkeypatch.setattr(continuation_module, name, lambda *_a, _v=value, **_k: _v)

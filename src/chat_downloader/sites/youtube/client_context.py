@@ -15,9 +15,13 @@ from chat_downloader.utils.dict_utils import multi_get
 from chat_downloader.utils.json_types import get_dict, get_str
 
 if TYPE_CHECKING:
+    from chat_downloader.sites.base import BaseChatDownloader
     from chat_downloader.utils.json_types import JSONDict
 
-from .client_auth import _parse_data_sync_id
+    from ._protocols import YouTubeDownloaderProto
+
+from .client_auth import _generate_sapisidhash_header, _parse_data_sync_id
+from .constants_patterns import _YT_HOME
 
 _MANAGED_API_HEADER_NAMES = frozenset(
     {
@@ -56,16 +60,19 @@ def _extract_visitor_data(ytcfg: JSONDict) -> str:
     )
 
 
+def _auth_headers(
+    ytcfg: JSONDict, session: BaseChatDownloader | YouTubeDownloaderProto
+) -> dict[str, str]:
+    """Build the two headers that follow the current cookie selection."""
+    auth = _generate_sapisidhash_header(session, _YT_HOME, ytcfg)
+    return {"authorization": auth, "x-origin": _YT_HOME} if auth else {}
+
+
 def _generate_headers(
-    ytcfg: JSONDict,
-    session: Any,
-    yt_home: str,
-    sapisidhash_generator: Any,
+    ytcfg: JSONDict, session: BaseChatDownloader | YouTubeDownloaderProto
 ) -> dict[str, str]:
     """Generate headers for YouTube API requests."""
-    headers = {
-        "origin": yt_home,
-    }
+    headers = {"origin": _YT_HOME}
 
     client_name = ytcfg.get("INNERTUBE_CONTEXT_CLIENT_NAME")
     if isinstance(client_name, (str, int)) and not isinstance(client_name, bool):
@@ -94,11 +101,7 @@ def _generate_headers(
     if ytcfg.get("LOGGED_IN"):
         headers["x-youtube-bootstrap-logged-in"] = "true"
 
-    auth = sapisidhash_generator(session, yt_home, ytcfg)
-    if auth:
-        headers["authorization"] = auth
-        headers["x-origin"] = yt_home
-
+    headers.update(_auth_headers(ytcfg, session))
     return headers
 
 

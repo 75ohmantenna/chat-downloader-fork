@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from json import JSONDecodeError
 from types import SimpleNamespace
 
@@ -18,6 +19,7 @@ from chat_downloader.errors import (
     RetriesExceeded,
 )
 from chat_downloader.models import ChatRequest
+from chat_downloader.sites.base import BaseChatDownloader
 
 _SUCCESS_CONTINUATION_PAYLOAD = {
     "continuationContents": {"liveChatContinuation": {"actions": []}},
@@ -83,7 +85,9 @@ def test_get_innertube_context_normalizes_without_mutating_input() -> None:
     assert ytcfg["INNERTUBE_CONTEXT"]["client"]["timeZone"] == "Europe/Paris"
 
 
-def test_generate_headers_includes_user_agent_and_bootstrap_logged_in() -> None:
+def test_generate_headers_includes_user_agent_and_bootstrap_logged_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     ytcfg = {
         "INNERTUBE_CONTEXT_CLIENT_NAME": 1,
         "INNERTUBE_CLIENT_VERSION": "1.20260101.00.00",
@@ -92,12 +96,9 @@ def test_generate_headers_includes_user_agent_and_bootstrap_logged_in() -> None:
             "client": {"visitorData": "visitor123", "userAgent": "TestYTUA/1.0"},
         },
     }
-    headers = _yt_context._generate_headers(
-        ytcfg=ytcfg,
-        session=object(),
-        yt_home="https://www.youtube.com",
-        sapisidhash_generator=lambda *_a, **_k: "AUTH",
-    )
+    monkeypatch.setattr(_yt_context, "_generate_sapisidhash_header", lambda *_: "AUTH")
+    with closing(BaseChatDownloader()) as session:
+        headers = _yt_context._generate_headers(ytcfg, session)
     assert headers["x-goog-visitor-id"] == "visitor123"
     assert headers["user-agent"] == "TestYTUA/1.0"
     assert headers["x-youtube-bootstrap-logged-in"] == "true"

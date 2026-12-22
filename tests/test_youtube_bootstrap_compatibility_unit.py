@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -125,7 +126,7 @@ def test_explicit_session_identity_precedes_datasync(monkeypatch, explicit):
     }
     session = BaseChatDownloader()
     session.set_cookie_value(".youtube.com", "SAPISID", "sid", secure=True)
-    headers = _generate_headers(config, session, HOME, _generate_sapisidhash_header)
+    headers = _generate_headers(config, session)
     user = explicit if isinstance(explicit, str) and explicit else "old-user"
     digest = hashlib.sha1(f"{user} 123 sid {HOME}".encode()).hexdigest()
     assert headers["authorization"] == f"SAPISIDHASH 123_{digest}_u"
@@ -172,7 +173,8 @@ def test_explicit_user_without_datasync_is_bound(monkeypatch):
 )
 def test_visitor_fallback_keeps_headers_and_body_aligned(config, expected):
     original = repr(config)
-    headers = _generate_headers(config, object(), HOME, lambda *_: None)
+    with closing(BaseChatDownloader()) as session:
+        headers = _generate_headers(config, session)
     body = _get_innertube_context(config)
     assert headers.get("x-goog-visitor-id") == expected
     assert body["client"].get("visitorData") == expected
@@ -194,7 +196,8 @@ def test_browse_refresh_overrides_old_config_token():
 @pytest.mark.parametrize("value", ["", None, 42])
 def test_invalid_explicit_delegated_id_uses_datasync(value):
     config = {"DELEGATED_SESSION_ID": value, "DATASYNC_ID": "page||user"}
-    headers = _generate_headers(config, object(), HOME, lambda *_: None)
+    with closing(BaseChatDownloader()) as session:
+        headers = _generate_headers(config, session)
     assert headers["x-goog-pageid"] == "page"
 
 

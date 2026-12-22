@@ -45,7 +45,7 @@ from chat_downloader.sites.youtube.message_pipeline import (
 from tests.youtube_third_helpers import (
     Downloader as _DummyDownloader,
 )
-from tests.youtube_third_helpers import item_action, patch
+from tests.youtube_third_helpers import item_action, patch, returns
 from tests.youtube_third_helpers import (
     response as _response,
 )
@@ -127,7 +127,7 @@ def _disable_youtube_poll_sleep(monkeypatch):
 def polling(monkeypatch, _disable_youtube_poll_sleep):
     """Configure transport without replacing the continuation state machine."""
     _returns(monkeypatch, "_generate_headers", {})
-    _returns(monkeypatch, "_generate_sapisidhash_header", None)
+    returns(monkeypatch, "client_context._generate_sapisidhash_header", None)
     _returns(
         monkeypatch, "_get_innertube_context", {"client": {"visitorData": "visitor"}}
     )
@@ -169,7 +169,7 @@ def test_handle_continuation_response_headers_and_request_context(
     monkeypatch, visitor, auth, expected
 ):
     _returns(monkeypatch, "extract_visitor_data", visitor)
-    _returns(monkeypatch, "_generate_sapisidhash_header", auth)
+    returns(monkeypatch, "client_context._generate_sapisidhash_header", auth)
     downloader = _DummyDownloader()
     loop = _loop(downloader)
     loop._refresh_continuation_auth()
@@ -442,7 +442,7 @@ def test_chat_iteration_updates_headers_and_handles_no_actions(monkeypatch, poll
         "payload_summary": payload_summary,
     }
     _returns(monkeypatch, "_generate_headers", {"x-bootstrap": "1"})
-    _returns(monkeypatch, "_generate_sapisidhash_header", "AUTH_TOKEN")
+    returns(monkeypatch, "client_context._generate_sapisidhash_header", "AUTH_TOKEN")
     _returns(
         monkeypatch,
         "build_continuation_params",

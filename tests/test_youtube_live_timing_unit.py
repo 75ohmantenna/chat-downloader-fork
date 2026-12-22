@@ -26,7 +26,7 @@ from chat_downloader.sites.youtube.live_timing import (
     LIVE_TIMING_FIELDS,
     LiveTimingDiagnostics,
 )
-from tests.youtube_third_helpers import http_response, response, video_info
+from tests.youtube_third_helpers import http_response, response, returns, video_info
 
 _FIXTURES = Path(__file__).parent / "fixtures/youtube/live_events"
 _START_MS = 1_780_978_150_000
@@ -106,9 +106,9 @@ def _loop(**request: Any) -> _ContinuationLoop:
 @pytest.fixture
 def serve(monkeypatch):
     """Serve controlled responses and receipt clocks through the real loop."""
+    returns(monkeypatch, "client_context._generate_sapisidhash_header", None)
     for name, value in {
         "_generate_headers": lambda *_a, **_k: {},
-        "_generate_sapisidhash_header": lambda *_a, **_k: None,
         "_get_innertube_context": lambda _ytcfg: {"client": {}},
         "polling_sleep": lambda _seconds: None,
         "get_live_start_time_ms": lambda: _START_MS,

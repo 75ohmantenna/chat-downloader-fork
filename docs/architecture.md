@@ -322,7 +322,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | Module | Purpose |
 |--------|---------|
 | `client_auth.py` | SAPISIDHASH authentication header generation |
-| `client_context.py` | InnerTube context dict construction and request-profile application |
+| `client_context.py` | InnerTube context and profile settings, full request headers and the cookie-derived pair refreshed before each chat poll |
 | `client_challenges.py` | Shared YouTube challenge vocabulary and response evidence for initial, bootstrap, browse, and chat requests |
 | `bootstrap_diagnostics.py` | Bootstrap attempt counts and capture diagnostic updates |
 | `client_requests_bootstrap.py` | Direct mobile and fallback InnerTube bootstrap requests (initial video data) |

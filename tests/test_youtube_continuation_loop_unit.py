@@ -67,7 +67,7 @@ def _stub_setup_boundaries(monkeypatch) -> None:
         lambda *_a, **_k: {},
     )
     monkeypatch.setattr(
-        "chat_downloader.sites.youtube.continuation._generate_sapisidhash_header",
+        "chat_downloader.sites.youtube.client_context._generate_sapisidhash_header",
         lambda *_a, **_k: None,
     )
     monkeypatch.setattr(

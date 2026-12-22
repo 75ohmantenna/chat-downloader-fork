@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import closing
 from http.cookiejar import CookieJar
 from json.decoder import JSONDecodeError
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from requests.exceptions import ConnectionError as RequestsConnectionError
 import chat_downloader.sites.youtube.client_auth as auth
 import chat_downloader.sites.youtube.client_context as context
 from chat_downloader.errors import RetriesExceeded, VideoNotFound
+from chat_downloader.sites.base import BaseChatDownloader
 from chat_downloader.sites.session import CookieSpec, build_cookie
 from chat_downloader.sites.youtube.client_requests_continuation import (
     _get_continuation_info,
@@ -160,7 +162,7 @@ def test_account_syncid(config, expected):
     "mode",
     ["authenticated", "minimal", "empty", "zero"],
 )
-def test_generate_headers(mode):
+def test_generate_headers(monkeypatch, mode):
     config = (
         {}
         if mode in {"empty", "zero"}
@@ -185,14 +187,13 @@ def test_generate_headers(mode):
                 },
             ),
         )
-    headers = context._generate_headers(
-        config,
-        session=object(),
-        yt_home=HOME,
-        sapisidhash_generator=Mock(
-            return_value="AUTH" if mode == "authenticated" else None
-        ),
+    returns(
+        monkeypatch,
+        "client_context._generate_sapisidhash_header",
+        "AUTH" if mode == "authenticated" else None,
     )
+    with closing(BaseChatDownloader()) as session:
+        headers = context._generate_headers(config, session)
     if mode == "authenticated":
         assert "x-youtube-identity-token" not in headers
         assert (

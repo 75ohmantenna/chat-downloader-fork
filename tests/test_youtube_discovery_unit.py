@@ -100,7 +100,7 @@ def _patch_playlist(monkeypatch, items, *, parse=False):
 
 @pytest.fixture(autouse=True)
 def _disable_browse_cookie_auth(monkeypatch):
-    returns(monkeypatch, "helpers._generate_sapisidhash_header", None)
+    returns(monkeypatch, "client_context._generate_sapisidhash_header", None)
 
 
 class _Discovery(YouTubeDiscoveryMixin):
