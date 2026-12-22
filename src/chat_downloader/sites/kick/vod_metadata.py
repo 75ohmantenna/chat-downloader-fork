@@ -146,6 +146,19 @@ def _parse_vod_start(livestream: JSONDict, username: str) -> datetime:
         raise KickError(msg) from error
 
 
+def _vod_duration_ms(livestream: JSONDict, username: str) -> int | float:
+    """Validate the recording duration before converting milliseconds to seconds."""
+    duration_ms = livestream.get("duration")
+    if (
+        isinstance(duration_ms, bool)
+        or not isinstance(duration_ms, (int, float))
+        or not 0 < duration_ms < math.inf
+    ):
+        msg = f"Kick video for {username!r} has no finite positive duration."
+        raise KickError(msg)
+    return duration_ms
+
+
 def _resolve_vod_window(
     data: JSONDict, username: str
 ) -> tuple[str, str, str, datetime, datetime]:
@@ -188,14 +201,7 @@ def _resolve_vod_window(
 
     start_dt = _parse_vod_start(livestream, username)
 
-    duration_ms = livestream.get("duration", 0)
-    if (
-        isinstance(duration_ms, bool)
-        or not isinstance(duration_ms, (int, float))
-        or not 0 < duration_ms < math.inf
-    ):
-        msg_0 = f"Kick video for {username!r} has no finite positive duration."
-        raise KickError(msg_0)
+    duration_ms = _vod_duration_ms(livestream, username)
     try:
         end_dt = start_dt + timedelta(seconds=duration_ms / 1000)
     except (ValueError, OverflowError) as error:

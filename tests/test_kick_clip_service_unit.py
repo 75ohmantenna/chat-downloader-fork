@@ -643,6 +643,50 @@ def test_clip_bounds_beyond_duration_yield_no_endpoint_messages():
 
 
 @pytest.mark.parametrize(
+    ("fields", "vod_issue", "clip_issue"),
+    [
+        (
+            {"duration": True},
+            "has no finite positive duration",
+            "has no finite positive duration",
+        ),
+        ({"duration": 10**400}, "has an unusable duration", "has an unusable duration"),
+        (
+            {"channel": None, "duration": 0},
+            "is missing a channel id",
+            "has no finite positive duration",
+        ),
+        (
+            {"start_time": None, "duration": None},
+            "is missing a start_time",
+            "has no finite positive duration",
+        ),
+    ],
+)
+def test_clip_and_vod_preserve_source_duration_error_order(
+    fields, vod_issue, clip_issue
+):
+    client = _client()
+    client.fetch_video_metadata.return_value = _video_metadata(**fields)
+    with pytest.raises(KickError) as vod:
+        get_vod_chat("n3on", VIDEO_ID, ChatRequest(max_attempts=1), api_client=client)
+    assert str(vod.value) == f"Kick video for 'n3on' {vod_issue}."
+    client.fetch_mobile_clip_metadata.assert_not_called()
+
+    # A conflicting mobile result exposes the original source error as its cause.
+    client.fetch_mobile_clip_metadata.return_value["data"]["duration"] = 30
+    with pytest.raises(KickError, match="different durations") as clip:
+        _get_chat(client)
+    primary = clip.value.__cause__
+    assert isinstance(primary, KickError)
+    assert str(primary) == f"Kick video for 'n3on' {clip_issue}."
+    if fields["duration"] == 10**400:
+        assert isinstance(vod.value.__cause__, OverflowError)
+        assert isinstance(primary.__cause__, OverflowError)
+    client.fetch_message_page.assert_not_called()
+
+
+@pytest.mark.parametrize(
     ("changes", "error"),
     [
         ({"duration": 2_068_000}, None),

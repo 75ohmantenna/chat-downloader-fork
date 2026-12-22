@@ -38,6 +38,7 @@ from .request_retry import fetch_with_retry
 from .vod_metadata import (
     _reject_live_vod,
     _resolve_vod_window,
+    _vod_duration_ms,
     fetch_vod_metadata,
     fetch_website_vod_metadata,
 )
@@ -383,14 +384,7 @@ def _resolve_clip_source_vod_window(
     _reject_live_vod(data, username)
     _reject_live_vod(livestream, username)
     if livestream:
-        duration_ms = livestream.get("duration")
-        if (
-            isinstance(duration_ms, bool)
-            or not isinstance(duration_ms, (int, float))
-            or not 0 < duration_ms < math.inf
-        ):
-            msg = f"Kick video for {username!r} has no finite positive duration."
-            raise KickError(msg)
+        _vod_duration_ms(livestream, username)
     return _resolve_vod_window(data, username)
 
 
