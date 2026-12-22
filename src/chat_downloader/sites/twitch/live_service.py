@@ -375,7 +375,8 @@ def get_chat_by_stream_id(
     control = _TwitchLiveIterator()
     control.channel_id = channel_id or None
     control.badge_set = downloader.badge_cache.snapshot(control.channel_id)
-    control.source = downloader._get_chat_messages_by_stream_id(
+    control.source = iter_stream_chat_messages(
+        downloader,
         stream_id,
         request,
         diagnostics=diagnostics,

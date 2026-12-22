@@ -6,14 +6,14 @@ import ast
 import json
 import sqlite3
 from typing import ClassVar
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
 from chat_downloader.models import ChatRequest
 from chat_downloader.runtime.chat_pipeline import configure_chat
 from chat_downloader.runtime.runner import execute_run
-from chat_downloader.sites.twitch.live_service import get_chat_by_stream_id
+from chat_downloader.sites.twitch import live_service
 from chat_downloader.sites.twitch.types import BadgeCache
 from tests.test_twitch_capture_inspection_unit import _text
 
@@ -42,9 +42,7 @@ class LiveDownloader:
         self._update_badge_info = Mock()
         self.badge_cache = BadgeCache()
 
-    def _get_chat_messages_by_stream_id(
-        self, stream_id, request, *, diagnostics, control
-    ):
+    def _synthetic_messages(self, stream_id, request, *, diagnostics, control):
         rows = self.rows if self.rows is not None else [_text()]
         for row in rows:
             diagnostics.increment("received_irc_frame_count")
@@ -56,7 +54,10 @@ class LiveDownloader:
 
     def get_chat(self, **kwargs):
         request = ChatRequest.from_kwargs(**kwargs)
-        chat = get_chat_by_stream_id(self, "test", request)
+        with patch.object(
+            live_service, "iter_stream_chat_messages", type(self)._synthetic_messages
+        ):
+            chat = live_service.get_chat_by_stream_id(self, "test", request)
         configure_chat(chat, request, self)
         if self.inspection_failure:
             chat._capture_inspector = Mock(side_effect=self.inspection_failure)

@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 from unittest.mock import Mock, patch
 
+import pytest
 from requests.exceptions import RequestException
 
 from chat_downloader.models import ChatRequest
@@ -90,54 +91,12 @@ def test_twitch_clip_entry_accepts_chat_request() -> None:
         }
 
 
-def test_twitch_stream_entry_accepts_chat_request() -> None:
-    downloader = TwitchChatDownloader()
-    request = ChatRequest(url="https://www.twitch.tv/example", max_attempts=2)
-    captured = {}
-
-    downloader._download_gql = Mock(
-        return_value=[
-            {
-                "data": {
-                    "user": {
-                        "stream": {"type": "live"},
-                        "lastBroadcast": {"title": "Live Title"},
-                    },
-                },
-            },
-        ],
-    )
-    downloader._update_badge_info = Mock()
-
-    def fake_generator(stream_id, params, *, diagnostics=None, control=None):
-        captured["stream_id"] = stream_id
-        captured["params"] = params
-        captured["diagnostics"] = diagnostics
-        return iter(())
-
-    downloader._get_chat_messages_by_stream_id = fake_generator
-
-    chat = downloader.get_chat_by_stream_id("example", request)
-
-    assert chat.title == "Live Title"
-    assert captured["stream_id"] == "example"
-    assert captured["params"] is request
-    assert chat.diagnostics is captured["diagnostics"].summary
-
-
-@patch("chat_downloader.sites.twitch.extractor.get_chat_messages_by_stream_id")
-@patch("chat_downloader.sites.twitch.extractor.TwitchChatIRC")
-def test_twitch_stream_generator_bridges_request_to_legacy_dict(
-    mock_irc_class,
-    mock_client_generator,
+@pytest.mark.parametrize("typed", [True, False])
+@patch("chat_downloader.sites.twitch.live_service.get_chat_messages_by_stream_id")
+@patch("chat_downloader.sites.twitch.live_service.TwitchChatIRC")
+def test_twitch_stream_entry_shares_request_and_diagnostics_with_irc(
+    connect, messages, typed
 ) -> None:
-    mock_irc_instance = Mock()
-    mock_irc_instance.join_channel = Mock()
-    mock_irc_instance.close_connection = Mock()
-    mock_irc_class.return_value = mock_irc_instance
-    mock_client_generator.return_value = iter([])
-
-    downloader = TwitchChatDownloader()
     request = ChatRequest(
         url="https://www.twitch.tv/example",
         max_attempts=1,
@@ -145,17 +104,29 @@ def test_twitch_stream_generator_bridges_request_to_legacy_dict(
         message_groups=["messages"],
         buffer_size=1234,
     )
+    user = {"stream": {"type": "live"}, "lastBroadcast": {"title": "Live Title"}}
+    messages.return_value = iter([{"message_type": "text_message", "message_id": "1"}])
+    with contextlib.closing(TwitchChatDownloader()) as downloader:
+        downloader._download_gql = Mock(return_value=[{"data": {"user": user}}])
+        downloader._update_badge_info = Mock()
+        params = request if typed else request.as_dict()
+        with downloader.get_chat_by_stream_id("example", params) as chat:
+            assert chat.title == "Live Title"
+            connect.assert_not_called()
+            assert [row["message_id"] for row in chat] == ["1"]
+            assert chat.diagnostics["live_emitted_count"] == 1
 
-    gen = downloader._get_chat_messages_by_stream_id("example", request)
-
-    with contextlib.suppress(StopIteration):
-        next(gen)
-
-    call_args = mock_client_generator.call_args
-    assert call_args is not None
-    assert call_args[0][0] == mock_irc_instance
-    assert call_args[0][1] == "example"
-    assert call_args[0][2] is request
+    connect.assert_called_once()
+    connect.return_value.close_connection.assert_called_once()
+    messages.assert_called_once()
+    irc, channel, received, _badges = messages.call_args.args
+    assert irc is connect.return_value
+    assert channel == "example"
+    assert isinstance(received, ChatRequest)
+    assert received == request
+    if typed:
+        assert received is request
+    assert chat.diagnostics is messages.call_args.kwargs["diagnostics"].summary
 
 
 def test_twitch_client_stream_generator_accepts_chat_request() -> None:

@@ -11,7 +11,6 @@ Covers:
 from __future__ import annotations
 
 import contextlib
-from typing import NoReturn
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -119,82 +118,43 @@ def test_session_post_injects_http_timeout(
 # ---------------------------------------------------------------------------
 
 
-def test_twitch_irc_create_connection_retries_on_oserror() -> None:
-    """The Twitch live service retries connection setup on OSError."""
+@pytest.mark.parametrize("recovers", [False, True])
+def test_twitch_irc_retries_connection_setup_on_oserror(recovers) -> None:
     from chat_downloader.errors import RetriesExceeded
+    from chat_downloader.models import ChatRequest
     from chat_downloader.sites.twitch.extractor import TwitchChatDownloader
+    from chat_downloader.sites.twitch.live_service import iter_stream_chat_messages
 
-    downloader = TwitchChatDownloader()
+    request = ChatRequest(
+        max_attempts=3,
+        retry_timeout=0,
+        interruptible_retry=False,
+        message_receive_timeout=0.1,
+        message_groups=[],
+    )
+    irc = MagicMock()
+    attempts = [OSError("unreachable"), irc] if recovers else [OSError()] * 3
+    factory = MagicMock(side_effect=attempts)
+    messages = MagicMock(return_value=iter(()))
 
-    call_counts = {"n": 0}
-
-    def always_fail(*args, **kwargs) -> NoReturn:
-        call_counts["n"] += 1
-        msg = "network unreachable"
-        raise OSError(msg)
-
-    params = {
-        "max_attempts": 3,
-        "retry_timeout": 0,  # instant retry for test speed
-        "interruptible_retry": False,
-        "message_receive_timeout": 0.1,
-        "message_groups": [],
-    }
-
-    with patch(
-        "chat_downloader.sites.twitch.extractor.TwitchChatIRC",
-        side_effect=always_fail,
-    ):
-        gen = downloader._get_chat_messages_by_stream_id("testchan", params)
-        with pytest.raises(RetriesExceeded):
-            next(gen)
-
-    assert call_counts["n"] == 3
-
-
-def test_twitch_irc_create_connection_succeeds_after_transient_oserror() -> None:
-    """create_connection recovers when OSError clears on a later attempt."""
-    from chat_downloader.sites.twitch.extractor import TwitchChatDownloader
-
-    downloader = TwitchChatDownloader()
-
-    call_counts = {"n": 0}
-
-    def flaky_irc(*args, **kwargs):
-        call_counts["n"] += 1
-        if call_counts["n"] < 2:
-            msg = "transient failure"
-            raise OSError(msg)
-        mock_irc = MagicMock()
-        mock_irc.join_channel = MagicMock()
-        mock_irc.close_connection = MagicMock()
-        return mock_irc
-
-    params = {
-        "max_attempts": 3,
-        "retry_timeout": 0,
-        "interruptible_retry": False,
-        "message_receive_timeout": 0.1,
-        "message_groups": [],
-    }
-
-    # Patch both the IRC class (for create_connection) and the message generator
-    # so the generator exits immediately after a successful connection.
-    with (
-        patch(
-            "chat_downloader.sites.twitch.extractor.TwitchChatIRC",
-            side_effect=flaky_irc,
-        ),
-        patch(
-            "chat_downloader.sites.twitch.extractor.get_chat_messages_by_stream_id",
-            return_value=iter([]),
-        ),
-    ):
-        gen = downloader._get_chat_messages_by_stream_id("testchan", params)
-        result = list(gen)
-
-    assert result == []
-    assert call_counts["n"] == 2  # first attempt failed, second succeeded
+    with contextlib.closing(TwitchChatDownloader()) as downloader:
+        source = iter_stream_chat_messages(
+            downloader,
+            "testchan",
+            request,
+            irc_factory=factory,
+            message_generator=messages,
+        )
+        if recovers:
+            assert list(source) == []
+            irc.join_channel.assert_called_once_with("testchan")
+            irc.close_connection.assert_called_once()
+            messages.assert_called_once()
+        else:
+            with pytest.raises(RetriesExceeded):
+                next(source)
+            messages.assert_not_called()
+    assert factory.call_count == (2 if recovers else 3)
 
 
 # ---------------------------------------------------------------------------

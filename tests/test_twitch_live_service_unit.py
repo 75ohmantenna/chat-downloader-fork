@@ -52,7 +52,6 @@ def _stream_downloader(*gql_effects):
     return SimpleNamespace(
         _download_gql=Mock(side_effect=list(gql_effects)),
         _update_badge_info=Mock(),
-        _get_chat_messages_by_stream_id=Mock(return_value=iter(())),
         retry=Mock(),
         badge_cache=BadgeCache(),
     )
@@ -64,9 +63,12 @@ def _stream_downloader(*gql_effects):
 )
 def test_live_time_bounds_rejected_before_metadata_or_transport(bounds):
     downloader = _stream_downloader()
-    with pytest.raises(
-        InvalidParameter, match=r"Twitch live chat.*--start_time"
-    ) as error:
+    with (
+        patch.object(live_service, "iter_stream_chat_messages") as messages,
+        pytest.raises(
+            InvalidParameter, match=r"Twitch live chat.*--start_time"
+        ) as error,
+    ):
         live_service.get_chat_by_stream_id(
             cast("Any", downloader), "example", _request(**bounds)
         )
@@ -74,7 +76,7 @@ def test_live_time_bounds_rejected_before_metadata_or_transport(bounds):
     assert "VOD or clip URL" in str(error.value)
     downloader._download_gql.assert_not_called()
     downloader._update_badge_info.assert_not_called()
-    downloader._get_chat_messages_by_stream_id.assert_not_called()
+    messages.assert_not_called()
 
 
 def _irc_factory(*effects):
@@ -700,7 +702,7 @@ def test_lazy_capture_and_reconnect_keep_bounded_receiving_and_shared_source_sta
         assert "456" not in downloader.badge_cache.channel_badges
         assert "example" not in downloader._channel_ids
 
-    def messages(_irc, _channel, _request, badge_set):
+    def messages(_irc, _channel, _request, badge_set, **_kwargs):
         snapshots.append(badge_set)
         assert set(badge_set.channel_badges) == {"123", "456"}
         yield parse_irc(
@@ -715,13 +717,8 @@ def test_lazy_capture_and_reconnect_keep_bounded_receiving_and_shared_source_sta
             reuse_provider(len(snapshots))
             raise ConnectionError("reconnect after reuse")
 
-    monkeypatch.setattr(
-        "chat_downloader.sites.twitch.extractor.TwitchChatIRC", Mock(side_effect=ircs)
-    )
-    monkeypatch.setattr(
-        "chat_downloader.sites.twitch.extractor.get_chat_messages_by_stream_id",
-        messages,
-    )
+    monkeypatch.setattr(live_service, "TwitchChatIRC", Mock(side_effect=ircs))
+    monkeypatch.setattr(live_service, "get_chat_messages_by_stream_id", messages)
     chat = downloader.get_chat_by_stream_id("EXAMPLE", _request(max_attempts=3))
     reuse_provider(0)
     failing_ids.add("123")

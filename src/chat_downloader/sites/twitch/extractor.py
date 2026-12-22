@@ -22,9 +22,7 @@ from .graphql_client import (
     _download_gql,
 )
 from .irc_diagnostics import MANIFEST_FIELDS as IRC_MANIFEST_FIELDS
-from .irc_transport import TwitchChatIRC, get_chat_messages_by_stream_id
 from .live_service import get_chat_by_stream_id as build_stream_chat
-from .live_service import iter_stream_chat_messages
 from .replay_service import get_chat_by_clip_id as build_clip_chat
 from .replay_service import get_chat_by_vod_id as build_vod_chat
 from .types import _BADGE_CHANNEL_LIMIT, BadgeCache
@@ -32,13 +30,10 @@ from .url_generation import generate_urls as generate_twitch_urls
 
 if TYPE_CHECKING:
     import re
-    from collections.abc import Callable, Generator, Iterable
+    from collections.abc import Callable, Iterable
 
     from chat_downloader.models import ChatRequest
     from chat_downloader.sites.models import Chat
-
-    from .irc_diagnostics import _TwitchLiveDiagnostics
-    from .live_service import _TwitchLiveIterator
 
 
 class TwitchError(SiteError):
@@ -221,35 +216,6 @@ class TwitchChatDownloader(BaseChatDownloader):
         request = self._coerce_chat_request(params)
         warn_unconfigured_chat_options(request)
         return build_clip_chat(self, clip_id, request)
-
-    def _get_chat_messages_by_stream_id(
-        self,
-        stream_id: str,
-        params: ChatRequest | dict[str, Any],
-        *,
-        diagnostics: _TwitchLiveDiagnostics | None = None,
-        control: _TwitchLiveIterator | None = None,
-    ) -> Generator[dict[str, Any], None, None]:
-        """Yield parsed IRC frames in arrival order via anonymous live chat.
-
-        Requests Twitch IRC tags and commands.
-
-        Args:
-            stream_id: Channel name.
-            params: Live request options, including filters and buffer size.
-            diagnostics: Mutable counters for the owning live-chat run.
-            control: Owner for interrupting the active IRC receive.
-        """
-        request = self._coerce_chat_request(params)
-        yield from iter_stream_chat_messages(
-            self,
-            stream_id,
-            request,
-            irc_factory=TwitchChatIRC,
-            message_generator=get_chat_messages_by_stream_id,
-            diagnostics=diagnostics,
-            control=control,
-        )
 
     def _get_chat_by_stream_id(
         self,

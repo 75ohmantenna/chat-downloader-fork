@@ -39,7 +39,7 @@ BASELINE: dict[str, int] = {
     # Callable signatures. Remaining Any occurrences belong to badge and IRC-tag
     # accumulators, frozen public parameters, and assembled output dictionaries.
     "sites/twitch/replay_service.py": 0,
-    "sites/twitch/extractor.py": 15,
+    "sites/twitch/extractor.py": 13,
     "sites/twitch/parsing/message_irc_resolve.py": 7,
     "sites/twitch/parsing/messages.py": 11,
     "sites/twitch/graphql_client.py": 0,
