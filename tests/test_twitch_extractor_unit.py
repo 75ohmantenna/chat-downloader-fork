@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from contextlib import closing
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -219,20 +219,22 @@ def test_parse_irc_int_flag_returns_default_for_other_types(value, default):
     assert _parse_irc_int_flag(value, default=default) == default
 
 
-def test_iter_vod_chat_messages_with_offset_branch():
+def test_replay_requests_first_page_at_clip_offset():
     request = ChatRequest(url="https://www.twitch.tv/videos/12345")
-    with patch(
-        "chat_downloader.sites.twitch.replay_service._fetch_vod_page",
-        return_value=(None, {}),
-    ):
-        assert (
-            list(
-                iter_vod_chat_messages(
-                    MagicMock(), "12345", request, max_duration=None, offset=10.0
-                )
-            )
-            == []
-        )
+    downloader = MagicMock()
+    fetch = Mock(return_value=(None, {}))
+    messages = iter_vod_chat_messages(
+        downloader,
+        "12345",
+        request,
+        max_duration=None,
+        offset=10.0,
+        fetch_messages=fetch,
+    )
+    assert list(messages) == []
+    fetch.assert_called_once_with(
+        downloader._session_post, downloader._download_gql, "12345", None, 10.0
+    )
 
 
 @pytest.mark.parametrize(

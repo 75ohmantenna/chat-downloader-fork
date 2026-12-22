@@ -291,6 +291,40 @@ def test_replay_service_iter_vod_chat_messages_retries_then_stops_on_empty_page(
     downloader.retry.assert_called_once()
 
 
+def test_vod_retries_key_error_only_for_metadata(downloader):
+    request = _request(max_attempts=2)
+    metadata_error = KeyError("metadata")
+    page_error = KeyError("page")
+    downloader._download_gql.side_effect = [
+        metadata_error,
+        [{"data": {"video": {"title": "Recovered", "lengthSeconds": 60}}}],
+        page_error,
+    ]
+    with replay_service.get_chat_by_vod_id(downloader, "123", request) as chat:
+        assert chat.title == "Recovered"
+        with pytest.raises(KeyError) as raised:
+            next(chat)
+    assert raised.value is page_error
+    assert downloader._download_gql.call_count == 3
+    downloader.retry.assert_called_once_with(1, error=metadata_error, request=request)
+
+
+def test_vod_retries_the_current_page_after_advancing(downloader):
+    request = _request(max_attempts=2)
+    error = RequestException("temporary failure")
+    fetch = Mock(
+        side_effect=[
+            _response([_edge("first", "A")], has_next=True),
+            error,
+            _response([_edge("second", "B")]),
+        ]
+    )
+    messages = _run(downloader, fetch, request)
+    assert [message["message_id"] for message in messages] == ["first", "second"]
+    assert [call.args[3] for call in fetch.call_args_list] == [None, "A", "A"]
+    downloader.retry.assert_called_once_with(1, error=error, request=request)
+
+
 def test_mobile_replay_fallback_drives_full_multi_page_composition(downloader):
     def mobile_page(message_id, cursor, offset):
         node = {

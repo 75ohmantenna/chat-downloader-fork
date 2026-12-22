@@ -184,55 +184,28 @@ def _process_vod_edge(  # noqa: C901 — edge validation and filtering are one c
     return data, "yield"
 
 
+_PAGE_RETRY_ERRORS = (JSONDecodeError, RequestException, ParsingError)
+
+
 def _fetch_gql_one[T](
     downloader: TwitchChatDownloader,
     fetch_fn: Callable[[], T],
     request: ChatRequest,
+    *,
+    retry_on: tuple[type[Exception], ...] = (*_PAGE_RETRY_ERRORS, KeyError),
 ) -> T:
-    """Return ``fetch_fn()`` with retries; raise when retries are exhausted."""
+    """Retry one replay request, including missing keys for metadata only."""
     for attempt_number in _attempt_numbers(request.max_attempts):
         try:
             _check_polling_cancelled()
             result = fetch_fn()
-        except (
-            JSONDecodeError,
-            RequestException,
-            KeyError,
-            ParsingError,
-        ) as error:
+        except retry_on as error:
             _check_polling_cancelled()
             downloader.retry(attempt_number, error=error, request=request)
         else:
             _check_polling_cancelled()
             return result
-    raise RetriesExceeded(request.max_attempts)  # pragma: no cover
-
-
-def _fetch_vod_page(
-    downloader: TwitchChatDownloader,
-    fetch_fn: _FetchMessages,
-    vod_id: str,
-    cursor: str,
-    content_offset: float,
-    request: ChatRequest,
-) -> tuple[JSONDict | None, JSONDict | None]:
-    """Return a VOD page's ``(comments, info)`` with retries; raise on exhaustion."""
-    for attempt_number in _attempt_numbers(request.max_attempts):
-        try:
-            _check_polling_cancelled()
-            result = fetch_fn(
-                downloader._session_post,
-                downloader._download_gql,
-                vod_id,
-                cursor or None,
-                content_offset,
-            )
-        except (JSONDecodeError, RequestException, ParsingError) as error:
-            _check_polling_cancelled()
-            downloader.retry(attempt_number, error=error, request=request)
-        else:
-            _check_polling_cancelled()
-            return result
+    # Defensive fallback if a custom retry method returns on the last attempt.
     raise RetriesExceeded(request.max_attempts)  # pragma: no cover
 
 
@@ -268,19 +241,23 @@ def iter_vod_chat_messages(  # noqa: C901 — cursor-advance guard, first-iterat
     consecutive_empty_pages = 0
     max_empty_pages = 3
 
+    def fetch_page() -> tuple[JSONDict | None, JSONDict | None]:
+        return fetch_messages(
+            downloader._session_post,
+            downloader._download_gql,
+            vod_id,
+            cursor or None,
+            plan.content_offset_seconds,
+        )
+
     # Exact historical progress belongs on disk, not in replay-sized Python state.
     # TimedGenerator may close a suspended source from its consumer thread.
     with closing(sqlite3.connect("", check_same_thread=False)) as seen_cursors:
         seen_cursors.execute("CREATE TABLE cursors (cursor TEXT PRIMARY KEY)")
         seen_cursors.execute("INSERT INTO cursors VALUES ('')")
         while True:
-            comments, info = _fetch_vod_page(
-                downloader,
-                fetch_messages,
-                vod_id,
-                cursor,
-                plan.content_offset_seconds,
-                request,
+            comments, info = _fetch_gql_one(
+                downloader, fetch_page, request, retry_on=_PAGE_RETRY_ERRORS
             )
 
             if first_iteration and info:
