@@ -535,8 +535,11 @@ It does not throttle changing updates or change either capture file.
 
 - `403` or `LoginRequired` often means the platform requires cookies; `429`
   means the client is rate-limited and should retry more slowly.
-- `KickCountryBlocked` means Kick returned its provider-specific HTTP 423 for
-  the request's country or region. It is terminal and is not retried.
+- `KickCountryBlocked` means Kick returned HTTP 423 for the request's
+  country or region. This stops channel lookup, connection setup or replay.
+  A live capture can continue after a blocked history request or snapshot
+  poll. See [Kick HTTP response handling](kick-integration-guide.md#http-response-handling)
+  for the differences between operations.
 - If the CLI reports `Kick video not found`, look for the recording on the
   channel's Videos page and copy its current link. Older links may use a
   different video ID.
@@ -546,8 +549,8 @@ It does not throttle changing updates or change either capture file.
 - When the CLI reports that it cannot connect through the proxy, check the
   proxy address, credentials, reachability, and environment proxy settings.
 - `CaptchaChallengeRequired` means a platform denied access or returned a
-  challenge response. Kick raises it for unclassified HTTP 403 responses and
-  challenge or unexpected HTML bodies. Kick selects an available HTTP backend
+  challenge response. Kick raises it for unclassified HTTP 403 responses
+  and recognized HTML challenges. Kick selects an available HTTP backend
   during session construction; it does not retry a denial through every
   installed backend. A validated subscriber-only source VOD can instead
   activate public mobile metadata fallback for clip chat; the VOD itself

@@ -129,7 +129,7 @@ class KickApiClient:
         channel_id: str,
         username: str,
     ) -> PreloadedChatState:
-        """Fetch and validate recent live-chat history and current pin state."""
+        """Keep message objects and an optional nonempty pin from the preload."""
         payload = self._request_object(
             MESSAGES_API_TEMPLATE.format(channel_id=channel_id),
             context=username,

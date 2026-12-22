@@ -34,7 +34,7 @@ class KickRealtimeRejected(KickError):
 
 
 class KickResourceLimit(KickError):
-    """A terminal resource-budget rejection leaving the capture incomplete."""
+    """A resource limit prevented the operation from completing."""
 
 
 class KickServerError(KickError):

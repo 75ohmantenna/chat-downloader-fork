@@ -290,9 +290,9 @@ the edges of the window.
   message-type-to-group maps, emote patterns, and Cloudflare markers.
 - `pusher_discovery.py`: default-first Pusher application-key selection,
   best-effort refresh, cache ownership, and WebSocket URL construction.
-- `errors.py`: `KickError` and resource/protocol classification signals,
-  including terminal `KickCountryBlocked`, `KickRealtimeRejected`, and
-  `KickVideoRestricted`, plus retryable `KickServerError`.
+- `errors.py` defines `KickError` and its subclasses for resource limits,
+  access restrictions, protocol rejections and transient server errors.
+  [HTTP response handling](#http-response-handling) depends on the caller.
 
 ## Official Public API reference
 
@@ -660,10 +660,12 @@ to seconds.
 
 ### Resource limits
 
-Internal limits are independent of `max_messages`, which limits chronological
-output rather than reverse-history collection. Wire and replay resource errors
-stop capture explicitly and leave history incomplete; live preload and recovery
-do not downgrade a resource rejection into another best-effort request.
+`max_messages` limits chronological output. Reverse history collection has
+its own limits. A `KickResourceLimit` stops the affected operation. During
+live preload, history recovery, socket processing or replay collection it
+stops capture and leaves history incomplete. Periodic public polls defer
+instead. Oversized web clip or source-VOD metadata can trigger the
+[clip fallback](#clips), which must satisfy its own response limits.
 Kick bounds decoded HTTP bodies before JSON parsing. Its curl-cffi path also
 limits the encoded body after HTTP transfer framing.
 The smaller HTTP limit applies to channel, VOD and clip metadata, public
@@ -913,39 +915,51 @@ identify an HTML challenge. The client requires a verified body for
 subscriber-only and forward-history JSON checks. A corrupt body on HTTP 429
 or 5xx preserves status handling and the parsed `Retry-After` delay.
 
-When a response body looks like a challenge page (Cloudflare markers, or an HTML
-body where JSON was expected) or returns HTTP 403, the client raises
-`CaptchaChallengeRequired` unless the response matches the validated
-subscriber-only video contract below. The configured HTTP transport could not
-retrieve that resource; backend selection does not retry every installed
-backend. Check endpoint availability and access restrictions as well as
-Cloudflare protection before attributing a denial to IP reputation.
+### HTTP response handling
 
-API, anonymous negotiation, and public snapshot requests share response
-classification in `api_client.py::_classify_response`. Redirect rejection comes
-before body inspection; HTTP 423 takes precedence over challenge heuristics.
-During live setup, transient failures enter the configured retry loop. Periodic
-snapshot polls count ordinary request failures, oversized responses and
-HTTP 423 in `public_state_poll_failure_count` and defer the affected poll.
-A challenge or ordinary HTTP 403 raises `CaptchaChallengeRequired` and
-ends live capture without incrementing the deferred-poll counter.
+API, anonymous negotiation and public snapshot requests share
+`api_client.py::_classify_response`. It rejects redirects (`3xx`) as
+`KickServerError` without following them and maps HTTP 423 to
+`KickCountryBlocked` before inspecting the body for challenges.
 
-Status mapping:
+Next, `_body_looks_like_challenge` checks a verified body or a retained
+overflow prefix. After leading whitespace, a case-insensitive `<html` or
+`<!doctype html` prefix is enough. A `text/html` content type also qualifies
+when the body contains a recognized Cloudflare marker. A match raises
+`CaptchaChallengeRequired` even on statuses such as 404, 429 and 503.
+Check endpoint availability and access restrictions before attributing a
+denial to IP reputation. The client does not try every installed backend.
 
-- `3xx` → `KickServerError` before body inspection or decoding; never followed
-- channel `404` → `UserNotFound`; video `404` → the internal
-  `KickVideoNotFound` signal used by the current website fallback; clip and
-  history `404` → `KickError` (the clip service may then try mobile metadata)
-- video `403` with a matching canonical UUID, `is_private: true`, and
-  `status: subscriber_only` → `KickVideoRestricted` (terminal for VOD replay;
-  eligible for public mobile metadata fallback during clip replay)
-- other `403` / challenge body → `CaptchaChallengeRequired`
-- provider-specific `423` → `KickCountryBlocked` (no retry or fallback during
-  channel lookup, connection negotiation or replay metadata resolution.
-  Periodic snapshot polls defer, preload remains best effort and live history
-  recovery reports incompleteness.)
-- `429` / `5xx` → `KickServerError` (transient, retried)
-- other non-`200` → `KickError`
+For responses that pass those checks, status handling precedes any deferred
+body error.
+
+| Response | Result |
+| --- | --- |
+| Forward history `400` or `422` with `errors.start_time` in verified JSON | `KickForwardHistoryRejected`, even if the field is empty |
+| Video `403` with matching canonical UUID, `is_private: true` and `status: subscriber_only` in verified JSON | `KickVideoRestricted` stops VOD replay but allows the public mobile metadata fallback for clips |
+| Other `403` | `CaptchaChallengeRequired` |
+| Channel lookup `404` | `UserNotFound` |
+| Video `404` | `KickVideoNotFound`, which triggers the website lookup for a missing legacy video |
+| `429` or `5xx` | `KickServerError` |
+| Other non-`200` status, including clip and history `404` | `KickError` |
+
+Channel lookup, connection setup, reverse history and replay metadata
+requests retry transient errors within the configured budget. A country
+block stops channel lookup, setup and replay. Live capture handles some
+failed requests separately.
+
+- Preload and pin refresh try once. Ordinary errors, including a challenge
+  or country block, leave the live feed available. Failed reverse history
+  recovery increments `history_recovery_failure_count` when capture continues.
+- Periodic snapshot polls defer ordinary request failures, oversized
+  responses and HTTP 423. They increment `public_state_poll_failure_count`.
+  An HTTP 403 or recognized challenge ends capture without incrementing
+  that counter.
+- An HTTP 423 during Centrifugo lease renewal can trigger one reconnect
+  within the retry budget. Another provider error before the next parsed
+  socket message ends capture. REST snapshots do not reset this count.
+  An HTTP 423 during renegotiation or the initial lease request stops
+  capture immediately.
 
 The isolated REST transport follows the downloader's proxy configuration. With
 no explicit proxy it also preserves the backend's normal environment-proxy
