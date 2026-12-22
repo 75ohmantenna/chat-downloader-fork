@@ -8,6 +8,7 @@ import json
 import re
 import string
 from copy import deepcopy
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -18,11 +19,12 @@ from chat_downloader.formatting.summaries import (
     format_goal,
     format_leaderboard,
     format_nonnegative_integer,
+    format_poll,
     format_prediction,
     format_viewer_count,
 )
 from chat_downloader.utils.dict_utils import multi_get
-from chat_downloader.utils.json_types import get_int, get_list, get_str
+from chat_downloader.utils.json_types import get_str
 from chat_downloader.utils.json_utils import nested_update
 from chat_downloader.utils.time_utils import (
     microseconds_to_timestamp,
@@ -55,49 +57,9 @@ class _SafeFormatter(string.Formatter):
 _SAFE_FORMATTER = _SafeFormatter()
 
 
-def _format_poll_option(
-    option: JSONDict, position: int, votes: int, total: int | None
-) -> str:
-    """Render an option with explicit fallbacks for missing data."""
-    option_id = get_int(option, "id", -1)
-    label = get_str(option, "label") or (
-        f"Option {option_id if option_id >= 0 else position + 1}"
-    )
-    if votes < 0:
-        return f"{label}: votes unknown"
-    unit = "vote" if votes == 1 else "votes"
-    text = f"{label}: {votes} {unit}"
-    if total:
-        text += f" ({votes / total:.1%})"
-    return text
-
-
-def _format_poll_metadata(value: object) -> str:
-    """Render poll state, deriving totals only from complete valid counts."""
-    if not isinstance(value, dict):
-        return ""
-    options = get_list(value, "options")
-    counts = [
-        get_int(option, "votes", -1) if isinstance(option, dict) else -1
-        for option in options
-    ]
-    total = sum(counts) if counts and min(counts) >= 0 else None
-    fragments = [
-        _format_poll_option(option, position, counts[position], total)
-        for position, option in enumerate(options)
-        if isinstance(option, dict)
-    ]
-    if total is not None:
-        fragments.append(f"Total: {total}")
-    remaining = get_int(value, "remaining", -1)
-    if remaining >= 0:
-        fragments.append(f"Remaining: {remaining}s")
-    return "".join(f" | {fragment}" for fragment in fragments)
-
-
 _SUMMARY_FORMATTERS: dict[str, Callable[[object], str | None]] = {
     "ban_details": format_ban_details,
-    "poll": _format_poll_metadata,
+    "poll": format_poll,
     "count": format_count,
     "viewer_count": format_viewer_count,
     "goal": format_goal,
@@ -396,3 +358,21 @@ class ItemFormatter:
                 ),
             )
         return value
+
+
+def create_capture_renderer(formatter: ItemFormatter) -> Callable[[JSONDict, str], str]:
+    """Reuse resolved presets for a single capture with a fixed format file."""
+
+    @lru_cache(maxsize=128)
+    def resolve(name: str, message_type: str | None) -> dict[str, object]:
+        return formatter._resolve_format(formatter._named_format(name), message_type)
+
+    def render(item: JSONDict, name: str) -> str:
+        message_type = item.get(formatter.KEY_MESSAGE_TYPE)
+        if message_type is None or (
+            isinstance(message_type, str) and len(message_type) <= 128
+        ):
+            return formatter._render(item, name, resolve(name, message_type))
+        return formatter.format(item, name)
+
+    return render

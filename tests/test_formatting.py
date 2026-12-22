@@ -10,7 +10,8 @@ import pytest
 
 from chat_downloader.errors import FormatFileNotFound, FormatNotFound
 from chat_downloader.formatting.format import ItemFormatter
-from chat_downloader.runtime.chat_pipeline import _configure_formatter
+from chat_downloader.models import ChatRequest
+from chat_downloader.runtime.chat_pipeline import configure_chat
 from chat_downloader.sites.models import Chat
 
 if TYPE_CHECKING:
@@ -337,7 +338,7 @@ def test_capture_formatter_reuses_only_the_matching_preset(tmp_path, monkeypatch
         encoding="utf-8",
     )
     chat = Chat(iter(()))
-    chat.site = SimpleNamespace(
+    site = SimpleNamespace(
         is_live_status=lambda status: status == "live",
         resolve_live_format=lambda _name: "alternate",
     )
@@ -349,7 +350,7 @@ def test_capture_formatter_reuses_only_the_matching_preset(tmp_path, monkeypatch
         return resolve(instance, candidates, message_type)
 
     monkeypatch.setattr(ItemFormatter, "_resolve_format", counted)
-    _configure_formatter(chat, str(formats), "choices")
+    configure_chat(chat, ChatRequest(format_file=str(formats), format="choices"), site)
     first = {"message_type": "text_message", "message": "one"}
     second = {**first, "message": "two"}
     assert chat.format(first) == "text one"
@@ -358,14 +359,52 @@ def test_capture_formatter_reuses_only_the_matching_preset(tmp_path, monkeypatch
     chat.status = "live"
     assert chat.format(second) == "other two"
     assert chat.format({**second, "message_type": []}) == "other two"
-    assert chat.format({**second, "message_type": "x" * 129}) == "other two"
+    for _ in range(2):
+        assert chat.format({**second, "message_type": "x" * 129}) == "other two"
+        assert chat.format({"message": "three"}) == "other three"
     assert resolutions == [
         "text_message",
         "paid_message",
         "text_message",
         [],
         "x" * 129,
+        None,
+        "x" * 129,
     ]
+
+    # Refresh text_message, then fill all 128 slots with new types.
+    # The oldest new type still fits, but text_message must be evicted.
+    assert chat.format(second) == "other two"
+    for index in range(128):
+        assert chat.format({**second, "message_type": str(index)}) == "other two"
+    assert chat.format({**second, "message_type": "0"}) == "other two"
+    assert resolutions.count("0") == 1
+    assert chat.format(second) == "other two"
+    assert resolutions.count("text_message") == 3
+
+
+def test_capture_format_resolution_is_local_to_each_chat(tmp_path):
+    path = tmp_path / "formats.json"
+    request = ChatRequest(format_file=str(path), format="custom")
+    site = SimpleNamespace(is_live_status=lambda _: False)
+    message = {"message_type": "text_message"}
+    first = Chat(iter(()))
+    second = Chat(iter(()))
+
+    path.write_text(json.dumps({"custom": {"template": "one"}}))
+    configure_chat(first, request, site)
+    assert first.format(message) == "one"
+    path.write_text(json.dumps({"custom": {"template": "two"}}))
+    configure_chat(second, request, site)
+    assert second.format(message) == "two"
+    assert first.format(message) == "one"
+
+
+def test_direct_formatting_observes_preset_edits(formatter):
+    formatter.format_file["custom"] = {"template": "before"}
+    assert formatter.format({}, "custom") == "before"
+    formatter.format_file["custom"]["template"] = "after"
+    assert formatter.format({}, "custom") == "after"
 
 
 @pytest.mark.parametrize("parent", ["base", "missing"])

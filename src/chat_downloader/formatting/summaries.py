@@ -12,6 +12,8 @@ from chat_downloader.utils.time_utils import microseconds_to_timestamp
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from chat_downloader.utils.json_types import JSONDict
+
 
 def format_nonnegative_integer(value: object) -> str | None:
     """Render integer counts, retaining zero and rejecting malformed values."""
@@ -111,6 +113,46 @@ def format_leaderboard(
         leaders = _leaderboard_entries(entries, unit)
         if leaders or not entries:
             fragments.append(f"{label}: {leaders or 'empty'}")
+    return "".join(f" | {fragment}" for fragment in fragments)
+
+
+def _format_poll_option(
+    option: JSONDict, position: int, votes: int, total: int | None
+) -> str:
+    """Render an option with explicit fallbacks for missing data."""
+    option_id = get_int(option, "id", -1)
+    label = get_str(option, "label") or (
+        f"Option {option_id if option_id >= 0 else position + 1}"
+    )
+    if votes < 0:
+        return f"{label}: votes unknown"
+    unit = "vote" if votes == 1 else "votes"
+    text = f"{label}: {votes} {unit}"
+    if total:
+        text += f" ({votes / total:.1%})"
+    return text
+
+
+def format_poll(value: object) -> str:
+    """Render poll state, deriving totals only from complete valid counts."""
+    if not isinstance(value, dict):
+        return ""
+    options = get_list(value, "options")
+    counts = [
+        get_int(option, "votes", -1) if isinstance(option, dict) else -1
+        for option in options
+    ]
+    total = sum(counts) if counts and min(counts) >= 0 else None
+    fragments = [
+        _format_poll_option(option, position, counts[position], total)
+        for position, option in enumerate(options)
+        if isinstance(option, dict)
+    ]
+    if total is not None:
+        fragments.append(f"Total: {total}")
+    remaining = get_int(value, "remaining", -1)
+    if remaining >= 0:
+        fragments.append(f"Remaining: {remaining}s")
     return "".join(f" | {fragment}" for fragment in fragments)
 
 

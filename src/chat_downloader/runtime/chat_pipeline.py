@@ -5,11 +5,10 @@
 from __future__ import annotations
 
 import time
-from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 from chat_downloader.debugging import log
-from chat_downloader.formatting.format import ItemFormatter
+from chat_downloader.formatting.format import ItemFormatter, create_capture_renderer
 from chat_downloader.sites.output_dispatch import configure_outputs
 from chat_downloader.utils._source_close import _SourceClose
 from chat_downloader.utils.time_utils import ensure_seconds
@@ -138,21 +137,11 @@ def _configure_formatter(
         return selected.name
 
     formatter.validate_format_name(selected_name())
-
-    @lru_cache(maxsize=128)
-    def resolve(name: str, message_type: str | None) -> dict[str, object]:
-        # This formatter and its presets belong to one capture.
-        return formatter._resolve_format(formatter._named_format(name), message_type)
+    render = create_capture_renderer(formatter)
 
     def format_callable(item: dict[str, Any]) -> str:
         name = selected_name()
-        message_type = item.get(ItemFormatter.KEY_MESSAGE_TYPE)
-        if message_type is None or (
-            isinstance(message_type, str) and len(message_type) <= 128
-        ):
-            rendered = formatter._render(item, name, resolve(name, message_type))
-        else:
-            rendered = formatter.format(item, name)
+        rendered = render(item, name)
         # Verification also renders records, after the capture has closed.
         if not chat._closed:
             chat._rendered_format_names.add(name)

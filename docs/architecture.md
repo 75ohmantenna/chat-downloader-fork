@@ -252,8 +252,8 @@ parsing subpackages. The Kick table lists individual parsers.
 
 | Module | Purpose |
 |--------|---------|
-| `format.py` | `ItemFormatter`: safe template resolution, matching list-parent inheritance with cycle detection, time/JSON/poll field formatting, singular/conditional fragments, and output sanitization |
-| `summaries.py` | Pure count, viewer, bounded leaderboard, goal, and prediction field rendering, composed through `ItemFormatter` without changing structured payloads |
+| `format.py` | `ItemFormatter` handles safe template resolution, matching list-parent inheritance with cycle detection, time/JSON formatting, singular/conditional fragments and output sanitization. `create_capture_renderer` caches resolved presets for one capture. |
+| `summaries.py` | Pure count, viewer, ban, poll, bounded leaderboard, goal, and prediction field rendering, composed through `ItemFormatter` without changing structured payloads |
 | `custom_formats.json` | Built-in default, provider-specific, live, and time-display format definitions |
 
 ### `utils/`
