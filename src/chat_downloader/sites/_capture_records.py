@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import tempfile
 from contextlib import closing
@@ -15,6 +16,41 @@ from chat_downloader.utils.json_types import get_dict, get_str
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+
+# Bound both indices before integer conversion.
+_LOCATION = re.compile(r"([0-9]{1,12})-([0-9]{1,12})")
+
+
+def emote_locations_valid(
+    record: Mapping[str, object],
+    emote_texts: Callable[[Mapping[str, object]], tuple[str, ...]],
+) -> bool:
+    """Match every inclusive code point range against the provider's emote text.
+
+    Call emote_texts once per emote for the allowed nonempty strings.
+    An empty tuple signals invalid metadata.
+    """
+    emotes = record.get("emotes", [])
+    if not isinstance(emotes, list):
+        return False
+    message = get_str(record, "message")
+    for emote in emotes:
+        if not isinstance(emote, dict):
+            return False
+        expected = emote_texts(emote)
+        locations = emote.get("locations")
+        if not expected or not isinstance(locations, list) or not locations:
+            return False
+        for location in locations:
+            match = _LOCATION.fullmatch(location) if isinstance(location, str) else None
+            if match is None:
+                return False
+            start, end = map(int, match.groups())
+            if not start <= end < len(message):
+                return False
+            if message[start : end + 1] not in expected:
+                return False
+    return True
 
 
 class CaptureInspection:

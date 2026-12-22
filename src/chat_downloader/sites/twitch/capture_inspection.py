@@ -4,10 +4,13 @@
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING
 
-from chat_downloader.sites._capture_records import CaptureInspection, inspect_records
+from chat_downloader.sites._capture_records import (
+    CaptureInspection,
+    emote_locations_valid,
+    inspect_records,
+)
 from chat_downloader.sites.twitch.constants import MESSAGE_GROUPS
 from chat_downloader.utils.capture_reader import read_debug_summary
 from chat_downloader.utils.json_types import get_dict, get_str
@@ -17,7 +20,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _KNOWN_TYPES = frozenset(t for group in MESSAGE_GROUPS.values() for t in group)
-_LOCATION = re.compile(r"([0-9]+)-([0-9]+)")
 _INVALID_SUMMARY = "invalid_run_summary"
 _FRAME_KEYS = (
     "received_irc_frame_count",
@@ -26,31 +28,10 @@ _FRAME_KEYS = (
 )
 
 
-def _emotes_valid(record: Mapping[str, object]) -> bool:
-    """Validate every inclusive code-point range against its named emote."""
-    emotes = record.get("emotes", [])
-    if not isinstance(emotes, list):
-        return False
-    message = get_str(record, "message")
-    for emote in emotes:
-        if not isinstance(emote, dict) or not get_str(emote, "name"):
-            return False
-        locations = emote.get("locations")
-        if not isinstance(locations, list) or not locations:
-            return False
-        for location in locations:
-            match = _LOCATION.fullmatch(location) if isinstance(location, str) else None
-            if match is None:
-                return False
-            # Reject oversized indices before int conversion (including its limit).
-            if any(len(part) > 12 for part in match.groups()):
-                return False
-            start, end = map(int, match.groups())
-            if not 0 <= start <= end < len(message):
-                return False
-            if message[start : end + 1] != emote["name"]:
-                return False
-    return True
+def _emote_texts(emote: Mapping[str, object]) -> tuple[str, ...]:
+    """Twitch locations must span the literal emote name."""
+    name = get_str(emote, "name")
+    return (name,) if name else ()
 
 
 def _count(value: object) -> int:
@@ -75,7 +56,7 @@ def _check_record(
         inspection.issue("missing_text_message_id")
     inspection.check_text_author(record, message_type)
     inspection.check_timestamp(record, message_type)
-    if not _emotes_valid(record):
+    if not emote_locations_valid(record, _emote_texts):
         inspection.issue("invalid_emote_locations")
 
 

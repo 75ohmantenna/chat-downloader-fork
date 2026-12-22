@@ -298,7 +298,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `proxy.py` | Shared proxy validation, resolution, and TLS tunneling for HTTP and live transports |
 | `retry.py` | Shared retry and debug-only bounded reconnect back-off orchestration |
 | `filters.py` | Canonical message-type/group validation, wildcard selection, and per-message time filtering |
-| `_capture_records.py` | Single-pass [capture inspection](../GLOSSARY.md#capture-inspection) for Kick and Twitch, including exact ID membership, source time bounds and backsteps, record counts, and findings by physical line |
+| `_capture_records.py` | Single-pass [capture inspection](../GLOSSARY.md#capture-inspection) for Kick and Twitch, including exact ID membership, source time bounds and backsteps, emote ranges, record counts, and findings by physical line |
 | `_manifest_fields.py` | Provider schemas that validate content-free counters and labels for run manifests |
 | `models.py` | `Chat` (result model: metadata, iteration, close facade), `Image`; compatibility re-export of `models.SiteDefault`. Output and deduplication are delegated to `_ChatOutputDispatcher` |
 | `output_dispatch.py` | `configure_outputs` and `_ChatOutputDispatcher` own lazy output configuration, shared rendering and deduplication, record dispatch, artifact observations, accepted-write evidence, recovery policy, and shutdown |

@@ -341,6 +341,15 @@ def test_scans_past_bad_records_without_echoing_content(tmp_path, capsys):
             ({"message": "::"}, [{"id": "1", "name": name, "locations": ["0-1"]}])
             for name in [None, "", 42, {}, []]
         ],
+        *[
+            (
+                {"message": ":emote_1:"},
+                [{"id": "1", "name": name, "locations": ["0-8"]}],
+            )
+            for name in ["", 42, {}, []]
+        ],
+        ({"message": ":emote_1:"}, [{"id": 1, "locations": ["0-8"]}]),
+        ({"message": ":emote_:"}, [{"id": "", "locations": ["0-7"]}]),
     ],
 )
 def test_invalid_emote_shapes_are_findings_not_crashes(tmp_path, fields, emotes):

@@ -302,9 +302,13 @@ inspection results. The command layer handles arguments and exit codes.
 Kick and Twitch both check nonempty message IDs across the entire capture
 and compare consecutive valid source timestamps. These two consumers justify
 sharing the pass in `sites/_capture_records.py`, including the temporary SQLite
-table, physical line counts and first findings. Each provider still decides
-which records need IDs and how to validate emotes. YouTube checks IDs only
-for text message additions and retains its own timing and membership rules.
+table, physical line counts and first findings. Both inspectors also check
+lists of emotes and their inclusive code point ranges. The shared module
+validates their shape, bounds the indices before conversion, and checks the
+text at every location. Each provider chooses the allowed text from its
+emote metadata, which records need IDs, and the order and names of findings.
+Kick also checks emotes in replies. YouTube checks IDs only for text message
+additions and retains its own timing and membership rules.
 
 Generic runtime passes run counts, provider diagnostics, and deadline accounting
 to an inspector attached by the owning provider. It does not import a concrete

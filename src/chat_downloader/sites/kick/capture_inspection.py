@@ -4,11 +4,14 @@
 
 from __future__ import annotations
 
-import re
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from chat_downloader.sites._capture_records import CaptureInspection, inspect_records
+from chat_downloader.sites._capture_records import (
+    CaptureInspection,
+    emote_locations_valid,
+    inspect_records,
+)
 from chat_downloader.sites.kick.constants import MESSAGE_GROUPS
 from chat_downloader.utils.capture_reader import read_debug_summary
 from chat_downloader.utils.json_types import get_dict, get_str
@@ -27,7 +30,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _KNOWN_TYPES = frozenset(t for group in MESSAGE_GROUPS.values() for t in group)
-_LOCATION = re.compile(r"([0-9]+)-([0-9]+)")
 _INVALID_SUMMARY = "invalid_run_summary"
 _ANOMALIES = (
     "history_recovery_failure_count",
@@ -54,44 +56,18 @@ _GAPS = (
 )
 
 
-def _emote_texts(emote: Mapping[str, object]) -> set[str]:
-    """Return permitted renderings for an ID, including mixed unnamed markers."""
+def _emote_texts(emote: Mapping[str, object]) -> tuple[str, ...]:
+    """One ID can appear as both an unnamed marker and a named emote."""
+    emote_id = get_str(emote, "id")
+    if not emote_id:
+        return ()
+    marker = f":emote_{emote_id}:"
     name = emote.get("name")
-    if name is not None and (not isinstance(name, str) or not name):
-        return set()
-    expected = {f":emote_{emote['id']}:"}
-    if name:
-        expected.add(f":{name}:")
-    return expected
-
-
-def _emotes_valid(record: Mapping[str, object]) -> bool:
-    """Validate every inclusive code-point range against its named emote."""
-    emotes = record.get("emotes", [])
-    if not isinstance(emotes, list):
-        return False
-    message = get_str(record, "message")
-    for emote in emotes:
-        if not isinstance(emote, dict) or not get_str(emote, "id"):
-            return False
-        expected = _emote_texts(emote)
-        locations = emote.get("locations")
-        if not isinstance(locations, list) or not locations:
-            return False
-        for location in locations:
-            match = _LOCATION.fullmatch(location) if isinstance(location, str) else None
-            if match is None:
-                return False
-            # Reject oversized indices before int conversion (including its limit).
-            if any(len(part) > 12 for part in match.groups()):
-                return False
-            start, end = map(int, match.groups())
-            if not 0 <= start <= end < len(message):
-                return False
-            # One ID may mix named and unnamed markers; metadata stores one name.
-            if message[start : end + 1] not in expected:
-                return False
-    return True
+    if name is None:
+        return (marker,)
+    if not isinstance(name, str) or not name:
+        return ()
+    return marker, f":{name}:"
 
 
 def _counter(
@@ -365,10 +341,12 @@ def _check_record(
     if received is not None and (type(received) is not int or received < 0):
         inspection.issue("invalid_received_timestamp")
     inspection.check_timestamp(record, message_type)
-    if not _emotes_valid(record):
+    if not emote_locations_valid(record, _emote_texts):
         inspection.issue("invalid_emote_locations")
     reply = record.get("in_reply_to")
-    if reply is not None and (not isinstance(reply, dict) or not _emotes_valid(reply)):
+    if reply is not None and (
+        not isinstance(reply, dict) or not emote_locations_valid(reply, _emote_texts)
+    ):
         inspection.issue("invalid_reply_emote_locations")
     if message_type == "text_message" and not get_str(record, "message"):
         inspection.issue("missing_text_content")

@@ -11,6 +11,50 @@ from chat_downloader.sites.twitch.capture_inspection import inspect_capture as t
 
 
 @pytest.mark.parametrize(
+    ("inspect", "marker", "fields"),
+    [
+        (kick, ":Kappa:", {"id": "1", "name": "Kappa"}),
+        (twitch, "Kappa", {"name": "Kappa"}),
+    ],
+    ids=["kick", "twitch"],
+)
+def test_inspection_checks_all_inclusive_emote_ranges(
+    tmp_path, inspect, marker, fields
+):
+    message = f"🌟{marker}"
+    end = len(marker)
+    exact = f"1-{end}"
+
+    def emote(*locations):
+        return {**fields, "locations": locations}
+
+    cases = [
+        [emote(f"{1:012d}-{end:012d}")],
+        [emote(f"{1:013d}-{end}")],
+        [emote(f"1-{end:013d}")],
+        [emote(f"\N{ARABIC-INDIC DIGIT ONE}-{end}")],
+        [emote(f"1-{end - 1}")],
+        [emote(f"1-{len(message)}")],  # Slicing alone would clip to the exact text.
+        [emote(exact, "0-0")],
+        [emote(exact), emote("0-0")],
+    ]
+    path = tmp_path / "chat.jsonl"
+    with path.open("w", encoding="utf-8") as output:
+        for index, emotes in enumerate(cases):
+            record = {
+                "message_id": str(index),
+                "message_type": "subscription",
+                "message": message,
+                "emotes": emotes,
+            }
+            print(json.dumps(record), file=output)
+
+    assert inspect(path)["issues"] == {
+        "invalid_emote_locations": {"count": len(cases) - 1, "first_line": 2}
+    }
+
+
+@pytest.mark.parametrize(
     ("inspect", "missing_ids", "expected"),
     [
         (
