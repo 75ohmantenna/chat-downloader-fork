@@ -108,15 +108,19 @@ class TwitchChatDownloader(BaseChatDownloader):
             **badge_kwargs,
         )
 
-    def _download_base_gql(self, ops: Any) -> Any:
-        """Execute a list of base GraphQL operations and return the JSON response."""
+    def _gql_auth_token(self) -> str | None:
+        """Select an unambiguous token for the Twitch origin from the current jar."""
         cookie = get_scoped_cookie(
             self.session.cookies,
             GQL_AUTH_COOKIE_NAME,
             "https://www.twitch.tv/",
             frozenset({"twitch.tv", "www.twitch.tv"}),
         )
-        auth_token = cookie.value if cookie is not None else None
+        return cookie.value if cookie is not None else None
+
+    def _download_base_gql(self, ops: Any) -> Any:
+        """Execute a list of base GraphQL operations and return the JSON response."""
+        auth_token = self._gql_auth_token()
         return _download_base_gql(
             self._session_post, ops, auth_token, **self._client_id_kwargs()
         )
@@ -136,18 +140,8 @@ class TwitchChatDownloader(BaseChatDownloader):
         kwargs: dict[str, Any] = self._client_id_kwargs()
         if record_optional_degradation is not None:
             kwargs["record_optional_degradation"] = record_optional_degradation
-        cookie = get_scoped_cookie(
-            self.session.cookies,
-            GQL_AUTH_COOKIE_NAME,
-            "https://www.twitch.tv/",
-            frozenset({"twitch.tv", "www.twitch.tv"}),
-        )
-        return _download_gql(
-            self._session_post,
-            ops,
-            cookie.value if cookie is not None else None,
-            **kwargs,
-        )
+        auth_token = self._gql_auth_token()
+        return _download_gql(self._session_post, ops, auth_token, **kwargs)
 
     # This test helper requires Twitch-specific limits.
     def generate_urls(  # ty: ignore[incompatible-method-override]

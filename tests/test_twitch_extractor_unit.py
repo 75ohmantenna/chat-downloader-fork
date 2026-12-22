@@ -138,8 +138,35 @@ def test_extractor_gql_headers_and_degradation(
     assert callback.call_count == int(degraded)
 
 
+@pytest.mark.parametrize("method", ["_download_base_gql", "_download_gql"])
+def test_gql_rechecks_applicable_cookies_on_each_call(monkeypatch, method):
+    with closing(TwitchChatDownloader()) as downloader:
+        post = _post([{"data": {}}])
+        monkeypatch.setattr(downloader, "_session_post", post)
+        download = getattr(downloader, method)
+
+        downloader.set_cookie_value(".twitch.tv", "auth-token", "first", secure=True)
+        downloader.set_cookie_value("www.twitch.tv", "auth-token", "first", secure=True)
+        download(_operations())
+        downloader.set_cookie_value("www.twitch.tv", "auth-token", "next", secure=True)
+        download(_operations())
+        downloader.set_cookie_value(".twitch.tv", "auth-token", "next", secure=True)
+        download(_operations())
+        downloader.clear_cookies()
+        download(_operations())
+
+    agreed, conflict, replaced, cleared = [
+        call.kwargs["headers"] for call in post.call_args_list
+    ]
+    assert agreed["Authorization"] == "OAuth first"
+    assert "Authorization" not in conflict
+    assert replaced["Authorization"] == "OAuth next"
+    assert "Authorization" not in cleared
+
+
 def test_badge_refresh_uses_configured_client_id(monkeypatch):
     downloader = TwitchChatDownloader(twitch_client_id="client-123")
+    downloader.set_cookie_value(".twitch.tv", "auth-token", "test-token", secure=True)
     post = _post([{"data": {"badges": [], "user": {"broadcastBadges": []}}}])
     monkeypatch.setattr(downloader, "_session_post", post)
     downloader._update_badge_info("channel-name")
@@ -147,6 +174,9 @@ def test_badge_refresh_uses_configured_client_id(monkeypatch):
     assert all(
         call.kwargs["headers"]["Client-ID"] == "client-123"
         for call in post.call_args_list
+    )
+    assert all(
+        "Authorization" not in call.kwargs["headers"] for call in post.call_args_list
     )
 
 
