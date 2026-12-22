@@ -101,6 +101,22 @@ def fetch_validated_page(
     return raw_messages, cursor_value
 
 
+def fetch_reverse_page(
+    api_client: KickApiClient,
+    channel_id: str,
+    request: ChatRequest,
+    *,
+    cursor: str | None,
+    cancelled: Event | None,
+) -> tuple[JSONList, str | None]:
+    """Fetch and validate the same reverse cursor page on each retry attempt."""
+    return fetch_with_retry(
+        partial(fetch_validated_page, api_client, channel_id, cursor=cursor),
+        request,
+        cancelled=cancelled,
+    )
+
+
 def iter_reverse_history(  # noqa: C901 — bounded pagination, cancellation and coverage guards
     api_client: KickApiClient,
     channel_id: str,
@@ -138,15 +154,8 @@ def iter_reverse_history(  # noqa: C901 — bounded pagination, cancellation and
         requested_cursors.add(cursor)
         requested_cursor = cursor
         page_count += 1
-        raw_messages, cursor = fetch_with_retry(
-            partial(
-                fetch_validated_page,
-                api_client,
-                channel_id,
-                cursor=cursor,
-            ),
-            request,
-            cancelled=cancelled,
+        raw_messages, cursor = fetch_reverse_page(
+            api_client, channel_id, request, cursor=cursor, cancelled=cancelled
         )
         if cancelled is not None and cancelled.is_set():
             return

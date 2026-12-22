@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import tempfile
 from datetime import UTC, datetime
-from functools import partial
 from threading import Event
 from time import monotonic
 from typing import TYPE_CHECKING, Any, cast
@@ -28,10 +27,9 @@ from .history import (
     _cursor_after,
     _epoch_microseconds,
     _message_timestamp,
-    fetch_validated_page,
+    fetch_reverse_page,
 )
 from .replay_window import _apply_request_window, _bump, _classify_message
-from .request_retry import fetch_with_retry
 from .resource_limits import (
     ReplayBudget,
     check_replay_cursor,
@@ -249,15 +247,8 @@ def _iter_reverse_vod_messages(  # noqa: C901 — compatibility protocol guards 
                     raise KickError(msg)
                 requested_cursors.add(cursor)
             requested_cursor = cursor
-            raw_messages, cursor = fetch_with_retry(
-                partial(
-                    fetch_validated_page,
-                    api_client,
-                    channel_id,
-                    cursor=cursor,
-                ),
-                request,
-                cancelled=cancelled,
+            raw_messages, cursor = fetch_reverse_page(
+                api_client, channel_id, request, cursor=cursor, cancelled=cancelled
             )
             if cancelled is not None and cancelled.is_set():
                 return

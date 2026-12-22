@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from threading import Event, Thread
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -22,6 +22,7 @@ from tests.kick_helpers import (
     message_page,
     raw_message,
 )
+from tests.kick_helpers import request as kick_request
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
 END = START + timedelta(days=1)
@@ -266,6 +267,23 @@ def test_iter_vod_messages_seeds_reverse_pagination_at_window_end():
     client.fetch_message_page.assert_called_once_with(
         "123", cursor=replay_service._cursor_after(END)
     )
+
+
+def test_replay_retries_missing_message_list_without_counting_an_extra_page():
+    client = _client(
+        message_page([_at("newer", 2)], cursor="next"),
+        {"data": {"cursor": "invalid"}},
+        message_page([_at("older", 1)]),
+    )
+    state = {}
+    messages = _iterate(client, request=kick_request(), diagnostics=state)
+    assert [row["message_id"] for row in messages] == ["older", "newer"]
+    assert client.fetch_message_page.call_args_list[1:] == [
+        call("123", cursor="next"),
+        call("123", cursor="next"),
+    ]
+    assert state["pages"] == state["raw_records"] == 2
+    assert state["history_complete"] is True
 
 
 def test_cursor_after_treats_naive_timestamp_as_utc():

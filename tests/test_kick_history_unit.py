@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from threading import Event
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -123,6 +123,26 @@ def test_history_retries_and_stops_at_exhaustion():
     ]
     assert collect(client) == [message("ok")]
     assert client.fetch_message_page.call_count == 2
+
+
+def test_history_retries_invalid_cursor_within_one_page_budget_slot():
+    client = Mock()
+    client.fetch_message_page.side_effect = [
+        message_page([message("newest", 3)], cursor="second"),
+        message_page([message("invalid", 2)], cursor=123),
+        message_page([message("middle", 2)], cursor="third"),
+        message_page([message("oldest", 1)]),
+    ]
+    assert collect(client, max_pages=3) == [
+        message("newest", 3),
+        message("middle", 2),
+        message("oldest", 1),
+    ]
+    assert client.fetch_message_page.call_args_list[1:] == [
+        call("12345", cursor="second"),
+        call("12345", cursor="second"),
+        call("12345", cursor="third"),
+    ]
 
 
 def test_equal_inclusive_bounds_recover_the_boundary_second():
