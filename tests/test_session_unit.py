@@ -7,6 +7,7 @@ import logging
 from http.cookiejar import MozillaCookieJar
 from types import SimpleNamespace
 from typing import Any, ClassVar, cast
+from unittest.mock import Mock
 
 import pytest
 import requests
@@ -200,6 +201,41 @@ def test_http_request_reports_malformed_environment_proxy_as_configuration(
     assert error.value.__context__ is None or error.value.__suppress_context__
     assert error.value.__cause__ is None
     assert "secret" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("proxy", "expected_error", "message"),
+    [
+        ("http://sentinel.test:99999", InvalidParameter, "Invalid proxy URL"),
+        (None, ParsingError, "Invalid provider request or redirect URL"),
+    ],
+)
+def test_http_get_classifies_failure_at_redirect_target(
+    monkeypatch, proxy, expected_error, message
+):
+    target = "https://target.test/second"
+    redirect = Mock(status_code=302, headers={"Location": "/second"})
+    failure = ValueError("sentinel")
+    http = _http()
+    monkeypatch.setattr(http.session, "get", Mock(side_effect=[redirect, failure]))
+    lookups = []
+
+    def environment(url):
+        lookups.append(url)
+        return {"https": proxy} if proxy and url == target else {}
+
+    monkeypatch.setattr(requests.utils, "get_environ_proxies", environment)
+    try:
+        with pytest.raises(expected_error, match=message) as error:
+            http.get("https://target.test/first", allow_redirects=True)
+    finally:
+        http.close()
+    redirect.close.assert_called_once_with()
+    assert lookups == [target]
+    assert "sentinel" not in str(error.value)
+    assert error.value.__context__ is failure
+    assert error.value.__suppress_context__ is True
+    assert error.value.__cause__ is None
 
 
 def test_http_session_loads_cookie_file_and_rejects_missing_file(tmp_path) -> None:

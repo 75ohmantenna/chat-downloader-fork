@@ -34,7 +34,7 @@ from chat_downloader.sites.proxy import effective_proxy_error, validate_proxy_ur
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from http.cookiejar import CookieJar
-    from typing import Protocol
+    from typing import NoReturn, Protocol
 
     from chat_downloader.utils.json_types import JSONAny
 
@@ -296,6 +296,14 @@ class ChatDownloaderSession:
             msg = "HTTP session is closed; create a new downloader session."
             raise RuntimeError(msg)
 
+    def _raise_invalid_request(self, url: str) -> NoReturn:
+        """Suppress the transport error when raising a proxy or provider URL error."""
+        proxy_error = effective_proxy_error(self.session, url)
+        if proxy_error is not None:
+            raise proxy_error from None
+        msg = "Invalid provider request or redirect URL."
+        raise ParsingError(msg) from None
+
     def post(self, url: str, **kwargs: Any) -> requests.Response:
         """POST and buffer a bounded response within one completion budget."""
         self._require_open()
@@ -308,11 +316,7 @@ class ChatDownloaderSession:
                 try:
                     response = self.session.post(url, **kwargs)
                 except ValueError:
-                    proxy_error = effective_proxy_error(self.session, url)
-                    if proxy_error is not None:
-                        raise proxy_error from None
-                    msg = "Invalid provider request or redirect URL."
-                    raise ParsingError(msg) from None
+                    self._raise_invalid_request(url)
                 try:
                     reject_redirect(response)
                 except BaseException:
@@ -337,11 +341,7 @@ class ChatDownloaderSession:
                     try:
                         response = self.session.get(url, **kwargs)
                     except ValueError:
-                        proxy_error = effective_proxy_error(self.session, url)
-                        if proxy_error is not None:
-                            raise proxy_error from None
-                        msg = "Invalid provider request or redirect URL."
-                        raise ParsingError(msg) from None
+                        self._raise_invalid_request(url)
                     if not 300 <= response.status_code < 400:
                         return response
                     try:
