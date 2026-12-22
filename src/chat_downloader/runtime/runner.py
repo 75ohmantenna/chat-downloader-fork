@@ -230,45 +230,32 @@ def create_message_callback(
     return deduplicating_callback
 
 
-def _log_run_summary(
-    chat: Chat | None,
-    message_count: int,
-    message_type_counts: dict[str, int],
-    result: RunResult | None = None,
-) -> None:
+def _log_run_summary(chat: Chat | None, result: RunResult) -> None:
     """Log status and final message/writer counts, including failed runs."""
     output_dispatcher = getattr(chat, "_output_dispatcher", None)
     writer_summaries = getattr(output_dispatcher, "writer_summaries", [])
     summary = sanitize_for_log(
         {
-            "success": getattr(result, "success", True),
-            "termination_reason": getattr(result, "termination_reason", "completed"),
-            "parity_status": getattr(result, "parity_status", "not_requested"),
-            "provider_inspection": getattr(result, "provider_inspection", None),
-            "failure_stage": getattr(result, "failure_stage", None),
-            "elapsed_seconds": getattr(result, "elapsed_seconds", 0.0),
-            "message_count": message_count,
-            "message_type_counts": message_type_counts,
+            "success": result.success,
+            "termination_reason": result.termination_reason,
+            "parity_status": result.parity_status,
+            "provider_inspection": result.provider_inspection,
+            "failure_stage": result.failure_stage,
+            "elapsed_seconds": result.elapsed_seconds,
+            "message_count": result.message_count,
+            "message_type_counts": result.message_type_counts,
             "formatted_duplicates_suppressed": getattr(
                 output_dispatcher, "formatted_duplicates_suppressed", 0
             ),
-            "prefetched_after_deadline_count": getattr(
-                result, "prefetched_after_deadline_count", 0
-            ),
-            "deadline_prefetch_count_complete": getattr(
-                result, "deadline_prefetch_count_complete", True
-            ),
-            "provider_diagnostics": (
-                result.provider_diagnostics
-                if result is not None
-                else getattr(chat, "diagnostics", {})
-            ),
+            "prefetched_after_deadline_count": result.prefetched_after_deadline_count,
+            "deadline_prefetch_count_complete": result.deadline_prefetch_count_complete,
+            "provider_diagnostics": result.provider_diagnostics,
             "output_writers": writer_summaries,
         }
     )
     for writer_summary in writer_summaries:
         if (
-            getattr(result, "success", True)
+            result.success
             and not writer_summary["file_created"]
             and writer_summary["records_written"] == 0
         ):
@@ -379,7 +366,7 @@ def _complete_run_record(
                 result.termination_reason = "error"
             result.error_message = message
         log("error", message)
-    _log_run_summary(chat, result.message_count, result.message_type_counts, result)
+    _log_run_summary(chat, result)
 
 
 def execute_run(

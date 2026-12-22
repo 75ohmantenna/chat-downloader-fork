@@ -583,25 +583,37 @@ def test_run_reports_preserve_an_empty_provider_observation(
     )
 
 
-def test_provider_inspector_cannot_mutate_the_observed_nested_diagnostics(
+def test_provider_inspector_cannot_change_shutdown_counts_or_nested_diagnostics(
     downloader, logged, tmp_path
 ):
+    class Source(_FakeChat):
+        def deadline_prefetch_summary(self):
+            return 3, False
+
     observed = {
         "live_emitted_count": 0,
         "non_emission_counts": {"invalid messages": 0},
         "malformed_event_type_counts": {"text_message": 0},
     }
-    chat = Chat(iter(()), diagnostics=deepcopy(observed))
+    chat = Chat(Source(), diagnostics=deepcopy(observed))
     paths = [tmp_path / "chat.jsonl", tmp_path / "chat.txt"]
     for path in paths:
         chat.attach_writer(ContinuousWriter(str(path), lazy_initialise=True))
 
     def inspect(_path, summary):
+        assert summary["prefetched_after_deadline_count"] == 3
+        assert summary["deadline_prefetch_count_complete"] is False
+        summary["prefetched_after_deadline_count"] = 99
+        summary["deadline_prefetch_count_complete"] = True
         diagnostics = summary["provider_diagnostics"]
         diagnostics["live_emitted_count"] = 99
         diagnostics["non_emission_counts"]["invalid messages"] = 99
         diagnostics["malformed_event_type_counts"]["text_message"] = 99
-        return {"status": "ok"}
+        return {
+            "status": "ok",
+            "prefetched_after_deadline_count": 99,
+            "deadline_prefetch_count_complete": True,
+        }
 
     chat._capture_inspector = inspect
     manifest_path = tmp_path / "run.json"
@@ -614,10 +626,17 @@ def test_provider_inspector_cannot_mutate_the_observed_nested_diagnostics(
     )
 
     assert result.success is True
+    assert result.prefetched_after_deadline_count == 3
+    assert result.deadline_prefetch_count_complete is False
     assert result.provider_diagnostics == observed
     assert chat.diagnostics == observed
-    assert _summary(logged)["provider_diagnostics"] == observed
-    assert json.loads(manifest_path.read_text())["provider_diagnostics"] == {
+    summary = _summary(logged)
+    manifest = json.loads(manifest_path.read_text())
+    for report in (result.provider_inspection, manifest, summary):
+        assert report["prefetched_after_deadline_count"] == 3
+        assert report["deadline_prefetch_count_complete"] is False
+    assert summary["provider_diagnostics"] == observed
+    assert manifest["provider_diagnostics"] == {
         "live_emitted_count": 0,
         "non_emission_counts": {"invalid messages": 0},
     }
@@ -760,7 +779,7 @@ def test_log_run_summary_redacts_credentials(logged):
             ],
         )
     )
-    _log_run_summary(chat, 0, {})
+    _log_run_summary(chat, RunResult(success=True, termination_reason="completed"))
 
     assert {level for level, _message in logged} == {"info", "debug"}
     assert all("hunter2" not in message for _level, message in logged)
@@ -782,7 +801,7 @@ def test_empty_output_summary_distinguishes_existing_files_and_errors(
             ]
         )
     )
-    _log_run_summary(chat, 0, {}, RunResult(success=success))
+    _log_run_summary(chat, RunResult(success=success))
     info = [msg for level, msg in logged if level == "info"]
     if not success:
         assert info == []
