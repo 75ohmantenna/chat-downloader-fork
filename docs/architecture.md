@@ -347,10 +347,10 @@ parsing subpackages. The Kick table lists individual parsers.
 | `_protocols.py` | YouTube-specific Protocol definitions |
 | `capture_inspection.py` | Content-free automatic/offline YouTube record inspection, mobile timing observations, and single-run manifest reconciliation |
 | `chat_users_retrieval.py`, `chat_users_router.py` | User/channel route resolution and live-video chat discovery |
-| `discovery.py` | `YouTubeDiscoveryMixin`: cohesive channel discovery, pagination, rendered-content traversal, and test URL generation |
-| `discovery_playlists.py` | Playlist discovery and pagination |
+| `discovery.py` | `YouTubeDiscoveryMixin` for channel discovery, tab selection, video parsing and test URL generation |
+| `discovery_playlists.py` | Playlist URL validation, list selection and item parsing |
 | `extractor.py` | YouTube site extractor class wiring mixins together |
-| `helpers.py` | YouTube payload/navigation helpers, including shared browse page selection and pagination |
+| `helpers.py` | YouTube navigation helpers and the shared browse iterator, including request setup, first-page delivery and bounded pagination |
 | `live_timing.py` | Live record timing: per-batch receipt fallback, capture-relative offsets, the bounded, content-free `live_timing` diagnostics group with its channel merge, and the source-timing counter shared with `capture_inspection.py` |
 | `message_pipeline.py` | Action parsing/filtering and page emission, including aggregate poll diagnostics; delegates live timing to `live_timing.py`; no downloader or request dependency |
 | `paid_events.py` | Bounded per-run enrichment of sparse paid tickers before filtering |

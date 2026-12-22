@@ -10,14 +10,12 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from chat_downloader.errors import InvalidParameter
 from chat_downloader.utils.json_types import dig, get_dict, get_list, get_str
 
-from .client_context import _get_innertube_context
 from .client_requests_initial import _get_initial_info
 from .constants_patterns import _YT_HOME
 from .discovery import _report_discovery_drift
 from .helpers import (
     _extract_browse_continuation_token_from_item,
     _iter_browse_videos,
-    require_innertube_api_key,
 )
 from .parsing.message_items_video import _parse_video
 
@@ -137,20 +135,10 @@ class YouTubePlaylistDiscoveryMixin:
             request,
         )
 
-        api_key = require_innertube_api_key(ytcfg)
-        continuation_url = f"{_YT_HOME}/youtubei/v1/browse?key={api_key}"
-        continuation_params: dict[str, Any] = {"context": _get_innertube_context(ytcfg)}
-
-        first_items = _get_playlist_initial_items(yt_initial_data)
-        videos, continuation = _extract_playlist_items(first_items)
-        yield from videos
-
         yield from _iter_browse_videos(
             proto,
-            continuation,
-            continuation_url,
-            continuation_params,
             ytcfg,
             request,
-            _extract_playlist_items,
+            initial_items=lambda: _get_playlist_initial_items(yt_initial_data),
+            parse_items=_extract_playlist_items,
         )

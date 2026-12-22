@@ -63,11 +63,14 @@ The normal YouTube flow is:
   delegates to `video_status_helpers.py` (`_determine_status`,
   `_determine_video_type`, `_extract_continuation_info`) and
   `video_status_models.py` (`VideoDetails`)
-- `discovery.py`: cohesive channel/handle discovery, browse pagination, and
-  live-page test URL generation
+- `discovery.py` selects channel and handle tabs, parses listing items and
+  generates live-page test URLs.
 - `chat_users_router.py`: channel/user/handle routing and direct `/live`
   shortcut resolution
-- `discovery_playlists.py`: playlist discovery and pagination
+- `discovery_playlists.py` validates playlist URLs and selects and parses
+  playlist items.
+- `helpers.py` prepares the browse request and yields the first page and
+  subsequent pages for both kinds of listing.
 
 ### Request construction
 

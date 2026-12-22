@@ -10,9 +10,8 @@ from chat_downloader.debugging import debug_log, log
 from chat_downloader.errors import InvalidParameter, NoVideos, UserNotFound
 from chat_downloader.redaction import capture_debug_sample
 from chat_downloader.utils.dict_utils import multi_get
-from chat_downloader.utils.json_types import dig, get_dict, get_str
+from chat_downloader.utils.json_types import dig, get_dict, get_list, get_str
 
-from .client_context import _get_innertube_context
 from .client_requests_initial import _get_initial_info
 from .constants_patterns import (
     _LIVE_PLAYLIST_URL,
@@ -22,7 +21,6 @@ from .constants_patterns import (
 from .helpers import (
     _extract_browse_continuation_token_from_item,
     _iter_browse_videos,
-    require_innertube_api_key,
 )
 from .parsing.message_items_video import _parse_video
 
@@ -267,30 +265,13 @@ class YouTubeDiscoveryMixin:
             request,
         )
         page_contents = _select_videos_tab(yt_info, user_url, video_type)
-        api_key = require_innertube_api_key(ytcfg)
-        continuation_url = f"{_YT_HOME}/youtubei/v1/browse?key={api_key}"
-        continuation_params: JSONDict = {
-            "context": _get_innertube_context(ytcfg),
-        }
-
         page_container = page_contents if isinstance(page_contents, dict) else {}
-        first_items_raw = multi_get(
-            page_container,
-            "richGridRenderer",
-            "contents",
-        )
-        first_items: JSONList = (
-            first_items_raw if isinstance(first_items_raw, list) else []
-        )
-        videos, continuation = _process_page_items(first_items)
-        yield from videos
-
         yield from _iter_browse_videos(
             proto,
-            continuation,
-            continuation_url,
-            continuation_params,
             ytcfg,
             request,
-            _process_page_items,
+            initial_items=lambda: get_list(
+                get_dict(page_container, "richGridRenderer"), "contents"
+            ),
+            parse_items=_process_page_items,
         )

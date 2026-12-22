@@ -13,6 +13,7 @@ from chat_downloader.errors import (
     ChatDownloaderError,
     InvalidParameter,
     NoVideos,
+    ParsingError,
     UserNotFound,
 )
 from chat_downloader.models import ChatRequest
@@ -75,14 +76,12 @@ def _playlist_response(token):
     }
 
 
-def _patch_browse(monkeypatch, tabs, *, ytcfg=None, context=None):
+def _patch_browse(monkeypatch, tabs, *, ytcfg=None):
     returns(
         monkeypatch,
         "discovery._get_initial_info",
         (_browse(tabs), {"INNERTUBE_API_KEY": "key"} if ytcfg is None else ytcfg, {}),
     )
-    if context is not None:
-        returns(monkeypatch, "discovery._get_innertube_context", context)
 
 
 def _patch_playlist(monkeypatch, items, *, parse=False):
@@ -91,16 +90,8 @@ def _patch_playlist(monkeypatch, items, *, parse=False):
         "discovery_playlists._get_playlist_initial_items",
         items,
     )
-    returns(
-        monkeypatch,
-        "discovery_playlists._get_initial_info",
-        ({}, {"INNERTUBE_API_KEY": "key"}, {}),
-    )
-    returns(
-        monkeypatch,
-        "discovery_playlists._get_innertube_context",
-        {"client": {"visitorData": "visitor"}},
-    )
+    config = {"INNERTUBE_API_KEY": "key", "VISITOR_DATA": "visitor"}
+    returns(monkeypatch, "discovery_playlists._get_initial_info", ({}, config, {}))
     if parse:
         monkeypatch.setattr(
             discovery_playlists, "_parse_video", lambda v: {"video_id": v["videoId"]}
@@ -262,7 +253,7 @@ def test_initial_page_and_continuation(monkeypatch):
                 )
             )
         ],
-        context={"client": {"visitorData": "visitor"}},
+        ytcfg={"INNERTUBE_API_KEY": "key", "VISITOR_DATA": "visitor"},
     )
     fetch = Mock(return_value=_append([_rich_video("two")]))
     monkeypatch.setattr(helpers, "_get_continuation_info", fetch)
@@ -404,7 +395,6 @@ def test_non_channel_selectors(monkeypatch, selector, value, route):
         )
     )
     monkeypatch.setattr(discovery, "_get_initial_info", fetch)
-    returns(monkeypatch, "discovery._get_innertube_context", {"client": {}})
     assert list(_Discovery().get_user_videos(**{selector: value})) == []
     assert fetch.call_args.args[0] == f"https://www.youtube.com/{route}/videos"
 
@@ -415,7 +405,6 @@ def test_discovery_breaks_continuation_loop(monkeypatch):
     _patch_browse(
         monkeypatch,
         [_tab(wrap("richGridRenderer.contents", [_continuation("loop-token")]))],
-        context={"client": {}},
     )
     assert list(_Discovery().get_user_videos(channel_id="abc")) == []
     assert fetch.call_count == 1
@@ -502,12 +491,64 @@ def test_playlist_keeps_items_and_token_of_preferred_append(monkeypatch):
     assert fetch.call_count == 1
 
 
-def test_browse_refreshes_visitor_in_next_request(monkeypatch):
-    _patch_browse(
-        monkeypatch,
-        [_tab(wrap("richGridRenderer.contents", [_continuation("first")]))],
-        context={"client": {"visitorData": "visitor-1"}},
+def _listing(monkeypatch, playlist, config, *, video_ids=(), continuation=None):
+    from chat_downloader.sites.youtube.extractor import YouTubeChatDownloader
+
+    if playlist:
+        items = [wrap("playlistVideoRenderer.videoId", v) for v in video_ids]
+        container = "playlistVideoListRenderer.contents"
+    else:
+        items = [_rich_video(v) for v in video_ids]
+        container = "richGridRenderer.contents"
+    if continuation:
+        items.append(_continuation(continuation))
+    page = _browse([_tab(wrap(container, items))])
+    fetch = Mock(return_value=(page, config, {}))
+    downloader = object.__new__(YouTubeChatDownloader)
+    if playlist:
+        monkeypatch.setattr(discovery_playlists, "_get_initial_info", fetch)
+        return downloader.get_playlist_items(PLAYLIST)
+    monkeypatch.setattr(discovery, "_get_initial_info", fetch)
+    return downloader.get_user_videos(channel_id="abc")
+
+
+@pytest.mark.parametrize("playlist", [False, True])
+def test_browse_requires_key_even_without_a_continuation(monkeypatch, playlist):
+    module, name = (
+        (discovery_playlists, "_get_playlist_initial_items")
+        if playlist
+        else (discovery, "_process_page_items")
     )
+    parse = Mock(wraps=getattr(module, name))
+    monkeypatch.setattr(module, name, parse)
+    listing = _listing(monkeypatch, playlist, {}, video_ids=("one",))
+    with pytest.raises(ParsingError, match="INNERTUBE_API_KEY"):
+        next(listing)
+    parse.assert_not_called()
+
+
+@pytest.mark.parametrize("playlist", [False, True])
+def test_closing_after_initial_videos_skips_browse_post(monkeypatch, playlist):
+    post = Mock(return_value={})
+    monkeypatch.setattr(helpers, "_get_continuation_info", post)
+    listing = _listing(
+        monkeypatch,
+        playlist,
+        {"INNERTUBE_API_KEY": "key"},
+        video_ids=("one", "two"),
+        continuation="next",
+    )
+    assert next(listing)["video_id"] == "one"
+    assert next(listing)["video_id"] == "two"
+    listing.close()
+    post.assert_not_called()
+
+
+@pytest.mark.parametrize("playlist", [False, True])
+def test_browse_refreshes_visitor_in_next_request(monkeypatch, playlist):
+    client = {"visitorData": "visitor-1"}
+    config = {"INNERTUBE_API_KEY": "key", "INNERTUBE_CONTEXT": {"client": client}}
+    listing = _listing(monkeypatch, playlist, config, continuation="first")
     calls = []
     pages = iter(
         [
@@ -519,26 +560,21 @@ def test_browse_refreshes_visitor_in_next_request(monkeypatch):
         ]
     )
 
-    def fetch(*_args, **kwargs):
+    def fetch(url, *_args, **kwargs):
+        assert url == "https://www.youtube.com/youtubei/v1/browse?key=key"
         body = kwargs["json"]
         calls.append(
             (
                 body["continuation"],
                 body["context"]["client"]["visitorData"],
-                kwargs["headers"]["X-Test"],
+                kwargs["headers"]["x-goog-visitor-id"],
             )
         )
         return next(pages)
 
     monkeypatch.setattr(helpers, "_get_continuation_info", fetch)
-    monkeypatch.setattr(
-        helpers,
-        "_generate_headers",
-        lambda config, *_: {
-            "X-Test": config["INNERTUBE_CONTEXT"]["client"]["visitorData"]
-        },
-    )
-    assert list(_Discovery().get_user_videos(channel_id="abc")) == []
+    assert list(listing) == []
+    assert config["INNERTUBE_CONTEXT"]["client"] == {"visitorData": "visitor-1"}
     assert calls == [
         ("first", "visitor-1", "visitor-1"),
         ("second", "visitor-2", "visitor-2"),

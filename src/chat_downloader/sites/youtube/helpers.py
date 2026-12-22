@@ -13,7 +13,7 @@ from chat_downloader.utils.dict_utils import multi_get
 from chat_downloader.utils.json_types import get_dict, get_list, get_str
 
 from .client_auth import _generate_sapisidhash_header
-from .client_context import _generate_headers
+from .client_context import _generate_headers, _get_innertube_context
 from .client_requests_continuation import _get_continuation_info
 from .constants_patterns import _YT_HOME
 
@@ -230,18 +230,25 @@ _MAX_EMPTY_BROWSE_PAGES = 5
 
 def _iter_browse_videos[Video](
     downloader: YouTubeDownloaderProto,
-    continuation: str | None,
-    continuation_url: str,
-    continuation_params: JSONDict,
     ytcfg: JSONDict,
     request: ChatRequest,
+    *,
+    initial_items: Callable[[], JSONList],
     parse_items: Callable[[JSONList], tuple[list[Video], str | None]],
 ) -> Iterator[Video]:
-    """Yield continuation results within the browse page and empty-page limits."""
-    seen_continuations: set[str] = set()
-    empty_pages = 0
+    """Yield a listing from its first page, limiting only continuation pages."""
+    # Validate the request before reading items, even for a single-page listing.
+    api_key = require_innertube_api_key(ytcfg)
+    continuation_url = f"{_YT_HOME}/youtubei/v1/browse?key={api_key}"
+    continuation_params: JSONDict = {"context": _get_innertube_context(ytcfg)}
+
+    videos, continuation = parse_items(initial_items())
+    yield from videos
     if not continuation:
         return
+
+    seen_continuations: set[str] = set()
+    empty_pages = 0
     for _ in range(_MAX_BROWSE_CONTINUATION_PAGES):
         if continuation in seen_continuations:
             log(
