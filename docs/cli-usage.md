@@ -423,9 +423,9 @@ Request control:
 - `--auto_profile_fallback` — rotate YouTube request profiles when initial
   broadcast status is unknown, playability is generically unavailable, continuation payloads are
   repeatedly incomplete, or an initial live, upcoming, or replay chat request receives
-  `INVALID_ARGUMENT`. Explicit `--user-agent` and `--header` values remain
-  authoritative during rotation. Inconsistent User-Agent or client-header
-  overrides can cause HTTP 400; retry with profile defaults to isolate them.
+  `INVALID_ARGUMENT`. Applying a profile skips explicitly configured header
+  names. Inconsistent User-Agent or client-header overrides can cause HTTP 400.
+  Retry with profile defaults to isolate them.
 - `--chat_type` selects YouTube's `live` chat by default. Use `--chat_type top`
   for Top Chat.
 - `--ignore` skips YouTube video IDs when a plain channel, handle, or user URL
@@ -443,6 +443,8 @@ Request control:
 - A nonempty `--user-agent` sets the User-Agent. Repeat `--header "Name: Value"`
   to set request headers. For each name, the last `--header` wins. A User-Agent set
   this way overrides `--user-agent` in either argument order.
+  [YouTube chat and browse requests](youtube-integration-guide.md#header-and-auth-preparation)
+  can override some of these session headers.
 
 Kick accepts `--start_time` and `--end_time` for VOD and clip replay URLs.
 In-progress VOD errors suggest using the live channel URL. Nondefault YouTube

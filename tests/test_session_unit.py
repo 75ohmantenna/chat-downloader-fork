@@ -470,6 +470,12 @@ def test_base_downloader_exposes_session_interface_and_rotation_warning(
     assert downloader._auto_profile_fallback is True
     assert downloader._session_closed is False
     assert [level for level, _ in logs].count("warning") == 1
+    expected = (
+        "The sign-in cookie check passed at startup but now fails. "
+        "If you need a signed-in session, try exporting fresh cookies "
+        "from your browser."
+    )
+    assert ("warning", expected) in logs
     downloader.close()
     downloader.close()
     assert downloader._session_closed is True

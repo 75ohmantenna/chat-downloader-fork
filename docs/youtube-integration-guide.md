@@ -35,15 +35,15 @@ The normal YouTube flow is:
 1. Match the incoming URL to a supported YouTube target.
 2. Resolve a channel, user, or handle `/live` shortcut to the canonical video
    ID so video-specific playability errors remain visible.
-3. Bootstrap video metadata through the page, or directly through InnerTube
-   `player` and `next` for unauthenticated Android and iOS video requests.
-4. Recover a failed bootstrap through the alternate path for regular videos.
+3. Choose the [first bootstrap attempt](#watch-page-bootstrap) from the
+   video type, active profile and current cookies.
+4. Try the alternate path for eligible bootstrap failures on regular videos.
 5. Extract video details, playability information, client config, and initial
    chat continuation hints.
 6. For page bootstrap, load the chat page when continuation hints permit to
    recover the active `Top chat` and `Live chat` tokens.
-7. Build browser-like request headers, optionally adding auth headers when
-   cookies are available.
+7. Build [chat headers](#header-and-auth-preparation), including authorization
+   when the downloader can select a SAPISID variant.
 8. Poll the private InnerTube chat continuation endpoint.
 9. Parse actions into normalized chat messages.
 10. Continue until replay data ends, live continuations stop, or the caller
@@ -78,8 +78,8 @@ The normal YouTube flow is:
 - `client_challenges.py`: shared challenge hints and response classification
 - `bootstrap_diagnostics.py`: eager bootstrap attempt and profile diagnostics
 - `client_requests_bootstrap.py`: InnerTube `player` and `next` requests.
-  Android and iOS profiles without authentication cookies try these first
-  for non-clip videos. They also serve as a fallback for watch-page bootstrap.
+  Mobile profiles can try these first for non-clip videos. They also serve
+  as a fallback for watch-page bootstrap.
 - `client_requests_initial.py`: initial request helpers
 - `client_requests_continuation.py`: continuation request helpers
 - `client_requests_errors.py`: HTTP, JSON, CAPTCHA, and retry classification
@@ -121,8 +121,13 @@ The normal YouTube flow is:
 
 ### Watch-page bootstrap
 
-Web profiles, authenticated sessions, and clips start with the YouTube page.
-That page provides:
+Clips always start with the clip page. Regular videos try the watch page
+first unless the active profile is Android or iOS and the sign-in cookie
+check fails. The check looks for a nonempty `LOGIN_INFO` and at least one
+nonempty SAPISID variant (`SAPISID`, `__Secure-1PAPISID` or
+`__Secure-3PAPISID`) in scope for `https://www.youtube.com/`.
+
+The page can provide the following information.
 
 - `ytInitialData`
 - `ytcfg`
@@ -136,19 +141,18 @@ assignment. The watch page and chat page decode complete assignment objects,
 so JavaScript-like text inside a JSON string is preserved. The watch page
 reads the player response the same way.
 
-For authenticated requests, explicit `USER_SESSION_ID` and
-`DELEGATED_SESSION_ID` values take precedence over `DATASYNC_ID`. Visitor data
-uses the active InnerTube client context first, then top-level `VISITOR_DATA`
-or `responseContext.visitorData`. Fallback tokens populate both the generated
-API header and normalized request context; refreshed context tokens retain
-precedence over older configuration values.
+For [request headers](#header-and-auth-preparation), nonempty
+`USER_SESSION_ID` and `DELEGATED_SESSION_ID` strings take precedence over
+their respective values in `DATASYNC_ID`. Visitor data comes first from the
+active InnerTube client context, then top-level `VISITOR_DATA`, then
+`responseContext.visitorData` in the configuration.
 
 Available player and chat evidence determine whether the target is live, replay,
 post-live, or unavailable. Incomplete metadata can leave status unknown.
 
-Unauthenticated regular video requests with an explicit Android or iOS profile
-start with InnerTube `player` and `next` requests. This avoids the mobile watch
-redirect and its incompatible initial-data layout. Both direct and fallback
+For regular videos on Android and iOS, a failed sign-in cookie check selects
+InnerTube `player` and `next` first. This avoids the mobile watch redirect
+and its incompatible initial-data layout. Both direct and fallback
 InnerTube bootstrap requests ask for compact JSON with `prettyPrint=false`.
 This reduces whitespace in large `next` responses without dropping fields.
 The 16 MiB decoded body limit still applies.
@@ -160,17 +164,14 @@ responses such as a missing video ID trigger a watch-page attempt. If the
 direct bootstrap succeeds but returns a different video ID, the identity
 check raises `ParsingError` without a watch-page attempt.
 
-Authenticated requests and clips retain page bootstrap so authentication
-and clip bounds remain available.
-
 Mobile premieres can omit broadcast timestamps and report `isLiveContent=false`.
 When the chat renderer explicitly sets `isReplay=true`, a non-live premiere is
 classified as a finished replay and uses the replay continuation endpoint.
 Explicit live, upcoming, and post-live processing states keep their own status.
 
-When the watch page is blocked by a YouTube/Google challenge or the page no
-longer exposes parseable initial JSON, regular video targets can fall back to
-InnerTube `player` and `next` requests. Debug logs identify the final page host
+When watch-page bootstrap raises `CaptchaChallengeRequired` or `ParsingError`,
+regular video targets can fall back to InnerTube `player` and `next` even
+if the cookie check passed. Debug logs identify the final page host
 using a fixed safe vocabulary, and the fallback warning names the exception
 class without printing its text or redirect URL. The fallback preserves the
 active request profile and builds a minimal `ytcfg`. Desktop bootstrap uses the
@@ -299,16 +300,30 @@ views exist.
 
 ### Header and auth preparation
 
-Before polling continuations, the downloader builds browser-style headers.
+For chat polls and browse continuations, any selected nonempty
+[SAPISID variant](#watch-page-bootstrap) suffices to generate
+`Authorization` and `X-Origin`, even without `LOGIN_INFO`. The downloader
+generates `Origin` independently and takes account and client fields from
+the configuration. It omits missing client names and versions.
 
-If the cookie jar contains the right auth cookies, the code can also attach
-SAPISIDHASH-style authorization headers. Public chats often work without
-cookies, but cookies help when YouTube wants stronger session context.
-Authentication-only headers are emitted only with the corresponding account or
-authorization state, and missing client metadata is omitted rather than sent as
-the literal string `None`. Each chat poll refreshes cookie-derived authorization
-and origin headers. Clearing the cookies removes those generated headers on the
-next poll and preserves explicitly configured headers.
+Chat setup and continuation profile changes replace managed session headers.
+The downloader restores explicit values for managed names and any other
+headers it generates in that step, matching names case-insensitively.
+Browse continuations for channels and playlists pass headers per request.
+Each generated value takes precedence over the same session header for that
+request, even when the session value was set explicitly.
+
+| Header | Chat | Browse continuations |
+| --- | --- | --- |
+| `Authorization` and `X-Origin` | Each poll refreshes the pair. Clearing cookies removes generated values on the next poll. Explicit overrides still apply. | Generated values take precedence when a SAPISID variant is available. |
+| `Origin` and `User-Agent` | Explicit values take precedence. | Each request supplies `Origin` and uses the client context's `User-Agent` when present. |
+| `X-Goog-Visitor-Id` | A response can replace even an explicit header without changing the request body. A profile change can regenerate the header from the configuration and restore an explicit override. If the configuration lacks visitor data, the received value can persist. | A new visitor token updates both the header and the body for the next request. |
+| `Content-Type` and `Referer` | Chat setup sets `application/json` and the initial page URL even if explicit values were supplied. | The browse header builder leaves both fields to the session and HTTP client. |
+
+If the sign-in cookie check passed at startup, the downloader warns once
+when the check fails after a GET or POST returns. Clearing cookies or adding
+conflicting values can trigger this warning. It does not establish that
+YouTube rejected the session.
 
 ### Continuation polling and parsing
 
@@ -624,12 +639,11 @@ fails before selecting an endpoint if no response establishes live or replay
 status. A non-clip request retains its requested video ID when the player omits
 it, while mismatched player IDs still fail validation.
 
-The session owns profile-generated headers. Explicit `--user-agent` and
-`--header` overrides remain unchanged during fallback, as do runtime headers
-such as authorization and visitor identifiers. A custom User-Agent or client
-header can conflict with the profile fingerprint and cause HTTP 400. Retry with
-profile defaults before choosing a complete browser User-Agent override; profile
-rotation never silently replaces an explicit override.
+Applying a profile skips explicitly configured header names. Subsequent
+[chat and browse requests](#header-and-auth-preparation) can still change
+which values are sent. A custom User-Agent or client header can conflict with
+the profile fingerprint and cause HTTP 400. Retry with profile defaults to
+isolate the conflict.
 
 InnerTube bootstrap uses the same request-profile context fields
 when constructing its `player` and `next` payloads. Continuation-loop profile

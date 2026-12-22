@@ -61,17 +61,17 @@ class YouTubeChatDownloader(
     """Main class for downloading YouTube chat messages."""
 
     def __init__(self, **kwargs: Any) -> None:
-        """Initialize the YouTube session cookies required by chat pages."""
+        """Initialize YouTube preferences and consent cookies."""
         super().__init__(**kwargs)
         _initialize_pref(self)
         _initialize_consent(self)
 
     @property
     def _has_auth_cookies(self) -> bool:
-        """Return whether the required YouTube authentication cookies exist.
+        """Check for LOGIN_INFO and a SAPISID variant in scope for YouTube.
 
-        YouTube authentication requires LOGIN_INFO cookie plus at least one
-        SAPISID variant (SAPISID, __Secure-1PAPISID, or __Secure-3PAPISID).
+        This guides the first bootstrap attempt and the session warning.
+        Generating the authorization header only needs a SAPISID variant.
         """
         has_login_info = bool(_get_youtube_cookie_value(self, "LOGIN_INFO"))
         yt_sapisid, yt_1psapisid, yt_3psapisid = _get_sid_cookies(self)

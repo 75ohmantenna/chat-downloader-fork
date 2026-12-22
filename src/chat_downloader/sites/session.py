@@ -244,7 +244,7 @@ class ChatDownloaderSession:
         new_headers: dict[str, str],
         managed_names: Iterable[str],
     ) -> None:
-        """Replace generated headers while preserving explicit user values."""
+        """Replace headers and restore overrides for managed or generated names."""
         managed = {name.casefold() for name in managed_names}
         for name in tuple(self.session.headers):
             if name.casefold() in managed:

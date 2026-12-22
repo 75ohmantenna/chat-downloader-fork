@@ -187,11 +187,11 @@ class BaseChatDownloader:
 
     @property
     def _has_auth_cookies(self) -> bool:
-        """Return whether authentication cookies are currently present."""
+        """Return whether the provider detects a set of sign-in cookies."""
         return False
 
     def _check_cookie_rotation(self) -> None:
-        """Warn once if the auth cookies have rotated away."""
+        """Warn once if the sign-in cookie check passed at startup and now fails."""
         if (
             self._has_initial_auth_cookies
             and not self._has_auth_cookies
@@ -199,9 +199,9 @@ class BaseChatDownloader:
         ):
             log(
                 "warning",
-                "The provided authentication cookies are no longer valid. "
-                "They may have been rotated by your browser as a security measure. "
-                "Try exporting fresh cookies from your browser.",
+                "The sign-in cookie check passed at startup but now fails. "
+                "If you need a signed-in session, try exporting fresh cookies "
+                "from your browser.",
             )
             self._cookie_rotation_warned = True
 
@@ -218,7 +218,7 @@ class BaseChatDownloader:
         new_headers: dict[str, str],
         managed_names: Iterable[str],
     ) -> None:
-        """Replace generated session headers without losing user overrides."""
+        """Replace headers and restore overrides for managed or generated names."""
         self._http.replace_headers(new_headers, managed_names)
 
     def apply_request_profile(self, profile_name: str) -> bool:

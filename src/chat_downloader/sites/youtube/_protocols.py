@@ -21,10 +21,9 @@ if TYPE_CHECKING:
 
 
 class YouTubeDownloaderProto(Protocol):
-    """Minimal interface of ``YouTubeChatDownloader`` seen by iteration helpers.
+    """Downloader operations used by YouTube helpers and mixins.
 
-    Covers all attributes and methods accessed by standalone functions and
-    mixin methods that cannot see the concrete class at type-check time.
+    Video bootstrap checks for optional ``_has_auth_cookies`` separately.
     """
 
     session: requests.Session

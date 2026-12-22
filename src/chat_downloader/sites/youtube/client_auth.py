@@ -45,12 +45,11 @@ def _get_youtube_cookie_value(session: BaseChatDownloader, name: str) -> str | N
 
 
 def _initialize_pref(session: Any) -> None:
-    """Merge hl=en and tz=UTC into the YouTube PREF cookie.
+    """Write a .youtube.com PREF cookie with hl=en and tz=UTC.
 
-    Reads the existing PREF cookie (if any), merges the two fields without
-    clobbering other user preferences, and writes it back.  This prevents
-    language or timezone mismatches when the user has a non-English PREF cookie
-    in their browser-exported cookie file.
+    Keep the last nonblank value parsed for each other field. Without one
+    unambiguous, usable PREF value, write just the two defaults. A PREF
+    cookie for a different domain or path can remain in the jar.
     """
     pref_cookie = _get_youtube_cookie_value(session, "PREF")
     pref: dict[str, str] = {}
@@ -66,7 +65,7 @@ def _initialize_consent(session: Any) -> None:
     if _get_youtube_cookie_value(session, "__Secure-3PSID"):
         return
     socs = _get_youtube_cookie_value(session, "SOCS")
-    if socs and not socs.startswith(_YT_SOCS_CONSENTED_PREFIX):  # not consented
+    if socs and not socs.startswith(_YT_SOCS_CONSENTED_PREFIX):
         return
     session.set_cookie_value(_YT_DOMAIN, "SOCS", _YT_SOCS_INIT_VALUE, secure=True)
 
