@@ -707,6 +707,8 @@ def test_chat_iteration_replay_processes_actions_and_ends_page(monkeypatch, poll
 def test_replay_progress_rejects_repeated_stale_action_pages():
     progress = _ContinuationProgress(max_no_progress_polls=2, max_profile_fallbacks=1)
     for offset, advanced, exhausted in [
+        ("0", True, False),
+        ("-0", False, False),
         ("1797798", True, False),
         ("1797798", False, False),
         ("1797798", False, True),
@@ -724,7 +726,7 @@ def test_replay_progress_rejects_repeated_stale_action_pages():
     assert progress.no_progress_count == 0
 
 
-@pytest.mark.parametrize("raw_offset", ["", "nan", "-1"])
+@pytest.mark.parametrize("raw_offset", ["", "nan", "inf", "-1", "invalid", 123])
 def test_replay_progress_ignores_invalid_offsets(raw_offset):
     progress = _ContinuationProgress(max_no_progress_polls=1, max_profile_fallbacks=1)
     assert not progress.response_advanced(

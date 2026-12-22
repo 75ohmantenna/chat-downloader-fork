@@ -1,0 +1,63 @@
+{
+  "continuationContents": {
+    "liveChatContinuation": {
+      "actions": [
+        {
+          "replayChatItemAction": {
+            "videoOffsetTimeMsec": "1000.25",
+            "actions": [
+              {
+                "addChatItemAction": {
+                  "item": {
+                    "liveChatTextMessageRenderer": {
+                      "id": "fractional",
+                      "message": {"simpleText": "Fractional offset"}
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "replayChatItemAction": {
+            "videoOffsetTimeMsec": 9000,
+            "actions": [
+              {
+                "addChatItemAction": {
+                  "item": {
+                    "liveChatTextMessageRenderer": {
+                      "id": "numeric",
+                      "timestampText": {"simpleText": "0:07"},
+                      "message": {"simpleText": "Wrong offset type"}
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "replayChatItemAction": {
+            "actions": [
+              {
+                "addChatItemAction": {
+                  "item": {
+                    "liveChatTextMessageRenderer": {
+                      "id": "missing",
+                      "timestampText": {"simpleText": "0:04"},
+                      "message": {"simpleText": "No offset"}
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "continuations": [
+        {"timedContinuationData": {"continuation": "first", "timeoutMs": 500}}
+      ]
+    }
+  }
+}

@@ -74,6 +74,8 @@ _ACTION_HANDLERS: dict[str, _ActionHandler] = {
     for action_type in types
 }
 
+_REPLAY_OFFSET_KEY = "videoOffsetTimeMsec"
+
 _COMMERCE_BALANCE_IDENTIFIERS = {
     "functionName": re.compile(r"updateCommerceTokenBalance\|[0-9a-f]{16}"),
     "moduleIdentifier": re.compile(r"update_token_balance_command\|[0-9a-f]{16}"),
@@ -91,34 +93,30 @@ class ProcessedAction:
     replay_offset: float | None = None
 
 
-def _get_replay_time_seconds(replay_action: JSONDict) -> float | None:
-    """Return a valid nonnegative replay-wrapper offset in seconds."""
-    offset_key = "videoOffsetTimeMsec"
-    if offset_key not in replay_action:
-        return None
-    raw_value: JSONAny = dig(replay_action, offset_key)
-    raw_offset = get_str(replay_action, "videoOffsetTimeMsec")
+def replay_offset_milliseconds(replay_action: JSONDict) -> float | None:
+    """Return a finite nonnegative offset or ``None`` without logging."""
+    raw_offset = get_str(replay_action, _REPLAY_OFFSET_KEY)
     if not raw_offset:
-        debug_log(
-            "Invalid replay video offset",
-            {offset_key: raw_value},
-        )
         return None
     try:
-        offset_milliseconds = float(raw_offset)
+        offset = float(raw_offset)
     except ValueError:
-        offset_milliseconds = None
-    if (
-        offset_milliseconds is None
-        or not isfinite(offset_milliseconds)
-        or offset_milliseconds < 0
-    ):
+        return None
+    return offset if isfinite(offset) and offset >= 0 else None
+
+
+def _get_replay_time_seconds(replay_action: JSONDict) -> float | None:
+    """Convert a wrapper position to seconds and diagnose invalid fields."""
+    if _REPLAY_OFFSET_KEY not in replay_action:
+        return None
+    offset = replay_offset_milliseconds(replay_action)
+    if offset is None:
         debug_log(
             "Invalid replay video offset",
-            {offset_key: raw_value},
+            {_REPLAY_OFFSET_KEY: dig(replay_action, _REPLAY_OFFSET_KEY)},
         )
         return None
-    return offset_milliseconds / 1000
+    return offset / 1000
 
 
 def iter_action_occurrences(actions: Iterable[JSONAny]) -> Iterator[JSONDict]:

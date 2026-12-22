@@ -11,7 +11,6 @@ the loop owns request and session orchestration.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -68,6 +67,7 @@ from .helpers import require_innertube_api_key
 from .live_timing import LiveTimingDiagnostics
 from .message_pipeline import _process_actions
 from .paid_events import PaidEventCache
+from .parsing.actions_router import replay_offset_milliseconds
 from .video_initialization import bootstrap_video
 from .video_status_models import REPLAY_STATUSES
 
@@ -162,14 +162,9 @@ def _latest_replay_action_offset_milliseconds(
         if not isinstance(action, dict):
             continue
         replay_action = get_dict(action, "replayChatItemAction")
-        raw_offset = get_str(replay_action, "videoOffsetTimeMsec")
-        try:
-            offset = float(raw_offset)
-        except ValueError:
-            continue
-        if not math.isfinite(offset) or offset < 0:
-            continue
-        latest_offset = max(latest_offset or 0, offset)
+        offset = replay_offset_milliseconds(replay_action)
+        if offset is not None:
+            latest_offset = max(latest_offset or 0, offset)
     return latest_offset
 
 

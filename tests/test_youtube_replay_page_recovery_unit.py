@@ -155,6 +155,49 @@ def test_repeated_replay_pages_keep_real_outputs_limits_and_checkpoint_counts(
     assert pages == before
 
 
+def test_distinct_replay_pages_share_offset_rules_for_messages_and_progress(
+    monkeypatch,
+):
+    path = (
+        Path(__file__).parent
+        / "fixtures/youtube/continuations/replay-offset-types-synthetic.json"
+    )
+    pages = [json.loads(path.read_text(encoding="utf-8"))]
+    for message_id in ("advance", "stall"):
+        action = _action(message_id)
+        action["replayChatItemAction"]["videoOffsetTimeMsec"] = "1000.75"
+        pages.append(_page([action], "first"))
+
+    diagnostics = []
+    monkeypatch.setattr(
+        "chat_downloader.sites.youtube.parsing.actions_router.debug_log",
+        lambda *args: diagnostics.append(args),
+    )
+    responses = iter(pages)
+    with closing(YouTubeChatDownloader()) as provider:
+        provider._session_post = lambda *_a, **_k: http_response(
+            payload=next(responses)
+        )
+        loop = _loop(provider)
+        loop.progress.max_no_progress_polls = 1
+        messages = []
+        with pytest.raises(NoContinuation, match="No progress"):
+            messages.extend(loop.run())
+
+    assert [(item["message_id"], item["time_in_seconds"]) for item in messages] == [
+        ("fractional", 1.00025),
+        ("numeric", 7),
+        ("missing", 4),
+        ("advance", 1.00075),
+        ("stall", 1.00075),
+    ]
+    assert loop.diagnostics["poll_count"] == 3
+    assert "replay_repeated_page_count" not in loop.diagnostics
+    assert [
+        args for args in diagnostics if args[0] == "Invalid replay video offset"
+    ] == [("Invalid replay video offset", {"videoOffsetTimeMsec": 9000})]
+
+
 def test_repeated_stale_page_is_suppressed_before_bounded_no_progress_error():
     page = _page([_action()], "first")
     before = deepcopy(page)
