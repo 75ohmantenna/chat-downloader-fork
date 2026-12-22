@@ -137,8 +137,8 @@ def _parse_video(video_renderer: JSONDict) -> dict[str, Any]:
             get_dict(video_renderer, "shortsLockupViewModel")
         )
 
-    # Get video type:
-    # One of DEFAULT, UPCOMING, LIVE
+    # Without overlays the type stays DEFAULT. Otherwise keep the first
+    # truthy style or, if none match, the last value read (possibly None).
     video_type = "DEFAULT"
     thumbnail_overlays = multi_get(video_renderer, "thumbnailOverlays") or []
     for thumbnail_overlay in thumbnail_overlays:

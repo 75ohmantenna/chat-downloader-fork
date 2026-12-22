@@ -759,7 +759,9 @@ class _StopPolling(Exception):
 
 
 @pytest.mark.parametrize("scenario", ["first-success", "skip-ignored", "retry-error"])
-def test_user_chat_lookup_lifecycle(monkeypatch, scenario):
+def test_user_chat_lookup_lifecycle(monkeypatch, caplog, scenario):
+    caplog.set_level("INFO")
+
     def make_chat(video_id, params):
         if scenario == "retry-error":
             raise ChatDownloaderError(f"boom for {video_id} / {params.url}")
@@ -817,6 +819,9 @@ def test_user_chat_lookup_lifecycle(monkeypatch, scenario):
             assert (chat_item.title, chat_item.id) == ("title:live-1", "live-1")
         with pytest.raises(_StopPolling):
             next(generator)
+        assert caplog.messages[-1] == (
+            "Waiting 30 seconds before checking for live or upcoming streams again."
+        )
     assert [entry.args[0] for entry in lookup.get_chat_by_video_id.call_args_list] == [
         "live-1" if scenario == "first-success" else "keep-me"
     ]

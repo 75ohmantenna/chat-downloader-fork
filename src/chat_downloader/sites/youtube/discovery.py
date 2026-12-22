@@ -99,7 +99,11 @@ def _select_videos_tab(
     user_url: str,
     video_type: str,
 ) -> JSONAny:
-    """Return the requested selected tab's content, or raise."""
+    """Read the selected tab, returning None if no tab is selected.
+
+    Raise UserNotFound unless tabs is a nonempty list and NoVideos if the
+    first selected title fails the case-insensitive video type check.
+    """
     tabs = multi_get(yt_info, "contents", "twoColumnBrowseResultsRenderer", "tabs")
     if not isinstance(tabs, list) or not tabs:
         msg = f'Unable to find user: "{user_url}"'
@@ -116,8 +120,7 @@ def _select_videos_tab(
         if tab_title != video_type.lower():
             log(
                 "debug",
-                f'"{tab_title}" tab is not visible for this channel '
-                "(i.e. there are no such videos).",
+                f'YouTube tab title "{tab_title}" does not match "{video_type}".',
             )
             msg = f"This channel has no videos of the requested type ({video_type})."
             raise NoVideos(msg)
@@ -235,7 +238,7 @@ class YouTubeDiscoveryMixin:
         video_type: str = "videos",
         params: ChatRequest | dict[str, Any] | None = None,
     ) -> Iterator[dict[str, Any]]:
-        """Yield all videos listed on a user's requested discovery tab."""
+        """Yield parsed videos from the requested tab and bounded follow-up pages."""
         from chat_downloader.models import ChatRequest as ChatRequestModel
 
         if not isinstance(video_type, str) or not video_type:

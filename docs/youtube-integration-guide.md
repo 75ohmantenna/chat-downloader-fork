@@ -201,19 +201,34 @@ screen takes precedence over age and playability errors. The resulting exception
 is catchable as both `CaptchaChallengeRequired` and `VideoUnavailable`.
 
 Channel and user chat methods accept either `ChatRequest` or a parameter
-dictionary, normalized before lazy retrieval starts. Channel Shorts discovery
-accepts `shortsLockupViewModel`, using its reel endpoint for the video ID and
-overlay metadata for title and view count. Playlist discovery reads the selected
-tab's list sections and supports both `playlistVideoRenderer` and video
-`lockupViewModel` items, including modern continuation items. Playlist links and
-items nested in menus or sidebars are excluded from video enumeration.
-Channel and playlist discovery use one item list per continuation page. They
-look for append commands before reload commands and legacy list responses, and
-skip lists without usable videos or a usable token. Videos and continuation
-tokens come from the same selected list. Channel discovery parses legacy grid
-videos, and a page with only a continuation token can still advance. Pagination logs
-a warning and stops after 1,000 continuation pages or five consecutive pages
-without video results.
+dictionary, normalized before lazy retrieval starts. On each pass, channel
+chat lookup considers at most the first five entries from `get_user_videos`
+with `video_type="live"`. It checks for `LIVE` or `UPCOMING`
+and skips ignored IDs within those five. When a pass finishes, even after
+a chat ends normally, the downloader waits 30 seconds before checking again.
+A `/live` shortcut instead resolves a video directly.
+
+`get_user_videos` itself lists parsed entries without the five-entry limit or
+the chat filters. It raises `UserNotFound` unless `tabs` is a nonempty list.
+It compares the first selected tab's title with the requested type after
+lowercasing both. A mismatch raises `NoVideos`. With no selected tab, the
+listing is empty after request validation. Channel discovery handles legacy
+grid videos and `shortsLockupViewModel`, using the Shorts reel endpoint for
+the video ID and overlay metadata for title and view count.
+
+Playlist discovery reads the first selected tab's list sections. If none is
+selected, it looks for a renderer on the first tab object. It supports
+`playlistVideoRenderer` and video `lockupViewModel` items, including modern
+continuation items. Playlist links and items nested in menus or sidebars are
+excluded from video enumeration.
+
+Both listings take videos and the next token from the first usable list on
+each continuation page. They try append commands, then reload commands,
+then legacy lists. A token alone can advance the listing. No next token
+ends it normally. Before another request, a repeated token stops iteration
+with a debug message. A warning reports a stop with a token still pending
+after 1,000 continuation pages or five consecutive continuation pages with
+no parsed videos. The initial page counts toward neither limit.
 
 Public `get_playlist_items()` accepts HTTPS `/playlist` URLs from `youtube.com`,
 `www.youtube.com`, or `m.youtube.com`, with exactly one nonempty playlist ID.

@@ -75,7 +75,7 @@ def _playlist_section_items(content: JSONDict) -> JSONList:
 
 
 def _get_playlist_initial_items(initial: JSONDict) -> JSONList:
-    """Select the playlist tab and retain all legacy or modern list items."""
+    """Read the first selected playlist tab or fall back to the first tab object."""
     tabs = dig(initial, "contents", "twoColumnBrowseResultsRenderer", "tabs")
     if not isinstance(tabs, list) or not tabs:
         return []

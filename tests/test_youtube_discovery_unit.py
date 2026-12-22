@@ -184,10 +184,12 @@ def test_discovery_coerces_only_supplied_params(monkeypatch, params):
         ([_tab({}, "Streams")], NoVideos, "has no videos of the requested type"),
     ],
 )
-def test_missing_requested_tab(monkeypatch, tabs, error, match):
+def test_missing_requested_tab(monkeypatch, caplog, tabs, error, match):
     _patch_browse(monkeypatch, tabs, ytcfg={})
-    with pytest.raises(error, match=match):
+    with caplog.at_level("DEBUG"), pytest.raises(error, match=match):
         list(_Discovery().get_user_videos(channel_id="abc"))
+    mismatch = 'YouTube tab title "streams" does not match "videos".'
+    assert (mismatch in caplog.messages) is (error is NoVideos)
 
 
 def test_tab_selection_skips_malformed_entries():

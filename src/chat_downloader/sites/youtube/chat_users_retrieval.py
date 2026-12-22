@@ -152,8 +152,8 @@ class YouTubeChatUsersRetrievalMixin:
 
             log(
                 "info",
-                "There are no active or upcoming livestreams with a live "
-                f"chat. Retrying in {sleep_amount} seconds.",
+                f"Waiting {sleep_amount} seconds before checking for live "
+                "or upcoming streams again.",
             )
             from chat_downloader.utils.timed_generator import polling_sleep
 
