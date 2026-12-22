@@ -7,18 +7,16 @@ through parsing functions without relying on module-level badge state.
 
 Usage
 -----
-The extractor owns a ``BadgeCache`` and populates it after fetching badge
-data from the Twitch GraphQL API::
+The extractor owns a ``BadgeCache``. For replay, refresh it when the
+broadcaster login is available and take a snapshot before iteration::
 
-    self.badge_cache = BadgeCache()
-    update_badge_info(
-        ..., self.badge_cache.global_badges, self.badge_cache.channel_badges
-    )
+    downloader._update_badge_info(channel_login, channel_id)
+    badge_set = downloader.badge_cache.snapshot()
 
-Before parsing a batch of messages, take a snapshot once and pass it through::
+Pass that snapshot to the parser for each comment. The plan's offset is
+the clip start in the source video, or zero for a full video::
 
-    badge_set = self.badge_cache.snapshot()
-    _parse_item(node, offset, channel_id, badge_set=badge_set)
+    _parse_item(node, plan.offset, channel_id, badge_set=badge_set)
 
 Parsing functions must use the injected ``badge_set`` as the primary source
 of fetched badge metadata. Callers that omit it still receive normalized badge

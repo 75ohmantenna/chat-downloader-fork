@@ -373,12 +373,12 @@ parsing subpackages. The Kick table lists individual parsers.
 | `irc_framing.py` | Per-connection byte bounds and CRLF framing before UTF-8 decoding |
 | `irc_transport.py` | Low-level IRC socket connection and message stream |
 | `live_service.py` | Live IRC chat orchestration |
-| `parsing/` | IRC message, tag, badge, and emote parsing |
+| `parsing/` | Live IRC and replay message parsing, including IRC tags, badges and emotes |
 | `remappings.py` | Twitch field remapping tables |
 | `replay_service.py`, `_replay_vod_loop.py`, `replay_transport.py` | VOD/clip replay pagination and transport |
 | `types.py` | Typed Twitch support containers |
 | `url_generation.py` | Twitch URL builders |
-| `validation_keys.py` | Known IRC tag/key validation lists |
+| `validation_keys.py` | Known IRC and replay comment keys and checks for unexpected fields in raw replay edges |
 
 ### `sites/kick/`
 

@@ -48,7 +48,7 @@ offsets. The CLI exposes these as `--start_time`, `--end_time`, and `--timeout`.
 3. Refresh channel and global badge definitions.
 4. Open an IRC connection to Twitch chat.
 5. Join the channel and stream parsed IRC messages.
-6. Filter, deduplicate, and normalize messages before yielding them.
+6. Suppress repeated message IDs, then apply the message filters before yielding.
 
 ### VODs and clips
 
@@ -65,18 +65,28 @@ Replay preserves the order of the comment edges returned by Twitch. Comments
 with the same offset and timestamp can arrive in a different order on a later
 request. Compare message IDs when checking repeat captures.
 
-Required GraphQL field service errors retry during replay pagination. Missing
-video/comments or malformed comment edges retry even on the first page; only a
-valid empty edges list establishes an empty replay. The primary replay query
-requires a boolean pagination flag on pages with comments and on continuation
-pages. Nonterminal pages that
-supply no new cursor or repeat a historical cursor are withheld from output
-and mark the traversal incomplete. Empty continuing pages retain a bounded retry budget.
-Terminal pages do not require a new cursor. Unexpected edge or node shapes
-count as known record loss for `--require_complete` and run manifests.
-Comments with malformed message containers, malformed fragment text, or missing
-or invalid replay offsets count as record loss. Twitch replay skips those
-comments and keeps later valid comments on the same page.
+Replay retries request and JSON decoding failures, service errors on required
+GraphQL fields, and malformed pages. Even the first response must include a
+video with a comments object and an `edges` list. The primary query also
+requires a boolean `hasNextPage` when the request includes a cursor or the
+list is nonempty. For an empty page requested without a cursor, a missing
+or nonboolean flag acts like `false`.
+
+The primary query repeats the same request for an empty page with
+`hasNextPage=true`. Three consecutive such pages mark pagination as stalled.
+For a nonempty page that signals more results, the downloader uses the
+last nonempty string cursor among the edges. If none exists or that cursor
+was already used, it withholds the page and marks the replay incomplete.
+Terminal pages need no new cursor.
+
+Within a page, the downloader skips malformed entries and increments
+`parse_error` for each one. These include non-object edges, missing or empty
+nodes, unexpected edge or node type names, malformed message containers or
+fragment text, and missing or invalid replay offsets. These losses affect
+`--require_complete` and run manifests. They do not trigger a page retry
+or prevent processing of later valid entries. Extra fields alone do not
+count as record loss.
+
 Malformed emote enrichment retains usable message text. A selected comment
 with a valid replay offset and an unusable `createdAt` still includes the text
 and relative time. Its missing `timestamp` increments `malformed_timestamp`
@@ -401,17 +411,19 @@ IRC. The replay service:
 
 The legacy `VideoCommentsByOffsetOrCursor` operation remains primary. If
 Twitch reports that its persisted hash is unavailable, replay retries through
-the Android client's `VideoCommentsQuery` operation. The transport uses the
-last edge's cursor to infer whether another page exists. The message parser
-reads explicit `from`/`to` emote positions or positions encoded in the legacy
-emote ID. If Twitch also rejects the mobile persisted hash, the client
-retries that operation once with the
-exact full query document shipped by the Android client. Both replay
-operations round the initial seek down to a whole second and send zero for a
-negative seek, including checkpoint overlap at the start of a VOD. Local
-filtering still uses the requested time at its original precision. The reported
-VOD duration caps the initial seek. Comments can extend beyond that duration,
-so only an explicit end bound limits their offsets.
+the Android client's `VideoCommentsQuery` operation. For that fallback,
+only a nonempty string cursor on the last edge signals another page. If
+Twitch also rejects the mobile persisted hash as unknown, the client retries
+that operation once with the bundled full query. The message parser reads
+explicit `from`/`to` emote positions or positions encoded in the legacy
+emote ID.
+
+Both replay operations round the initial seek down to a whole second and
+send zero for a negative seek, including checkpoint overlap at the start of
+a VOD. Local filtering still uses the requested time at its original
+precision. The reported VOD duration caps the initial seek. Comments can
+extend beyond that duration, so only an explicit end bound limits their
+offsets.
 
 ### Clip handling
 
@@ -471,12 +483,12 @@ downloader exceptions such as:
 - `VideoUnplayable`
 - `ParsingError`
 
-A Twitch `service error` for the optional `user.primaryTeam` field retains the
-usable response data, logs at debug level, and contributes to the content-free
-live metadata-degradation counter when the response is accepted. A service
-error on any other path logs a warning and raises `ParsingError`. This rejects
-the response even if Twitch also reports an optional field error. Rejected
-responses do not increment the degradation counter.
+A `service error` on the optional `user.primaryTeam` field logs at debug
+level. It contributes to the live metadata-degradation counter once GraphQL
+error handling succeeds for the entire response, even if the caller later
+retries because the metadata is malformed. A service error on any other
+path logs a warning and raises `ParsingError`. A response rejected during
+GraphQL error handling does not increment the degradation counter.
 
 The default public Client-ID is defined in `constants.py`; callers can override
 it with `DownloaderConfig(twitch_client_id=...)` or `--twitch_client_id`.

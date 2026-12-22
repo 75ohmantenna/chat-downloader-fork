@@ -145,7 +145,8 @@ def _download_base_gql(
     try:
         result = response.json()
     except JSONDecodeError as error:
-        # Preserve the decoder exception type without retaining the raw response.
+        # Keep the decoder error and its input document. Attach the parsed
+        # retry delay when available.
         error.__dict__["retry_after"] = parse_retry_after(
             getattr(response, "headers", None)
         )

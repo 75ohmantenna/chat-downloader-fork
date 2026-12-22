@@ -21,9 +21,9 @@ if TYPE_CHECKING:
 class _HTTPResponse(Protocol):
     """Minimal shape of an HTTP response returned by a session post/get.
 
-    Attributes are declared as read-only properties so the protocol matches
-    ``requests.Response`` (which uses ``@property`` for these fields) as well
-    as plain-attribute classes.
+    The protocol only requires read access. Implementations can provide
+    properties or instance attributes. ``requests.Response`` uses a property
+    for ``text`` and instance attributes for ``status_code`` and ``url``.
     """
 
     @property
@@ -49,7 +49,9 @@ _SessionPost = Callable[..., _HTTPResponse]
 class _DownloadGQL(Protocol):
     """Callable that posts a persisted-query GraphQL request.
 
-    Returns the JSON list response (one entry per operation).
+    Callers expect a JSON list with one entry per operation. The shared
+    client checks GraphQL errors but leaves response shape and length
+    checks to callers.
     """
 
     def __call__(

@@ -210,7 +210,7 @@ class TwitchChatIRC:
             log("debug", "Sent Twitch IRC JOIN request.")
 
     def set_timeout(self, message_receive_timeout: float) -> None:
-        """Set the socket receive timeout to a positive number of seconds."""
+        """Set the socket timeout. The live service applies the minimum."""
         self.socket.settimeout(message_receive_timeout)
 
     def close_connection(self) -> None:

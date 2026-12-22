@@ -2,10 +2,9 @@
 
 """Offline deterministic tests for retry policy and HTTP timeout construction.
 
-Covers:
-- backoff_seconds() formula (unified across Twitch + YouTube)
-- HTTP timeout tuple built from connect_timeout / read_timeout params
-- Twitch IRC create_connection retries on OSError
+Cover shared retry delays and logging, HTTP timeout injection, and
+Twitch IRC socket timeouts and setup retries when the IRC factory
+raises OSError.
 """
 
 from __future__ import annotations
@@ -82,7 +81,7 @@ def test_base_chat_downloader_custom_http_timeout() -> None:
 
 
 def test_session_get_injects_http_timeout(monkeypatch, make_fake_http_response) -> None:
-    """_session_get uses self._http_timeout, not the hardcoded constant."""
+    """The HTTP session passes the configured timeout tuple to GET."""
     d = BaseChatDownloader(connect_timeout=3.0, read_timeout=15.0)
 
     captured = {}
@@ -99,7 +98,7 @@ def test_session_get_injects_http_timeout(monkeypatch, make_fake_http_response) 
 def test_session_post_injects_http_timeout(
     monkeypatch, make_fake_http_response
 ) -> None:
-    """_session_post uses self._http_timeout, not the hardcoded constant."""
+    """The HTTP session passes the configured timeout tuple to POST."""
     d = BaseChatDownloader(connect_timeout=7.0, read_timeout=20.0)
 
     captured = {}
@@ -158,12 +157,12 @@ def test_twitch_irc_retries_connection_setup_on_oserror(recovers) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Structured retry debug context
+# Retry warning details
 # ---------------------------------------------------------------------------
 
 
 def test_retry_log_includes_attempt_over_max_attempts(caplog) -> None:
-    """Retry() warning message must contain 'attempt/max_attempts' format."""
+    """The warning through BaseChatDownloader.retry includes attempt/max_attempts."""
     import logging
 
     with (
@@ -182,7 +181,7 @@ def test_retry_log_includes_attempt_over_max_attempts(caplog) -> None:
 
 
 def test_retry_log_includes_exception_type(caplog) -> None:
-    """Retry() must include the exception class name in its log message."""
+    """The warning through BaseChatDownloader.retry names the exception class."""
     import logging
 
     with (
@@ -207,7 +206,7 @@ def test_retry_log_includes_exception_type(caplog) -> None:
 
 
 def test_twitch_irc_connect_uses_10_second_timeout() -> None:
-    """TwitchChatIRC.__init__ must call TLS connect with timeout=10."""
+    """The TCP connection gets a ten-second timeout before TLS wrapping."""
     from chat_downloader.sites.twitch.irc_transport import TwitchChatIRC
 
     captured = {}
