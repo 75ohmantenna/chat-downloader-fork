@@ -8,6 +8,22 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ## Unreleased
 
+### Fixes
+
+The following messages changed. Check any log filters that match their exact
+wording.
+
+- Distinguish skipped duplicate outputs from initialized writers that the
+  downloader keeps.
+- When a local proxy is selected with the cookies option, advise using only
+  a trusted proxy without assuming that it can see credentials.
+- Report when the sign-in cookie check stops passing without declaring the
+  cookies invalid.
+- Identify YouTube tab title mismatches in debug logs. Show the wait before
+  checking a channel again without claiming that no streams are available.
+- Clarify that Twitch clip offsets can be missing or unusable and that replay
+  without an end time can continue through the rest of the source VOD chat.
+
 ## 2.9.0 — 2026-12-21
 
 ### Features
