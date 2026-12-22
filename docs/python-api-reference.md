@@ -238,8 +238,10 @@ skips this check.
 
 The downloader raises `InvalidParameter` if any selected host fails the
 loopback check. It logs a warning if it finds one or more proxies and all
-use loopback addresses or `localhost`. This check covers only the settings
-at construction and does not examine other destinations.
+use loopback addresses or `localhost`. Both diagnostics describe the
+configuration at construction, before the downloader loads a cookie file
+or contacts a provider. The host check does not examine other destinations
+or establish whether a proxy can see credentials.
 
 A malformed URL can raise `ValueError` during the cookie-file check. Its
 message can include proxy credentials. Redact them before sharing the error.

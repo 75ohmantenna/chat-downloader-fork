@@ -85,6 +85,23 @@ def test_loopback_proxy_cookie_warning(proxy, cookies, cookie_file, caplog):
     assert any("local proxy" in record.message for record in caplog.records) is cookies
 
 
+@pytest.mark.parametrize("empty", [False, True], ids=["missing-file", "empty-option"])
+def test_cookie_proxy_warning_describes_configuration_before_loading(
+    environment_proxy, monkeypatch, tmp_path, caplog, empty
+):
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.42:8173")
+    cookies = "" if empty else str(tmp_path / "private-cookie-file.txt")
+    with caplog.at_level(logging.WARNING):
+        ChatDownloader(cookies=cookies).close()
+
+    [warning] = [r for r in caplog.records if "local proxy" in r.message]
+    assert warning.levelno == logging.WARNING
+    assert "cookies option" in warning.message
+    assert "will be visible" not in warning.message
+    assert "private-cookie-file" not in warning.message
+    assert "127.0.0.42" not in warning.message
+
+
 @pytest.mark.timeout(10)
 @pytest.mark.parametrize("use_proxy", [False, True], ids=["direct", "connect"])
 def test_initialization_options_reach_the_wire(

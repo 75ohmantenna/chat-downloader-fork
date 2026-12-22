@@ -67,8 +67,8 @@ def check_proxy_cookie_safety(proxy: str | None, cookies: str | None) -> None:
     if not remote_proxies:
         log(
             "warning",
-            "Using a local proxy with cookie authentication; "
-            "credentials will be visible to the local proxy process.",
+            "The cookies option is set and a local proxy is selected. "
+            "Use only a proxy you trust.",
         )
         return
 
