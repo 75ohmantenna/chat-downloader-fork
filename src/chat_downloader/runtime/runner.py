@@ -99,11 +99,11 @@ def _finalize_run(
     downloader: _ClosableDownloader | None,
     *,
     primary_error: bool,
-) -> Exception | None:
-    """Close chat and downloader.
+) -> bool:
+    """Close chat and downloader, returning whether both closed cleanly.
 
-    Return a suppressed close error so checkpointed runs can reject it while
-    preserving any earlier capture error.
+    Raise the selected close error unless an earlier capture error takes
+    precedence. A suppressed failure still rules out verification and saving.
     """
     close_error: Exception | None = None
     suppressed_close_error: Exception | None = None
@@ -136,9 +136,10 @@ def _finalize_run(
                 log("warning", f"Error closing downloader session(s): {e}")
             else:
                 close_error = close_error or e
-    if close_error is not None:
-        raise close_error
-    return suppressed_close_error
+    failure = close_error if close_error is not None else suppressed_close_error
+    if failure is not None and not primary_error:
+        raise failure
+    return failure is None
 
 
 @dataclass(slots=True)
@@ -542,45 +543,32 @@ def _execute_run(  # noqa: C901 — one capture error/finalization lifecycle
         ):
             phase = "shutdown"
             try:
-                suppressed_close_error = _finalize_run(
+                closed_cleanly = _finalize_run(
                     chat, downloader, primary_error=primary_error
                 )
-                if suppressed_close_error is not None:
-                    checkpoint_bound = False
-                    verification_bound = False
-                    if not primary_error:
-                        primary_error = True
-                        result.success = False
-                        result.termination_reason = "error"
-                        result.failure_stage = "shutdown"
-                        result.error_message = _classify_run_error(
-                            suppressed_close_error
-                        )
-                        log("error", result.error_message)
             except Exception as error:  # noqa: BLE001 — record cleanup failures
-                primary_error = True
+                closed_cleanly = False
                 result.success = False
                 result.termination_reason = "error"
                 result.failure_stage = "shutdown"
                 result.error_message = _classify_run_error(error)
                 log("error", result.error_message)
-                checkpoint_bound = False
-                verification_bound = False
             # A worker may finish after the bounded join. Observe finality first
             # so a final prefetch count cannot include a later, uncounted emission.
             result.observe_shutdown(chat)
             result.observe_provider(chat, downloader)
             result.elapsed_seconds = monotonic() - started
             phase = "verification"
-            _verify_capture_outputs(
-                chat,
-                run_config,
-                result,
-                checkpoint,
-                checkpoint_bound=checkpoint_bound,
-                verification_bound=verification_bound,
-                verify_after_error=verify_after_error,
-            )
+            if closed_cleanly:
+                _verify_capture_outputs(
+                    chat,
+                    run_config,
+                    result,
+                    checkpoint,
+                    checkpoint_bound=checkpoint_bound,
+                    verification_bound=verification_bound,
+                    verify_after_error=verify_after_error,
+                )
 
             phase = "manifest"
             _complete_run_record(chat, run_config, result, manifest, manifest_evidence)

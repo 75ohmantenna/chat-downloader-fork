@@ -846,29 +846,46 @@ def test_execute_run_propagates_acquisition_interrupt(downloader):
 
 
 @pytest.mark.parametrize(
-    ("target", "error", "suppressed"),
+    ("chat_error", "writer_errors", "downloader_error", "expected"),
     [
-        ("chat", OSError("close failed"), True),
-        ("chat", RuntimeError("programmer bug"), False),
-        ("downloader", RuntimeError("downloader cleanup failed"), False),
+        (OSError("close failed"), 0, None, "close failed"),
+        (RuntimeError("programmer bug"), 0, None, "programmer bug"),
+        (
+            None,
+            0,
+            RuntimeError("downloader cleanup failed"),
+            "downloader cleanup failed",
+        ),
+        (RuntimeError("chat"), 1, RuntimeError("session"), "chat"),
+        (
+            ValueError("chat"),
+            1,
+            RuntimeError("session"),
+            "1 output writer(s) reported errors during close",
+        ),
+        (OSError("chat"), 0, RuntimeError("session"), "session"),
     ],
 )
 def test_execute_run_cleanup_without_primary_error(
-    downloader, logged, target, error, suppressed
+    downloader, logged, chat_error, writer_errors, downloader_error, expected
 ):
-    chat = _FakeChat(close_error=error if target == "chat" else None)
-    factory = downloader(chat, close_error=error if target == "downloader" else None)
-    if suppressed:
-        execute_run(factory)
-        assert any(
-            level == "warning" and str(error) in message for level, message in logged
-        )
-        assert factory.instance.closed is True
-    else:
-        result = execute_run(factory)
-        assert not result.success
-        assert str(error) in result.error_message
-        assert factory.instance.closed is True
+    chat = _FakeChat(close_error=chat_error)
+    chat.write_error_count = writer_errors
+    factory = downloader(chat, close_error=downloader_error)
+    result = execute_run(factory)
+
+    assert not result.success
+    assert result.failure_stage == "shutdown"
+    assert result.termination_reason == "error"
+    assert result.error_message == expected
+    assert ("error", expected) in logged
+    warnings = [message for level, message in logged if level == "warning"]
+    assert warnings == (
+        [f"Error finalizing chat output: {chat_error}"]
+        if isinstance(chat_error, (OSError, ValueError))
+        else []
+    )
+    assert factory.instance.closed is True
     assert chat.closed is True
 
 

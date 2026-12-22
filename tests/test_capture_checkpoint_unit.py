@@ -842,6 +842,56 @@ def test_failed_downloader_close_preserves_primary_error_without_checkpoint(
     assert not (tmp_path / "checkpoint.json").exists()
 
 
+@pytest.mark.parametrize("close_fails", [False, True])
+def test_broken_pipe_checks_and_saves_only_cleanly_closed_outputs(
+    tmp_path, params, close_fails
+):
+    class Replay(Downloader):
+        failure = BrokenPipeError("closed stdout")
+
+        def get_chat(self, **kwargs):
+            chat = super().get_chat(**kwargs)
+            chat._capture_inspector = lambda *_: {"status": "ok"}
+            return chat
+
+        def close(self):
+            if close_fails:
+                raise OSError("close failed")
+
+    result = execute_run(Replay, **params)
+
+    assert result.message_count == len(Replay.records)
+    assert result.error_message == "closed stdout"
+    assert result.failure_stage == "capture"
+    checkpoint = tmp_path / "checkpoint.json"
+    if close_fails:
+        assert result.provider_inspection is None
+        assert result.parity_status == "not_run"
+        assert not checkpoint.exists()
+    else:
+        assert result.provider_inspection["status"] == "ok"
+        assert result.parity_status == "passed"
+        assert load_json(checkpoint)["total"] == len(Replay.records)
+
+
+def test_unexpected_writer_count_error_still_records_failed_shutdown(
+    tmp_path, params, monkeypatch
+):
+    def fail(_chat):
+        raise RuntimeError("writer count unavailable")
+
+    monkeypatch.setattr(Chat, "write_error_count", property(fail))
+    manifest = tmp_path / "run.json"
+    result = execute_run(Downloader, **params, run_manifest=str(manifest))
+
+    assert not result.success
+    assert result.failure_stage == "shutdown"
+    assert result.error_message == "writer count unavailable"
+    assert result.parity_status == "not_run"
+    assert not (tmp_path / "checkpoint.json").exists()
+    assert load_json(manifest)["failure_stage"] == "shutdown"
+
+
 def test_failed_chat_close_preserves_primary_error_without_checkpoint(
     tmp_path, params
 ) -> None:
@@ -893,6 +943,7 @@ def test_writer_close_failure_preserves_first_error_and_checkpoint(
     assert not result.success
     expected = "stream failed" if stream_error else "output writer(s) reported errors"
     assert expected in result.error_message
+    assert result.failure_stage == ("capture" if stream_error else "shutdown")
     assert result.parity_status == "not_run"
     if resumed:
         assert checkpoint.read_bytes() == before
