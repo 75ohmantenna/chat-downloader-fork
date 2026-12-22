@@ -210,6 +210,46 @@ def transports():
     return created, factory
 
 
+def test_stopping_unstarted_live_chat_skips_preload_and_transport(transports):
+    created, factory = transports
+    session = _live_session(FakeResponse(200, load_fixture("preloaded_messages.json")))
+    with _live_chat([], session=session, transport_factory=factory) as chat:
+        chat.chat.request_stop()
+        assert list(chat.chat) == []
+        chat.close()
+    assert len(session.calls) == 1  # Only the initial channel lookup.
+    assert created == []
+
+
+def test_live_stop_interrupts_only_the_reconnected_transport():
+    notifications = []
+
+    class Transport(FakeTransport):
+        def request_stop(self):
+            notifications.append((self, chat.chat.stopped.is_set(), self.close_count))
+            super().request_stop()
+
+    first, second = Transport(), Transport()
+    factory = MagicMock(side_effect=[first, second])
+
+    def frames(transport):
+        if transport is first:
+            raise ConnectionError("drop")
+        chat.chat.request_stop()
+        yield pusher_frame(CHAT_MESSAGE_EVENT, raw_message("late"))
+
+    with _session_patch(_live_session()):
+        chat = _build_chat(
+            FakeDownloader(), transport_factory=factory, frame_iterator=frames
+        )
+        assert list(chat.chat) == []
+    assert factory.call_count == 2
+    assert notifications == [(second, True, 0)]
+    assert first.close_count == second.close_count == 1
+    assert chat.diagnostics["websocket_reconnect_count"] == 1
+    assert chat.diagnostics["websocket_frame_count"] == 0
+
+
 @pytest.mark.parametrize(
     ("proxies", "expected"),
     [

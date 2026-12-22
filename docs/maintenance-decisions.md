@@ -175,6 +175,14 @@ YouTube owns its HTTP continuation retry and profile-fallback behavior.
 Transport-specific recovery is not hidden behind a generic cross-site retry
 facade.
 
+Twitch IRC and Kick realtime use the same `LiveIterator` in
+`sites/_live_iterator.py`. A stop request prevents new advances and signals
+the current transport. The caller closes the source when it is idle.
+After each factory call, both providers register the returned transport
+and check for cancellation. On cancellation, Twitch unwinds IRC setup
+without retrying. Kick closes the connection before advancing setup.
+Each generator still owns final transport cleanup.
+
 Kick live orchestration accepts a structural feed lifecycle rather than a
 concrete Pusher parent. The public owner configures negotiated protocol
 transports through construction, including each endpoint's proxy and origin;
@@ -199,8 +207,8 @@ construction, and receive/close contract remain visible together. The supported
 dependency floor is websocket-client 1.9.2, whose framing/timeout behavior is
 covered by the transport composition regressions.
 
-**Revisit when:** a provider-independent lifecycle primitive can replace
-duplicated mechanism without absorbing provider-specific policy.
+**Revisit when:** a live source needs a different stop or close order, or
+sharing that sequence would require provider-specific policy.
 
 ## Compare output destinations after expansion
 

@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from functools import partial
 from json.decoder import JSONDecodeError
-from threading import Event
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from requests.exceptions import RequestException
@@ -14,6 +13,7 @@ from requests.exceptions import RequestException
 from chat_downloader.debugging import debug_log, log, logger
 from chat_downloader.errors import InvalidParameter, ParsingError, UserNotFound
 from chat_downloader.redaction import BoundedSampleCapture
+from chat_downloader.sites._live_iterator import LiveIterator
 from chat_downloader.sites._seen_cache import _SeenMessageCache
 from chat_downloader.sites.filters import MessageFilter
 from chat_downloader.sites.models import Chat
@@ -67,7 +67,7 @@ class _MessageGenerator(Protocol):
 
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator
+    from collections.abc import Generator
 
     from chat_downloader.models import ChatRequest
     from chat_downloader.utils.json_types import JSONDict
@@ -76,42 +76,18 @@ if TYPE_CHECKING:
     from .types import BadgeSet
 
 
-class _TwitchLiveIterator:
-    """Own cancellation independently of the IRC generator's advancement lock."""
+class _TwitchLiveIterator(LiveIterator):
+    """Keep channel metadata and stop IRC setup without scheduling a retry."""
 
     def __init__(self) -> None:
-        self.stopped = Event()
-        self.source: Iterator[JSONDict] = iter(())
-        self.irc: TwitchChatIRC | None = None
+        super().__init__()
         self.channel_id: str | None = None
         self.badge_set: BadgeSet | None = None
-
-    def __iter__(self) -> _TwitchLiveIterator:
-        return self
-
-    def __next__(self) -> JSONDict:
-        if self.stopped.is_set():
-            raise StopIteration
-        return next(self.source)
 
     def check_stopped(self) -> None:
         """Unwind setup or reconnect without entering an ordinary retry path."""
         if self.stopped.is_set():
             raise _PollingCancelled
-
-    def request_stop(self) -> None:
-        """Wake the active receive; the generator retains final socket ownership."""
-        self.stopped.set()
-        irc = self.irc
-        if irc is not None:
-            irc.request_stop()
-
-    def close(self) -> None:
-        """Stop the transport and close the source when it is idle."""
-        self.request_stop()
-        close = getattr(self.source, "close", None)
-        if callable(close):
-            close()
 
 
 def iter_stream_chat_messages(  # noqa: C901 — live IRC reconnect loop is intrinsically branchy
@@ -158,7 +134,7 @@ def iter_stream_chat_messages(  # noqa: C901 — live IRC reconnect loop is intr
                         connect_timeout=connect_timeout,
                         proxy_url=proxy_url,
                     )
-                    control.irc = irc
+                    control.transport = irc
                     control.check_stopped()
                     effective_receive_timeout = max(
                         request.message_receive_timeout,

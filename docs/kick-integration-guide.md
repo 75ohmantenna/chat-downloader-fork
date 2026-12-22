@@ -232,7 +232,8 @@ the edges of the window.
   and polling-worker/session ownership.
 - `public_state.py`: anonymous channel/viewer requests, changed-only snapshots,
   and category-change detection.
-- `live_iterator.py`: interruptible ownership of the active live transport.
+- `live_iterator.py` handles cancellation during Kick setup. The shared
+  `sites/_live_iterator.py` signals the active transport and closes the idle source.
 - `live_recovery.py`: primary chat progress, provider clock estimates, and
   bounded startup and reconnect history windows.
 - `live_counters.py` defines the live counter order, defaults for older

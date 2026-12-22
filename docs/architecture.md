@@ -302,6 +302,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `output_dispatch.py` | `configure_outputs` and `_ChatOutputDispatcher` own lazy output configuration, shared rendering and deduplication, record dispatch, artifact observations, accepted-write evidence, recovery policy, and shutdown |
 | `remap.py` | `Remapper`: field-rename and transform machinery |
 | `_message_dedup.py` | Paid/ticker semantic deduplication for formatted sinks, plus bounded fingerprint-only latest-state compaction used exclusively by stdout |
+| `_live_iterator.py` | Twitch and Kick live iteration, stop notification to the current transport, and idle source cleanup |
 | `_seen_cache.py` | Bounded FIFO deduplication in `_SeenMessageCache`. Its `is_duplicate_live_id` method registers only nonempty string IDs during Twitch and Kick live delivery |
 
 ### `sites/youtube/`
@@ -403,7 +404,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `centrifugo_transport.py` | Centrifugo acknowledgements, publications, heartbeat deadlines, and anonymous token renewal |
 | `public_transport.py` | Independent chat/channel connections with complete protocol construction, cancellation-aware setup, bounded event multiplexing, public feed confirmations, and REST polling |
 | `public_state.py` | Anonymous channel and viewer snapshots plus category drop feed discovery |
-| `live_iterator.py` | Cooperative deadline cancellation of the active live connection |
+| `live_iterator.py` | Kick setup cancellation and cleanup on top of the shared live iterator |
 | `constants.py` | URL patterns, Pusher config, event names, message types, emote patterns, Cloudflare markers |
 | `errors.py` | Terminal, transient, and validated history-fallback error classifications |
 | `parsing/events.py` | Public event dispatch to typed parsers |

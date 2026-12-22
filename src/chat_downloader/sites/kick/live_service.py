@@ -311,19 +311,16 @@ def _open_subscribed_transport(  # noqa: C901 — retry, cancellation, and clean
         transport = transport_factory()
         if control is not None:
             control.transport = transport
-            if control.stopped.is_set():
-                transport.close()
+            if control.close_if_stopped(transport):
                 return transport
         try:
             transport.connect(
                 downloader._http_timeout[0], force_discover=force_discover
             )
-            if control is not None and control.stopped.is_set():
-                transport.close()
+            if control is not None and control.close_if_stopped(transport):
                 return transport
             transport.subscribe(chatroom_id)
-            if control is not None and control.stopped.is_set():
-                transport.close()
+            if control is not None and control.close_if_stopped(transport):
                 return transport
             effective_receive_timeout = max(
                 request.message_receive_timeout,
@@ -609,8 +606,6 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
         control=control,
     )
     transport = open_transport()
-    if control is not None:
-        control.transport = transport
     consecutive_connection_failures = 0
     pusher_error_recoveries = 0
     try:
@@ -715,8 +710,6 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                     failure_count, error=error, request=request, provider=provider
                 )
                 transport = open_transport(force_discover=force_discover)
-                if control is not None:
-                    control.transport = transport
                 if force_discover:
                     log(
                         "warning",
