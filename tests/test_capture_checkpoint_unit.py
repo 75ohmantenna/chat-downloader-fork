@@ -417,6 +417,7 @@ def test_resume_ignores_synthetic_chat_end_after_last_record(tmp_path) -> None:
             ("checkpoint", patch)
             for patch in [
                 {"offset": float("nan")},
+                {"offset": False},
                 {"version": 1},
                 {"events": [1]},
                 {"events": {"bad": 0}},
@@ -511,8 +512,10 @@ def test_live_rejected_before_output(tmp_path, monkeypatch, checkpoint, params):
     [
         ([{"message_id": "1", "message_type": "text_message"}], 10_000, 0, None),
         (Downloader.records, 1, 1, 10),
+        ([message(1, 0), message(2, False), message(3, -1)], 10_000, 1, 0),
+        ([message(1, 0), message(2, float("-inf")), message(3, -1)], 10_000, 1, 0),
     ],
-    ids=["missing-offset", "timestamp-capacity"],
+    ids=["missing-offset", "timestamp-capacity", "boolean", "negative-infinity"],
 )
 def test_invalid_replay_checkpoints_only_safe_prefix(
     tmp_path, monkeypatch, records, boundary_limit, count, offset, params
@@ -526,6 +529,7 @@ def test_invalid_replay_checkpoints_only_safe_prefix(
     assert result.message_count == count
     if count:
         state = load_json(tmp_path / "checkpoint.json")
+        assert not isinstance(state["offset"], bool)
         assert state["offset"] == offset
         assert state["total"] == count
     assert (tmp_path / "chat.jsonl").exists() == bool(count)

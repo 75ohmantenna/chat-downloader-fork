@@ -13,7 +13,7 @@ import tempfile
 from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol, TypeGuard, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from chat_downloader.errors import ChatDownloaderError
 from chat_downloader.formatting import format as format_module
@@ -38,7 +38,7 @@ from .capture_manifest import (
     is_completed_replay,
     replay_history_complete,
 )
-from .capture_replay_order import ordered_initial_preroll
+from .capture_replay_order import is_replay_offset, ordered_initial_preroll
 from .chat_pipeline import _configure_timeouts
 
 if TYPE_CHECKING:
@@ -93,10 +93,6 @@ class _RecordCounter(Protocol):
     """Accepted-record count participating in checkpointed emission."""
 
     message_count: int
-
-
-def _valid_offset(value: object) -> TypeGuard[int | float]:
-    return (type(value) is int or type(value) is float) and math.isfinite(value)
 
 
 def _output_directories(path: Path) -> Generator[Path, None, None]:
@@ -328,7 +324,7 @@ class CaptureCheckpoint:
             state.get("total"),
         )
         if (
-            (offset is not None and not _valid_offset(offset))
+            (offset is not None and not is_replay_offset(offset))
             or type(self.record_loss) is not bool
             or not isinstance(events, dict)
             or len(events) > _BOUNDARY_LIMIT
@@ -413,7 +409,7 @@ class CaptureCheckpoint:
                         item.get("message_id"),
                     )
                     if (
-                        not _valid_offset(offset)
+                        not is_replay_offset(offset)
                         or not isinstance(message_id, str)
                         or not message_id
                     ):

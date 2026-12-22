@@ -229,7 +229,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `capture_checkpoint.py` | Exclusive shutdown checkpoints, request and output matching, replay overlap suppression, accepted-record consumption, and formatted deduplication state |
 | `capture_evidence.py` | Checked file reads, accepted bytes and checkpoint prefixes for parity, checkpoint signatures, and whole-file manifest hashes |
 | `capture_manifest.py` | Exclusive JSON run manifests and replay completeness policy |
-| `capture_replay_order.py` | Pure ordering of opening zero-offset replay notices after negative preroll messages for checkpoints |
+| `capture_replay_order.py` | Shared replay offset validation and ordering of opening zero-offset notices after negative preroll messages for checkpoints |
 | `capture_verification.py` | Output pair selection, provider inspection, and post-shutdown parity using the resolved production formatter |
 | `cli_bridge.py` | Categorize `run()` kwargs into init / chat / run param groups |
 | `site_dispatch.py` | `dispatch_chat`: HTTPS normalization (including protocol-relative inputs), output-extension preflight, site resolution, defaults, provider invocation, and configured-chat assembly |
