@@ -44,6 +44,14 @@ class _SeenMessageCache:
             f"size={len(self.message_ids)}, evictions={self.evictions})"
         )
 
+    def is_duplicate_live_id(self, message_id: object) -> bool:
+        """Register a nonempty string ID and report repeats. Ignore other values."""
+        if not isinstance(message_id, str) or not message_id:
+            return False
+
+        is_new, _ = self.register(message_id)
+        return not is_new
+
     def register(self, message_id: str) -> tuple[bool, str | None]:
         """Register a message id and report whether it was new."""
         if message_id in self.message_ids:

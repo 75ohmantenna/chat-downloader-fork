@@ -302,7 +302,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `output_dispatch.py` | `configure_outputs` and `_ChatOutputDispatcher` own lazy output configuration, shared rendering and deduplication, record dispatch, artifact observations, accepted-write evidence, recovery policy, and shutdown |
 | `remap.py` | `Remapper`: field-rename and transform machinery |
 | `_message_dedup.py` | Paid/ticker semantic deduplication for formatted sinks, plus bounded fingerprint-only latest-state compaction used exclusively by stdout |
-| `_seen_cache.py` | `_SeenMessageCache`: bounded FIFO deduplication cache |
+| `_seen_cache.py` | Bounded FIFO deduplication in `_SeenMessageCache`. Its `is_duplicate_live_id` method registers only nonempty string IDs during Twitch and Kick live delivery |
 
 ### `sites/youtube/`
 

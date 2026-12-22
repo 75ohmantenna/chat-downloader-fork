@@ -536,6 +536,7 @@ def test_preloaded_and_live_order_and_deduplication(duplicate):
     ]
     assert chat.diagnostics["preloaded_emitted_count"] == 2
     assert chat.diagnostics["live_emitted_count"] == 1
+    assert chat.diagnostics["live_duplicate_count"] == int(duplicate)
     assert chat.diagnostics["reconnect_backfill_emitted_count"] == 0
 
 

@@ -69,6 +69,14 @@ def test_seen_message_cache_accepts_fractional_via_int_cast(
     assert not any("ignoring invalid limit" in r.message for r in caplog.records)
 
 
+def test_live_ids_ignore_invalid_values_without_storing_them() -> None:
+    cache = _SeenMessageCache(limit=2)
+    for message_id in (None, "", 1, []):
+        assert cache.is_duplicate_live_id(message_id) is False
+    assert not cache.message_ids
+    assert cache.evictions == 0
+
+
 def test_seen_message_cache_evicts_exactly_at_limit() -> None:
     """At limit=2, the third unique register triggers exactly one eviction."""
     cache = _SeenMessageCache(limit=2)

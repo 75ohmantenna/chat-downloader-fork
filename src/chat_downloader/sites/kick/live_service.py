@@ -573,12 +573,9 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
         # duplicates and filtered messages.
         if source != "live":
             recovery.observe_history(message)
-        message_id = message.get("message_id")
-        if isinstance(message_id, str) and message_id:
-            is_new, _evicted = seen_message_cache.register(message_id)
-            if not is_new:
-                diagnostics.increment(f"{source}_duplicate_count")
-                return False
+        if seen_message_cache.is_duplicate_live_id(message.get("message_id")):
+            diagnostics.increment(f"{source}_duplicate_count")
+            return False
         deleted_message_cache.observe(message)
         if not msg_filter.should_add(message):
             diagnostics.increment(f"{source}_filtered_count")

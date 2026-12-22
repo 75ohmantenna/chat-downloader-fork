@@ -114,17 +114,6 @@ class _TwitchLiveIterator:
             close()
 
 
-def _is_duplicate_live_message(
-    message_id: object,
-    seen_message_cache: _SeenMessageCache,
-) -> bool:
-    if not isinstance(message_id, str) or not message_id:
-        return False
-
-    is_new, _evicted_message_id = seen_message_cache.register(message_id)
-    return not is_new
-
-
 def iter_stream_chat_messages(  # noqa: C901 — live IRC reconnect loop is intrinsically branchy
     downloader: TwitchChatDownloader,
     stream_id: str,
@@ -243,9 +232,8 @@ def iter_stream_chat_messages(  # noqa: C901 — live IRC reconnect loop is intr
                     # Future disconnects start a fresh bounded retry streak.
                     consecutive_connection_failures = 0
 
-                    if _is_duplicate_live_message(
-                        raw_message.get("message_id"),
-                        seen_message_cache,
+                    if seen_message_cache.is_duplicate_live_id(
+                        raw_message.get("message_id")
                     ):
                         diagnostics.increment("duplicate_message_suppressed_count")
                         continue

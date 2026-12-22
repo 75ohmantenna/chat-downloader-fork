@@ -621,21 +621,43 @@ def test_live_metadata(caplog, channel, user, failure, title, status, warning):
 
 
 @pytest.mark.parametrize(
-    ("message_ids", "duplicates"),
+    ("message_ids", "emitted"),
     [
-        ([None, ""], [False, False]),
-        (["old", "old", "middle", "new", "old"], [False, True, False, False, False]),
+        (["a", "b", None, None, "", "", 1, 1, [], [], "a"], list(range(10))),
+        (["old", "old", "middle", "new", "old"], [0, 2, 3, 4]),
+        (["old", "middle", "old", "new", "old"], [0, 1, 3, 4]),
+        ([" a", "a", " a", "a"], [0, 1]),
     ],
-    ids=["invalid-ids", "oldest-eviction"],
+    ids=["invalid-ids", "oldest-eviction", "no-refresh", "no-trimming"],
 )
-def test_duplicate_live_message_cache(message_ids, duplicates):
-    cache = live_service._SeenMessageCache(limit=2)
-    assert [
-        live_service._is_duplicate_live_message(message_id, cache)
-        for message_id in message_ids
-    ] == duplicates
-    if message_ids[0] is None:
-        assert list(cache.message_ids) == []
+def test_live_message_ids_use_bounded_fifo(monkeypatch, message_ids, emitted):
+    monkeypatch.setattr(live_service, "_LIVE_SEEN_MESSAGE_LIMIT", 2)
+    messages = [
+        {"message_type": "text_message", "message_id": msg_id, "message": str(i)}
+        for i, msg_id in enumerate(message_ids)
+    ]
+    diagnostics = live_service._TwitchLiveDiagnostics()
+    result = _run_live(
+        message_generator=_message_generator(messages), diagnostics=diagnostics
+    )
+    assert result == [messages[i] for i in emitted]
+    _assert_summary(
+        diagnostics,
+        duplicate_message_suppressed_count=len(messages) - len(emitted),
+        live_emitted_count=len(emitted),
+    )
+
+
+def test_live_duplicate_suppression_precedes_filtering():
+    notice = {"message_type": "notice", "message_id": "dup"}
+    diagnostics = live_service._TwitchLiveDiagnostics()
+    result = _run_live(
+        message_generator=_message_generator([notice, notice]), diagnostics=diagnostics
+    )
+    assert result == []
+    _assert_summary(
+        diagnostics, filtered_message_count=1, duplicate_message_suppressed_count=1
+    )
 
 
 @pytest.mark.parametrize("initial_badges", [True, False], ids=["cached", "unavailable"])
