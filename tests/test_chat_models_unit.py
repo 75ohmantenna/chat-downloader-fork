@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from chat_downloader.errors import ChatDownloaderError, NoChatReplay
@@ -173,6 +175,36 @@ def test_pre_initialised_writer_and_duplicate_attachment(dispatcher, messages):
     assert writer.received == items
     assert len(dispatcher.writers) == 1
     assert writer.close_calls == 1
+
+
+@pytest.mark.parametrize(
+    ("initialized_first", "action"),
+    [(True, "skipping"), (False, "keeping initialized writer")],
+)
+def test_duplicate_path_warning_matches_writer_selection(
+    tmp_path, caplog, initialized_first, action
+):
+    path = tmp_path / "chat.jsonl"
+    lazy = ContinuousWriter(str(path), lazy_initialise=True)
+    ready = _Writer()
+    ready.file_name = str(path)
+    writers = (ready, lazy) if initialized_first else (lazy, ready)
+    item = {"message": "hello"}
+
+    with Chat(iter([item])) as chat:
+        for writer in writers:
+            chat.attach_writer(writer)
+        assert list(chat) == [item]
+
+    assert ready.received == [item]
+    assert ready.close_calls == 1
+    if initialized_first:
+        assert not path.exists()
+    else:
+        assert json.loads(path.read_text(encoding="utf-8")) == item
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == [
+        f"Duplicate output path '{path}' — {action}."
+    ]
 
 
 @pytest.mark.parametrize("mode", ["formatted", "raw", "late-formatted", "none"])

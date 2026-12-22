@@ -144,11 +144,13 @@ reservations discarded before a writer activates.
 JSONL and text writers flush each record, periodically sync the file descriptor,
 and perform a final sync at close. [Append repair](cli-usage.md#append-repair)
 can terminate an unfinished text line or complete JSON value. Only an
-unterminated JSONL tail is eligible for removal on a decoding error. Output
-path aliases resolving to the same file are attached only once after metadata
-expansion. Generated destinations use exclusive creation; existing generated
-targets are errors rather than overwrite/append targets. Explicit-path files
-must be regular, singly linked, and identity-verifiable. When a lazy file
+unterminated JSONL tail is eligible for removal on a decoding error.
+When a writer needs initialization, the chat resolves output paths after
+metadata expansion. It rejects conflicting formats for the same file and
+skips uninitialized duplicates. It retains already initialized writers.
+Generated destinations use exclusive creation and fail if the file already
+exists. Explicit-path files must be regular, singly linked, and
+identity-verifiable. When a lazy file
 joins an [output group](../GLOSSARY.md#output-group), the group checks the current
 record for every built-in writer, including those already open. After
 formatting and serialization, writers recheck all pending destinations and

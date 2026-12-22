@@ -134,7 +134,7 @@ def _select_writers(
     *,
     warn_on_duplicate: bool,
 ) -> list[tuple[ChatOutputWriter, str]]:
-    """Keep the first writer for each identity and reject cross-format aliases."""
+    """Reject format conflicts and keep the first and all initialized writers."""
     seen: dict[tuple[object, ...], str] = {}
     selected = []
     for writer, path in targets:
@@ -146,9 +146,11 @@ def _select_writers(
         elif previous_suffix != suffix:
             msg = "Different output formats require distinct files."
             raise ValueError(msg)
-        elif warn_on_duplicate:
-            log("warning", f"Duplicate output path '{path}' — skipping.")
-        if writer.is_initialised() or previous_suffix is None:
+        keep = writer.is_initialised() or previous_suffix is None
+        if previous_suffix is not None and warn_on_duplicate:
+            action = "keeping initialized writer" if keep else "skipping"
+            log("warning", f"Duplicate output path '{path}' — {action}.")
+        if keep:
             selected.append((writer, path))
     return selected
 

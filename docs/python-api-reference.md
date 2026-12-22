@@ -591,17 +591,21 @@ The reported counts reflect accepted records even if a file contains extra bytes
 
 Output paths support `{title}` and `{id}` placeholders, with `{{` and `}}` for
 literal braces. Other fields, conversions, and format specifications are
-rejected. The substituted values
-are sanitized as single filename components. Targets are deduplicated after
-placeholder expansion and canonical path resolution. A name with substituted
-fields must create a new file exclusively, even when `overwrite=False`; existing
-generated targets raise `FileExistsError`. Explicit fixed paths keep their
-overwrite/append behavior. Writers reject symbolic links, hard links, special
+rejected. The substituted values are sanitized as single filename components.
+When resolving output paths, the chat skips an uninitialized writer if an
+earlier writer targets the same file in the same format. It keeps already
+initialized writers, even when their paths match. Attaching the same writer
+object twice registers it only once.
+
+A name with substituted fields must create a new file exclusively, even
+when `overwrite=False`. Existing generated targets raise `FileExistsError`.
+Explicit fixed paths keep their overwrite/append behavior.
+Writers reject symbolic links, hard links, special
 files, and unverifiable identities before changing contents. Repair and writing
-use the same validated descriptor; newly created POSIX files use mode `0600`.
+use the same validated descriptor. Newly created POSIX files use mode `0600`.
 YouTube channel discovery keeps distinct templates until the selected video's
-metadata is available. Final aliases and format conflicts are checked before
-any lazy output file opens; already resolved outputs retain preflight
+metadata is available. The chat checks aliases and format conflicts before
+opening lazy files. Already resolved outputs retain preflight
 deduplication for verification. Manifest and verification path observations do
 not freeze pending metadata or reinterpret already opened filenames as templates.
 
