@@ -11,15 +11,13 @@ from string import Formatter
 
 from chat_downloader.errors import InvalidParameter
 
-# Reserved Windows device names (case-insensitive, optional extension).
-# These names cannot be used as filenames on Windows regardless of directory.
+# Match device names on the stem before the first dot, ignoring case.
 _RESERVED_WINDOWS_NAMES_RE = re.compile(
     r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³]",
     re.IGNORECASE,
 )
 
-# Maximum filename byte length in UTF-8.  Most modern filesystems allow 255
-# bytes; 200 gives comfortable headroom for extensions appended by callers.
+# Default UTF-8 budget for each metadata value before template expansion.
 _MAX_FILENAME_BYTES = 200
 
 
@@ -65,14 +63,17 @@ def sanitize_filename_component(
     replace_char: str = "_",
     max_length: int = _MAX_FILENAME_BYTES,
 ) -> str:
-    r"""Sanitize a string as one filename component (never a path).
+    """Sanitize one metadata value for use in a filename.
 
-    Not a path-security tool: pass a single segment, never a full path;
-    ``..`` is not stripped (no base path to anchor against). Replaces
-    Windows-forbidden characters and ASCII control chars with
-    ``replace_char``, strips leading/trailing dots and spaces, prefixes
-    reserved Windows device names, and truncates to ``max_length`` UTF-8
-    bytes (0 disables truncation). ``None`` returns an empty string.
+    Pass a single component. ``None`` returns an empty string. Replace path
+    separators, Windows-forbidden characters and ASCII controls with
+    ``replace_char``. Strip dots and spaces at both ends, leaving interior
+    ``..`` intact. If nothing remains, return ``replace_char`` immediately.
+
+    Prefix recognized Windows device names with ``replace_char``. A positive
+    ``max_length`` then limits the result to that many UTF-8 bytes, dropping
+    an incomplete final character. Truncation can leave an empty string, a
+    trailing dot or space, or a device name. Earlier checks do not run again.
     """
     if text is None:
         return ""
@@ -88,7 +89,7 @@ def sanitize_filename_component(
     if not result:
         return replace_char
 
-    # 4. Prefix reserved Windows device names to make them safe
+    # 4. Prefix matching device names before truncation
     stem = result.partition(".")[0].rstrip(" ")
     if _RESERVED_WINDOWS_NAMES_RE.fullmatch(stem):
         result = replace_char + result

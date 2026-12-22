@@ -232,10 +232,14 @@ check JSON serialization and UTF-8 text encoding for the first record,
 then recheck every destination and append tail before truncating or repairing
 any file.
 
-Output names may contain `{title}` and `{id}` placeholders; use `{{` and `}}`
-for literal braces. Other fields, conversions, and format specifications are
-rejected when the request is validated. Metadata is sanitized before
-substitution. Windows device names receive a prefix, and a path containing
+Output names may contain `{title}` and `{id}` placeholders. Use `{{` and `}}`
+for literal braces. Request validation rejects other fields, conversions,
+and nonempty format specifications.
+
+Before substitution, the downloader sanitizes each metadata value. It
+prefixes recognized Windows device names, truncates each value to at most
+200 UTF-8 bytes, then replaces each remaining `..` in the value with `_`.
+The combined filename can still exceed filesystem limits. A path containing
 characters unsupported by the filesystem encoding raises an error.
 Duplicate targets are removed after expansion and path resolution.
 Names containing substituted fields require a new destination, regardless of

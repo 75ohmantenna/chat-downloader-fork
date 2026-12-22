@@ -74,8 +74,7 @@ def backoff_seconds(attempt_number: int, retry_timeout: float | None = None) -> 
     When ``retry_timeout`` is ``None`` the formula is exponential backoff
     (0 s, 1 s, 2 s, 4 s, …) capped at 60 seconds, plus a small random jitter
     of up to 0.5 s.
-    The jitter prevents simultaneous retry storms when multiple processes or
-    threads encounter the same transient error at the same time.
+    Jitter makes simultaneous retries less likely.
     When ``retry_timeout`` is a nonnegative number it is used as a fixed wait.
 
     Args:

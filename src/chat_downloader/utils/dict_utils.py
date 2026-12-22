@@ -49,11 +49,13 @@ def multi_get(
         dictionary: The root dict, list, or tuple to traverse.
         *keys: Sequence of keys (for dicts) or integer indices (for
             lists/tuples) to follow in order.
-        default: Value returned when a key is missing or a traversal step
-            fails.
+        default: Substitute this value for a missing dict key and continue
+            traversal. A container default can supply later keys or indices.
 
     Returns:
-        The value reached by following all keys, or ``default``.
+        The final value, or the original input for an empty key sequence.
+        An invalid list or tuple index or a step into an unsupported type
+        returns ``default`` immediately.
     """
     current = dictionary
     for key in keys:
@@ -106,7 +108,8 @@ def move_to_dict(
             Defaults to ``dict_name + "_"``.
         create_when_empty: When ``True``, create the sub-dict even if no
             matching keys were found.
-        info_keys: Restrict processing to these specific keys in *info*.
+        info_keys: Consider only these keys when nonempty, or all keys when
+            empty. The prefix must still match.
 
     Returns:
         A dict containing only the entries collected by this call.

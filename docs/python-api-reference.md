@@ -601,8 +601,8 @@ writers. If recovery fails for one file, the others still get a recovery attempt
 The reported counts reflect accepted records even if a file contains extra bytes.
 
 Output paths support `{title}` and `{id}` placeholders, with `{{` and `}}` for
-literal braces. Other fields, conversions, and format specifications are
-rejected. The substituted values are sanitized as single filename components.
+literal braces. Other fields, conversions, and nonempty format specifications
+are rejected. The substituted values are sanitized as single filename components.
 When resolving output paths, the chat skips an uninitialized writer if an
 earlier writer targets the same file in the same format. It keeps already
 initialized writers, even when their paths match. Attaching the same writer

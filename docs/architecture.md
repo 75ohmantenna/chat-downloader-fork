@@ -203,7 +203,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `cli.py` | Argument parsing entry point (`main()`), signal handler, arg-parser builder |
 | `cli_args.py` | Parser-construction machinery: `_ParamRegistrar`, all `_add_*_args` helpers, `splitter`/`parse_header`/`str2bool` converters |
 | `debugging.py` | Logging setup (colorlog/plain handler), testing modes, color detection |
-| `redaction.py` | Recursive secret and authentication-header redaction (`sanitize_for_log`, `REDACTED`), opt-in debug-sample preflight and capture (`preflight_debug_samples`, `capture_debug_sample`), and per-run, per-label successful-capture quotas (`BoundedSampleCapture`) |
+| `redaction.py` | Recursive secret and authentication-header redaction (`sanitize_for_log`, `REDACTED`), opt-in debug-sample preflight and capture (`preflight_debug_samples`, `capture_debug_sample`), and per-run, per-label attempt quotas (`BoundedSampleCapture`) |
 | `errors.py` | Public exception hierarchy |
 | `metadata.py` | `__version__`, `__program__`, `__summary__` |
 | `request_profiles.py` | Canonical named HTTP request-profile presets used by validation and session setup |
@@ -270,7 +270,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `console_utils.py` | Cross-platform safe console output and pause handling |
 | `conversion_utils.py` | Scalar conversion, retry-attempt, and back-off helpers |
 | `dict_utils.py` | Nested dictionary lookup, mutation, first-item helpers, and built-in container snapshots preserving opaque adapter values |
-| `filename_utils.py` | Output-template placeholder validation, alias-aware path identity, and safe single-component filename sanitization |
+| `filename_utils.py` | Output-template placeholder validation, alias-aware path identity, and sanitization of individual metadata values |
 | `interrupts.py` | Cooperative CLI interrupt deferral across record persistence and accounting, with immediately interruptible provider reads |
 | `json_types.py` | JSON aliases plus typed accessors (`get_str`, `get_int`, `get_dict`, `get_list`, `dig`) |
 | `json_utils.py` | JSON parsing, flattening, and nested update helpers |

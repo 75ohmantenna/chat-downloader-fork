@@ -115,7 +115,11 @@ def _expand_output_file_name(
     title: str | None,
     video_id: str | None,
 ) -> str:
-    """Expand output placeholders with safe single-component metadata."""
+    """Sanitize each title and ID and replace pairs of dots before formatting.
+
+    The byte limit applies to each value. Literal template text does not
+    go through the metadata sanitizer.
+    """
     validate_output_template(file_name)
     try:
         safe_title = sanitize_filename_component(title).replace("..", "_")
