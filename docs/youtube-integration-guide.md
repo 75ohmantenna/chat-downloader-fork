@@ -294,21 +294,28 @@ next poll and preserves explicitly configured headers.
 
 ### Continuation polling and parsing
 
-The runtime repeatedly calls the InnerTube continuation endpoint with:
+Each InnerTube continuation request carries the token and client context.
+When a polling position is available, `currentPlayerState.playerOffsetMs`
+trails it by 5,000 ms with a floor of zero.
 
-- the current continuation token
-- the current client context
-- replay offsets when replay chat is being read
+- Replay uses the requested numeric start time, clamped at zero. Without a
+  start time the field is absent. Later replay action offsets track progress
+  without advancing this request position.
+- Live requests omit the field until an emitted message supplies a usable
+  source timestamp. The position tracks the largest capture-relative offset
+  seen so far, with a floor of zero.
 
-Each response is parsed for actions, new continuation tokens, and timeout
-hints. YouTube chat polling respects server-provided delay values when present.
-Without a usable hint, live polling waits five seconds and replay polling waits
-one second. Replay continuations normally carry no hint, so the one-second
-fallback sets the default replay pace. Delays are clamped to 0.5–15 seconds
-for live continuations and 0.5–8 seconds for replay continuations. Replays can
-explicitly override the delay within their range with
-`youtube_replay_poll_interval`. Polling faster than the default can be
-rate-limited. Polling delays are separate from HTTP connect/read timeouts.
+YouTube can suggest a delay before the next poll. The parser converts numeric
+and integer-string hints to integer milliseconds, truncating fractions toward
+zero. A missing hint, a boolean, a failed conversion or a negative result
+selects the fallback of five seconds for live chat or one second for replay.
+Replay continuations usually omit the hint. Delays are clamped to 0.5–15
+seconds for live chat and 0.5–8 seconds for replay.
+
+`youtube_replay_poll_interval` overrides the hint and fallback for replay,
+including `post_live`. The override is rounded to the nearest millisecond.
+Faster polling can be rate-limited. Polling delays are separate from HTTP
+connect/read timeouts.
 
 Continuation request debug logs identify the source of click tracking as
 `continuation`, `bootstrap`, or `none` without printing the tracking value.
@@ -354,21 +361,22 @@ For live streams, polling continues until:
 - the caller hits `max_messages`, `timeout`, or `inactivity_timeout`
 - an unrecoverable error occurs
 
-The live path also derives capture-relative presentation timing when a message
-timestamp is available. Messages returned from before retrieval started keep a
-negative `time_in_seconds` value and signed `time_text`; later messages use
-positive values. The separate InnerTube `playerOffsetMs` polling position stays
-nonnegative and never moves backward when YouTube delivers an older message
-late.
+If a live message has an integer source timestamp and lacks both
+`time_in_seconds` and `time_text`, the provider fills both fields. It floors
+the timestamp to milliseconds and subtracts the stream's capture start.
+The derived offset is negative exactly when the source timestamp predates
+capture, in any batch. Messages in the starting millisecond have offset zero.
+An existing value or even a null entry for either field prevents this step.
 
 Message output preserves provider arrival order. Original timestamps may move
 backward within a poll, and an initial pinned banner can substantially predate
 capture; neither observation alone establishes message loss.
 
-Live captures publish a content-free `live_timing` group in capture
-diagnostics. The debug run summary and the run manifest include it without
-`--verify_output`. Replay captures omit the group. All values are nonnegative
-integers, and timestamps are UTC microseconds:
+When live polling starts, the provider publishes a content-free `live_timing`
+group in capture diagnostics. The debug run summary and the run manifest
+include it without `--verify_output`. Replays and live runs that fail before
+polling omit the group. The fields hold nonnegative integers and use UTC
+microseconds for timestamps.
 
 - `capture_start_timestamp`: the wall-clock baseline taken before the first
   continuation request. Capture-relative `time_in_seconds` uses the same
@@ -382,16 +390,16 @@ integers, and timestamps are UTC microseconds:
   that ends the chat. HTTP retries, rejected initial requests, and incomplete
   responses that cause a profile fallback are not batches. The receipt time is
   the same value that fallback records in that batch carry as
-  `received_timestamp`. The two receipt fields are absent until a batch arrives.
+  `received_timestamp`. Both receipt fields and all three `initial_batch_*`
+  counts are absent until a batch arrives.
 - `initial_batch_emitted_count`: records that the first batch emitted after
   message-group filtering. It is `0` when the first batch is empty. Records
   from later batches never count as initial, even when they predate capture.
 - `initial_batch_pre_start_source_timestamp_count` and
   `initial_batch_received_timestamp_fallback_count`: the first batch's records
   with a source timestamp before capture start, and its records that use the
-  receipt-time fallback. Together they size the startup backlog. Backlog
-  records without a source timestamp, such as web gifts, carry the first
-  batch's receipt time even when they are hours old.
+  receipt-time fallback. The receipt time cannot tell us how old a web gift
+  or other untimed record was. These counts alone cannot size the backlog.
 - `pre_start_source_timestamp_count` and `max_pre_start_age_microseconds`:
   records from any batch whose source `timestamp` is earlier than
   `capture_start_timestamp`, and the largest such gap. A pinned banner can make
@@ -410,24 +418,30 @@ integers, and timestamps are UTC microseconds:
   time, after the backlog it follows. Sub-second backsteps are ordinary
   YouTube interleaving; on 2026-12-11 the median step was 84 ms.
 
-The counts cover records the provider emitted. Like the action totals below,
-they can exceed the records written when a capture limit or deadline stops the
-run inside a batch. Each change publishes a new copy of the group, so the run
-summary and manifest always see one consistent set of values. The group never
-contains message text, identifiers, continuation tokens, or request headers.
-For channel and handle captures, totals and maximums cover every discovered
-stream. The capture start and `initial_batch_*` fields come from the first
-stream that received a batch, and `last_batch_received_timestamp` comes from
-the latest stream.
+The provider counts the records it emits. Stopping early can leave more
+emitted records than written records. Each update publishes a new copy of
+the group without message text, identifiers, continuation tokens or request
+headers.
 
-YouTube `--verify_output` and the offline inspector recompute the pre-start,
-fallback, and backstep fields from the JSONL file and report differing field
-names in `run_accounting.live_timing_mismatches`. Any difference requires
-review. The comparison runs only when the file holds exactly the records the
-provider emitted from a single stream. It is `null` for replays, older
-manifests, resumed files, channel captures that polled more than one stream or
-suppressed overlap, and runs where `emitted_message_count` differs from the
-file's record count excluding `chat_ended`, for example after deadline prefetch.
+For channel and handle captures, totals and maximums span all polled streams.
+Until a batch arrives, the capture start comes from the latest stream to
+begin polling. The first stream to receive a batch supplies the capture start,
+first receipt and `initial_batch_*` fields from then on. The last receipt
+comes from the most recent stream to receive a batch.
+
+YouTube `--verify_output` and the offline inspector recompute pre-start,
+fallback and backstep fields from JSONL. The synthetic `chat_ended` record
+gets no receipt fallback and is excluded from timing inspection. Without a
+manifest the offline inspector returns `null` for `run_accounting`. With run
+accounting, `live_timing_mismatches` is `null` unless all of these hold.
+
+- The run has `live_timing` for one polled stream.
+- The prior record count and the suppressed channel overlap count are zero.
+- `emitted_message_count` equals the file's record count excluding `chat_ended`.
+
+A limit or deadline alone does not prevent comparison. Equal counts cannot
+establish that the same events were written. Review any field names listed in
+`live_timing_mismatches`. An empty list means the compared fields agree.
 
 `--start_time` and `--end_time` do not apply to live captures. YouTube warns,
 reports a null `effective_window`, and polls without a requested
@@ -438,9 +452,9 @@ Live console and TXT output use the original message's UTC clock time,
 including seconds (`01:21:15`), with the default and `24_hour` formats.
 Replay output still uses elapsed video time. JSONL preserves the original
 microsecond `timestamp` and capture-relative timing fields. When a provider
-timestamp is absent, records receive a separate per-batch `received_timestamp`;
-default live formatting marks it `[received]`. This does not invent source
-timing or a capture-relative replay offset.
+timestamp is absent or null on an emitted live action, the provider adds
+the batch's `received_timestamp`. Default live formatting marks it
+`[received]`. This supplies neither source timing nor a replay offset.
 
 Channel and handle discovery retain the configured provider and formatter while
 metadata resolves. Live-format selection uses the resolved status at rendering
@@ -534,7 +548,8 @@ multi-inner wrappers; direct consumers can expand them with
 `parsing.actions_router.iter_action_occurrences`.
 The multi-inner regression fixture is synthetic, not captured provider evidence.
 
-Replay-wrapper offsets are used only when they are finite and nonnegative.
+Replay progress and action timing read `videoOffsetTimeMsec` from the wrapper
+only when it is a string that parses as a finite, nonnegative number.
 Positive offsets provide authoritative millisecond precision. Pinned replay
 banners retain the wrapper offset rather than replacing it with the older pinned
 message's displayed time, including during checkpointed captures. At the zero
@@ -697,9 +712,9 @@ receive this fallback. Capture inspection reports `received_timestamp_fallbacks`
 `missing_all_timestamps`, and `timing_status` (`source`, `receive_fallback`, or
 `missing`); missing source timestamps remain an observation rather than proof of
 parser loss. Invalid receive timestamps require review. `offset_backsteps`
-compares millisecond `time_in_seconds` values, while
-`source_timestamp_backsteps` compares microsecond source timestamps, so the
-second can be slightly higher.
+compares finite numeric `time_in_seconds` values without rounding to
+milliseconds. `source_timestamp_backsteps` compares integer microsecond
+timestamps and skips viewer engagement notices. Either count can be higher.
 
 Mobile replay models can also place preroll messages at offset zero without
 providing the signed Web display time. Zero-time windows can consequently differ
@@ -964,10 +979,8 @@ The YouTube stack is most sensitive to changes in:
 The initial watch-page fetch raises `RetriesExceeded` after all retry attempts
 on 5xx responses are exhausted.
 
-Invalid or negative continuation delay values from the InnerTube response use
-the endpoint's polling fallback: five seconds for live chat and one second for
-replay, unless a completed replay has an explicit `youtube_replay_poll_interval`
-override.
+For unexpected polling delays, check the [hint conversion, fallback and
+replay override](#continuation-polling-and-parsing).
 
 Strict completion and replay checkpoints accept stable `past` and `was_live`
 recordings. The transitional `post_live` state remains ineligible until YouTube

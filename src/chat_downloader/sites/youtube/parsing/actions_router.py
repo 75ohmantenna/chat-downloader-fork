@@ -94,7 +94,7 @@ class ProcessedAction:
 
 
 def replay_offset_milliseconds(replay_action: JSONDict) -> float | None:
-    """Return a finite nonnegative offset or ``None`` without logging."""
+    """Parse a string as a finite nonnegative offset or return ``None`` silently."""
     raw_offset = get_str(replay_action, _REPLAY_OFFSET_KEY)
     if not raw_offset:
         return None

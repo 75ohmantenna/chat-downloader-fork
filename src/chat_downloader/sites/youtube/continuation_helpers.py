@@ -45,8 +45,8 @@ class ContinuationLoopState:
 
     continuation: str
     click_tracking_params: str | None = None
-    # Nonnegative polling position. Presentation timing is derived separately
-    # and may be negative for messages in the initial live-chat backlog.
+    # Nonnegative polling position. Live presentation offsets can be negative
+    # in any batch.
     offset_milliseconds: float | None = None
 
 
@@ -68,9 +68,7 @@ def build_continuation_params(
         "continuation": state.continuation,
     }
 
-    # yt-dlp sends playerOffsetMs on follow-up live-chat requests as well as
-    # replay requests. Keeping it present once we have an offset makes the
-    # polling shape closer to the browser/yt-dlp behavior.
+    # Live and replay both poll five seconds behind the available position.
     if state.offset_milliseconds is not None:
         params["currentPlayerState"] = {
             "playerOffsetMs": max(state.offset_milliseconds - 5000, 0),
@@ -96,12 +94,9 @@ def derive_live_offset_milliseconds(
 ) -> int | None:
     """Derive a signed capture-relative offset from a message timestamp.
 
-    yt-dlp computes a live offset by comparing ``timestampUsec`` to a wall-clock
-    start time captured when live chat retrieval begins. We use the same idea to
-    backfill presentation timing fields for live messages. Negative offsets
-    identify messages that arrived in the initial backlog before retrieval
-    began; the continuation loop separately keeps ``playerOffsetMs``
-    nonnegative.
+    Floor the source timestamp to milliseconds before subtracting the stream's
+    capture start. A negative offset identifies a pre-start timestamp in any
+    batch. Polling keeps a separate nonnegative position.
     """
     timestamp = message.get("timestamp")
     if not isinstance(timestamp, int):
@@ -115,7 +110,7 @@ def enrich_live_message_timing(
     message: JSONDict,
     live_offset_milliseconds: int | None,
 ) -> None:
-    """Populate time_in_seconds/time_text for live messages when absent."""
+    """Add live presentation timing only when both time fields are absent."""
     if live_offset_milliseconds is None:
         return
     if "time_in_seconds" in message or "time_text" in message:

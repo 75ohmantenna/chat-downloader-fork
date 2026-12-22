@@ -38,11 +38,14 @@ class ContinuationParseResult:
             responses such as live heartbeat ticks with no new messages.
         next_continuation: Opaque token for the next request, or ``None`` when
             no further pages are available.
-        timeout_ms: Provider-requested delay before the next request in
-            milliseconds, or ``None`` when no hint is available.
+        timeout_ms: Hint converted to integer milliseconds before polling
+            policy, or ``None`` if missing or invalid.
         is_end: Whether no continuation token was found.
-        debug_info: Bounded diagnostic fields for logging, not a stable public
-            interface.
+        debug_info: The parser includes the raw entry and a payload summary
+            when it selects a token. Otherwise the mapping is empty. Its size
+            is unbounded and it can contain tokens or tracking values. Do not
+            log the whole object. The routine continuation log uses the key,
+            converted hint and tracking flag.
         click_tracking_params: Keyword-only click-tracking value for the next
             request, or ``None`` when absent.
     """
@@ -221,7 +224,7 @@ def _extract_raw_poll_delay_ms(
 
 
 def _extract_timeout_ms(raw_timeout: object) -> int | None:
-    """Return YouTube's raw continuation timeout hint in milliseconds."""
+    """Convert a hint to integer milliseconds and log invalid inputs at debug."""
     if raw_timeout is None:
         return None
     if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, (str, int, float)):

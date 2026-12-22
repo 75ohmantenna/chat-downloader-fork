@@ -256,7 +256,7 @@ def _accounting(
 
 
 def _live_timing(diagnostics: Mapping[str, object]) -> dict[str, int] | None:
-    """Validate a supplied live timing group; absence means a replay or old run."""
+    """Validate live timing if the run supplied it."""
     group = diagnostics.get(LIVE_TIMING_KEY)
     if group is None:
         return None
@@ -271,12 +271,11 @@ def _live_timing(diagnostics: Mapping[str, object]) -> dict[str, int] | None:
 def _live_timing_mismatches(
     diagnostics: Mapping[str, object], inspection: _Inspection, prior: int
 ) -> list[str] | None:
-    """Compare provider timing with the file only when both hold the same records.
+    """Compare one stream's timing when the emission and file counts agree.
 
-    Provider counts cover emitted records. Deadline prefetch, a message limit,
-    channel overlap suppression, or resumed prior records can make the file
-    differ, so those runs return None instead of a comparison. Each channel
-    stream counts against its own start, so only single-stream runs compare.
+    Skip runs with prior records or suppressed overlap. Exclude synthetic
+    ``chat_ended`` records from the file count. A limit or deadline can change
+    the counts, but the check itself only tests counts for equality.
     """
     group = _live_timing(diagnostics)
     emitted = diagnostics.get("emitted_message_count")

@@ -294,8 +294,8 @@ def _process_actions(
 ) -> Generator[JSONDict, None, bool]:
     """Filter raw ``liveChatContinuation`` actions and yield accepted messages.
 
-    Updates nonnegative ``loop_state.offset_milliseconds`` from usable live
-    timestamps (signed presentation timing preserves backlog ordering).
+    Advance the nonnegative polling position from emitted live timestamps.
+    Signed presentation offsets can decrease in provider arrival order.
 
     Args:
         actions: Raw actions; replay siblings are processed and counted separately.
