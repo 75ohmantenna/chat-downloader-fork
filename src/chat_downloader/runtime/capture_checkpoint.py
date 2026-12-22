@@ -21,7 +21,10 @@ from chat_downloader.metadata import __version__
 from chat_downloader.models import ChatRequest
 from chat_downloader.utils._source_close import _SourceClose
 from chat_downloader.utils.atomic_files import sync_directory
-from chat_downloader.utils.filename_utils import output_path_identity
+from chat_downloader.utils.filename_utils import (
+    output_path_identity,
+    requested_output_names,
+)
 
 from .capture_evidence import (
     CheckpointEvidence,
@@ -206,8 +209,7 @@ class CaptureCheckpoint:
         """Validate checkpoint identity before any output can be opened."""
         self.path = Path(name).absolute()
         request = ChatRequest.from_kwargs(strict=True, **parameters)
-        outputs = request.output
-        names = outputs if isinstance(outputs, list) else [outputs] if outputs else []
+        names = requested_output_names(request.output)
         if not names or any("{" in name or "}" in name for name in names):
             msg = "Resume requires explicit output paths without placeholders."
             raise ValueError(msg)

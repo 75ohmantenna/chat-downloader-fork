@@ -131,10 +131,19 @@ def test_dispatch_chat_uses_first_matching_site(monkeypatch) -> None:
     assert list(owner.sessions.values()) == [chat.site]
 
 
+def test_missing_url_takes_precedence_over_unsupported_output() -> None:
+    with closing(ChatDownloader()) as downloader:
+        with pytest.raises(URLNotProvided, match="No URL provided"):
+            downloader.get_chat("", output="bad.csv")
+        assert not downloader.sessions
+
+
 @pytest.mark.parametrize(
     ("output", "extension"),
     [
         ("chat.csv", "csv"),
+        (["ok.txt", "", "later.csv"], ""),
+        (["first.csv", "later.json"], "csv"),
         (["ok.txt", "{title}.json"], "json"),
         ("out.{id}", "{id}"),
         ("{title}", ""),
@@ -154,9 +163,25 @@ def test_dispatch_chat_rejects_unsupported_output_before_session(
     assert owner.sessions == {}
 
 
-@pytest.mark.parametrize("output", [None, "", "{title}.jsonl", ["a.txt", "b.JSONL"]])
+class _DisabledOutputs(list[str]):
+    def __bool__(self) -> bool:
+        return False
+
+
+@pytest.mark.parametrize(
+    ("output", "created"),
+    [
+        (None, []),
+        ("", []),
+        ([], []),
+        (_DisabledOutputs(["ignored.csv"]), []),
+        ("{title}.jsonl", ["Example x.jsonl"]),
+        (["only.txt"], ["only.txt"]),
+        (["a.txt", "b.JSONL"], ["a.txt", "b.JSONL"]),
+    ],
+)
 def test_dispatch_chat_accepts_supported_or_absent_output(
-    monkeypatch, tmp_path, output: str | list[str] | None
+    monkeypatch, tmp_path, output: str | list[str] | None, created
 ) -> None:
     monkeypatch.chdir(tmp_path)
     _install_sites(monkeypatch, _GoodSite)
@@ -166,9 +191,11 @@ def test_dispatch_chat_accepts_supported_or_absent_output(
         dispatch_chat(
             owner, ChatRequest(url="https://example.invalid/watch/x", output=output)
         )
-    ):
-        pass
+    ) as chat:
+        assert not list(tmp_path.iterdir())
+        assert list(chat) == [{"message_type": "text_message"}]
 
+    assert sorted(path.name for path in tmp_path.iterdir()) == created
     assert list(owner.sessions) == ["_GoodSite"]
 
 

@@ -12,7 +12,10 @@ from chat_downloader.errors import ChatDownloaderError
 from chat_downloader.output._artifact_hash import _ArtifactContentError
 from chat_downloader.output.capture_parity import audit_capture
 from chat_downloader.utils.dict_utils import copy_containers
-from chat_downloader.utils.filename_utils import output_path_identity
+from chat_downloader.utils.filename_utils import (
+    output_path_identity,
+    requested_output_names,
+)
 
 from .capture_evidence import parity_expectations
 
@@ -99,8 +102,7 @@ def verify_capture(
 
 def validate_verification(parameters: dict[str, Any], *, resume: bool) -> None:
     """Check requested formats and append authorization before building a chat."""
-    outputs = parameters.get("output")
-    names = outputs if isinstance(outputs, list) else [outputs] if outputs else []
+    names = requested_output_names(parameters.get("output"))
     if {Path(name).suffix.lower() for name in names} != {".jsonl", ".txt"}:
         msg = "Output verification requires one JSONL and one TXT file."
         raise ValueError(msg)

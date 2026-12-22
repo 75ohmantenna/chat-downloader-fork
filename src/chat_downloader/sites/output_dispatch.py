@@ -19,6 +19,7 @@ from chat_downloader.output.targets import (
     _OutputTargets,
     _PreparedText,
 )
+from chat_downloader.utils.filename_utils import requested_output_names
 
 from ._message_dedup import _FormattedMessageDeduplicator
 
@@ -292,10 +293,11 @@ def configure_outputs(
     sort_keys: bool,
 ) -> None:
     """Attach a provisionally selected lazy group without changing existing writers."""
-    if not outputs:
+    names = requested_output_names(outputs)
+    if not names:
         return
     targets = _OutputTargets(chat)
-    for name in outputs if isinstance(outputs, list) else [outputs]:
+    for name in names:
         targets.attach(
             ContinuousWriter(
                 name, overwrite=overwrite, sort_keys=sort_keys, lazy_initialise=True

@@ -52,8 +52,11 @@ def test_unresolved_templates_still_reject_extra_targets_before_writing(tmp_path
 def test_resumed_verification_deduplicates_outputs_before_checkpoint_identity(tmp_path):
     params = parameters(tmp_path)
     params["output"] *= 2
+    requested = params["output"].copy()
     assert execute_run(Downloader, max_messages=2, **params).success
+    assert params["output"] == requested
     result = execute_run(Downloader, **params)
+    assert params["output"] == requested
     assert result.success
     assert result.message_count == 2
     assert result.parity_status == "passed"

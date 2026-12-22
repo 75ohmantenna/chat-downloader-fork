@@ -22,6 +22,7 @@ from chat_downloader.sites.base import (
     handled_chat_request,
     request_diagnostics_scope,
 )
+from chat_downloader.utils.filename_utils import requested_output_names
 
 from .chat_pipeline import configure_chat
 
@@ -138,15 +139,6 @@ def _create_chat_for_site(
     return chat
 
 
-def _validate_output_extensions(request: ChatRequest) -> None:
-    """Reject unsupported output paths before any provider request is sent."""
-    outputs = request.output
-    if not outputs:
-        return
-    for name in outputs if isinstance(outputs, list) else [outputs]:
-        validate_output_extension(name)
-
-
 def dispatch_chat(owner: _SiteSessionOwner, request: ChatRequest) -> Chat:
     """Resolve one request into a fully configured provider chat."""
     setup: dict[str, object] = {}
@@ -154,7 +146,10 @@ def dispatch_chat(owner: _SiteSessionOwner, request: ChatRequest) -> Chat:
     if not request.url:
         msg = "No URL provided."
         raise URLNotProvided(msg)
-    _validate_output_extensions(request)
+    # Match writer setup even when a list subclass is false with entries.
+    if names := requested_output_names(request.output):
+        for name in names:
+            validate_output_extension(name)
 
     effective_request = request
     parsed = urlparse(request.url)

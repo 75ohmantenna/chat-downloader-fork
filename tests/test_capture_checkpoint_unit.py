@@ -462,11 +462,19 @@ def test_resume_rejects_changed_request_artifacts_or_boundary(
 
 
 @pytest.mark.parametrize(
-    "outputs",
-    [None, ["{title}.jsonl"], ["a.txt", "b.txt"]],
+    ("outputs", "message"),
+    [
+        (None, "explicit output paths"),
+        ("", "explicit output paths"),
+        ([], "explicit output paths"),
+        (["{title}.jsonl"], "explicit output paths"),
+        (["a.txt", "b.txt"], "at most one JSONL and one TXT"),
+    ],
 )
-def test_checkpoint_requires_explicit_distinct_output_paths(tmp_path, outputs) -> None:
-    with pytest.raises(ValueError):
+def test_checkpoint_requires_explicit_distinct_output_paths(
+    tmp_path, outputs, message
+) -> None:
+    with pytest.raises(ValueError, match=message):
         CaptureCheckpoint(str(tmp_path / "checkpoint"), {"output": outputs})
 
 

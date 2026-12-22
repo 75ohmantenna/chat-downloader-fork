@@ -23,6 +23,18 @@ _RESERVED_WINDOWS_NAMES_RE = re.compile(
 _MAX_FILENAME_BYTES = 200
 
 
+def requested_output_names(output: str | list[str] | None) -> list[str]:
+    """Wrap a single output name in a list.
+
+    A missing or empty scalar gives an empty list.
+    Return an explicit list unchanged, including empty entries and aliases.
+    Callers must leave its contents and order intact.
+    """
+    if isinstance(output, list):
+        return output
+    return [output] if output else []
+
+
 def output_path_identity(path: str | Path) -> tuple[object, ...]:
     """Identify existing aliases by inode, otherwise by canonical path."""
     canonical = os.path.normcase(os.path.realpath(path))
