@@ -428,8 +428,8 @@ def get_chat_by_clip_id(
     )
 
     diagnostics: dict[str, object] = {}
-    # Without an offset the seek is relative to the recording, whose length
-    # cannot be inferred from the clip duration.
+    # Without a usable offset the seek is relative to the recording, whose
+    # length cannot be inferred from the clip duration.
     seek_limit = duration if offset is not None else None
     chat = Chat(
         iter_vod_chat_messages(
@@ -451,8 +451,9 @@ def get_chat_by_clip_id(
     if offset is None:
         log(
             "warning",
-            "Twitch did not supply a clip offset. Replay bounds apply to the "
-            "source VOD and an omitted end time includes the rest of its chat.",
+            "Twitch supplied no usable clip offset. Replay bounds apply to the "
+            "source VOD. Without an end time, replay can continue through the "
+            "rest of its chat.",
         )
         start_time = ensure_seconds(request.start_time, 0)
         end_time = ensure_seconds(request.end_time)

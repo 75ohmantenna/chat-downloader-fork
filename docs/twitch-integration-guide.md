@@ -427,22 +427,31 @@ offsets.
 
 ### Clip handling
 
-Clips use their source VOD's replay comments. With a known source offset,
-the downloader starts no earlier than clip time zero and caps the end at
-the clip duration when supplied. Both endpoints are inclusive. If the
-duration is unavailable and you omit the end time, the downloader warns and
-continues through the rest of the source VOD chat. Use `--end_time` to set
-an explicit clip-relative limit.
-Disjoint intervals finish with `empty_window` before any comments
-request. A request for exactly the first or last instant still retrieves
-comments. When Twitch supplies no source offset, the downloader warns that
-bounds apply to the backing recording. The clip duration remains available as
-`Chat.duration` and sets neither the initial seek limit nor a default end in
-that case. Specify an end time to avoid downloading the rest of the VOD chat.
+Clips use their source VOD's replay comments. The downloader reads
+`videoOffsetSeconds` and `durationSeconds` as finite numbers, including
+zero. Missing fields, strings, booleans, other nonnumeric values and
+nonfinite numbers count as unavailable. An integer too large to convert
+to a float raises `ParsingError` before the first comments request.
 
-If the source VOD has expired, the integration raises `NoChatReplay`. A present
-backing video ID must be a nonempty string, or the integration raises
-`ParsingError` before requesting replay comments.
+With a usable source offset, bounds are clip-relative and inclusive. The
+downloader clamps the start to at least zero and caps the end at the clip
+duration when available. A window wholly before zero or past a known
+duration finishes with `empty_window` before requesting comments. The
+downloader still requests comments for a single instant at either endpoint.
+If both the duration and end time are unavailable, the downloader warns
+that replay can continue through the rest of the source VOD chat.
+
+Without a usable offset, the downloader warns that bounds apply to the
+recording. A known clip duration remains available as `Chat.duration` but
+sets neither a seek limit nor a default end. Use `--end_time` to limit
+replay in recording-relative seconds.
+
+In a response without GraphQL errors, a missing or null clip raises
+`ParsingError`. If the clip object lacks a source video object or its
+video ID is missing or null, the downloader raises `NoChatReplay`. The
+error mentions expiration, but the metadata check cannot establish the
+cause. A non-null video ID must be a nonempty string or the downloader
+raises `ParsingError` before requesting replay comments.
 
 ## GraphQL Dependency
 

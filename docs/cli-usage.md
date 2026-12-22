@@ -749,10 +749,11 @@ whole. The manifest omits names changed by log sanitization. Keep the original
 to retrieval, including resume overlap, with `time_basis` of `recording` or
 `clip`. YouTube clip bounds are converted to recording-relative seconds.
 Kick replay windows include provider-side duration clamping. Twitch clips with
-a known source offset use clip-relative bounds. A request wholly outside the
-clip reports the nearest endpoint for both bounds and terminates with
-`empty_window`. A request for that exact endpoint includes its comments.
-Without a source offset, Twitch uses recording-relative bounds.
+a usable source offset use clip-relative bounds. A request wholly before zero
+or past a known clip duration reports the nearest endpoint for both bounds
+and terminates with `empty_window`. The downloader still requests comments
+for a window exactly at the endpoint. Without a usable source offset,
+Twitch clips use recording-relative bounds.
 YouTube live captures report null effective bounds, even if a replay window was
 requested.
 `effective_window` is `null` when retrieval setup did not return a chat.

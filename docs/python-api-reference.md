@@ -347,7 +347,7 @@ channels and reruns, with `InvalidParameter` before metadata or IRC access.
 Use a Twitch VOD or clip URL for replay offsets, or `timeout` to limit live
 capture duration. Twitch rounds the initial seek down to a nonnegative whole
 second and applies the original VOD bounds locally. Clip bounds are relative
-to the clip when its source offset is known. Otherwise they apply to the
+to the clip when its source offset is usable. Otherwise they apply to the
 backing recording. See [Twitch clip handling](twitch-integration-guide.md#clip-handling).
 
 Request validation raises `ValueError` for malformed or non-finite time

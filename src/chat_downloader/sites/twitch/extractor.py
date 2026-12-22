@@ -205,7 +205,10 @@ class TwitchChatDownloader(BaseChatDownloader):
             params: Request options including start_time and end_time.
 
         Raises:
-            NoChatReplay: The clip's VOD has expired and chat is unavailable.
+            NoChatReplay: The clip has no source video object, or the
+                source video ID is missing or null.
+            ParsingError: The clip is missing, the non-null source video ID
+                is invalid, or a timing value overflows during conversion.
         """
         request = self._coerce_chat_request(params)
         warn_unconfigured_chat_options(request)

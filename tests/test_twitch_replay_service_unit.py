@@ -1260,11 +1260,14 @@ def test_oversized_clip_timing_fails_before_requesting_comments(downloader, fiel
     downloader._download_gql.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "timing", [{}, {"videoOffsetSeconds": "10"}], ids=["missing", "string"]
+)
 @pytest.mark.parametrize("end_time", [None, 3690])
-def test_clip_without_offset_seeks_and_reports_recording_relative_window(
-    end_time, caplog
+def test_clip_without_usable_offset_seeks_and_reports_recording_relative_window(
+    timing, end_time, caplog
 ):
-    clip = {"video": {"id": "vod123"}, "durationSeconds": 15}
+    clip = {"video": {"id": "vod123"}, "durationSeconds": 15, **timing}
     request = _request(
         url="https://clips.twitch.tv/clip123", start_time=3600, end_time=end_time
     )
@@ -1291,6 +1294,7 @@ def test_clip_without_offset_seeks_and_reports_recording_relative_window(
             "contentOffsetSeconds": 3600,
         }
     assert "Replay bounds apply to the source VOD" in caplog.text
+    assert "no usable clip offset" in caplog.text
 
 
 @pytest.mark.parametrize(
