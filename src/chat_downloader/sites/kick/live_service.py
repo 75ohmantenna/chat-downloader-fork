@@ -402,21 +402,14 @@ def _iter_preloaded_chat(
     downloader: KickChatDownloader,
     channel_id: str,
     username: str,
-    emit: Callable[[JSONDict], bool],
-    *,
-    observe_history: Callable[[JSONDict], None] | None = None,
 ) -> Generator[JSONDict, None, None]:
-    """Yield recent HTTP history and current pin state without duplicates."""
+    """Yield recent messages in reverse response order, then the current pin."""
     preloaded = _fetch_preloaded_state(downloader, channel_id, username)
     if preloaded is None:
         return
     pinned_message = _parse_current_pin(preloaded.pinned_message)
-    for message in reversed(list(iter_preloaded_messages(preloaded.messages))):
-        if observe_history is not None:
-            observe_history(message)
-        if emit(message):
-            yield message
-    if pinned_message is not None and emit(pinned_message):
+    yield from reversed(list(iter_preloaded_messages(preloaded.messages)))
+    if pinned_message is not None:
         yield pinned_message
 
 
@@ -576,6 +569,10 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
     started_timestamp = int(time() * 1_000_000)
 
     def emit(message: JSONDict, *, source: str) -> bool:
+        # Live progress belongs to observe_frame. History advances even for
+        # duplicates and filtered messages.
+        if source != "live":
+            recovery.observe_history(message)
         message_id = message.get("message_id")
         if isinstance(message_id, str) and message_id:
             is_new, _evicted = seen_message_cache.register(message_id)
@@ -591,12 +588,10 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
 
     # Ordinary preload failures are best-effort; resource failures are terminal.
     try:
-        yield from _iter_preloaded_chat(
-            downloader,
-            channel_id,
-            username,
-            partial(emit, source="preloaded"),
-            observe_history=recovery.observe_history,
+        yield from (
+            message
+            for message in _iter_preloaded_chat(downloader, channel_id, username)
+            if emit(message, source="preloaded")
         )
     except KickResourceLimit:
         diagnostics.summary["history_complete"] = False
@@ -672,7 +667,6 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                             record_diagnostic=diagnostics.increment,
                             cancelled=control.stopped if control is not None else None,
                         ):
-                            recovery.observe_history(backfilled_message)
                             if emit(backfilled_message, source=source):
                                 yield backfilled_message
                     if live_message is not None:

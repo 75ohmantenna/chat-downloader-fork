@@ -96,14 +96,7 @@ def _backfill(client):
 
 
 def _preloaded(downloader):
-    return list(
-        live_service._iter_preloaded_chat(
-            downloader,
-            "123",
-            "creator",
-            lambda _message: True,
-        )
-    )
+    return list(live_service._iter_preloaded_chat(downloader, "123", "creator"))
 
 
 @pytest.mark.parametrize(

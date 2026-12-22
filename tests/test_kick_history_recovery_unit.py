@@ -172,9 +172,18 @@ def test_stop_during_backfill_leaves_one_confirming_live_event_pending():
     assert chat.diagnostics["live_emitted_count"] == 0
 
 
-def test_current_pin_does_not_advance_startup_recovery():
+@pytest.mark.parametrize(
+    ("duplicate", "recovered"),
+    [(False, ["earlier", "later"]), (True, ["later"])],
+)
+def test_preload_duplicates_advance_startup_recovery_but_pins_do_not(
+    duplicate, recovered
+):
     epoch = 1_767_225_600
-    preload = message_page([raw_message("preloaded", "2026-01-01T00:00:13Z")])
+    history = [raw_message("preloaded", "2026-01-01T00:00:13Z")]
+    if duplicate:
+        history.insert(0, raw_message("preloaded", "2026-01-01T00:00:16Z"))
+    preload = message_page(history)
     preload["data"]["pinned_message"] = {
         "id": "current-pin",
         "created_at": "2026-01-01T00:00:19Z",
@@ -184,7 +193,13 @@ def test_current_pin_does_not_advance_startup_recovery():
             FakeResponse(200, load_fixture("channel_live.json")),
             FakeResponse(200, preload),
             FakeResponse(
-                200, message_page([raw_message("retained", "2026-01-01T00:00:15Z")])
+                200,
+                message_page(
+                    [
+                        raw_message("later", "2026-01-01T00:00:18Z"),
+                        raw_message("earlier", "2026-01-01T00:00:15Z"),
+                    ]
+                ),
             ),
             empty_response(),
         ]
@@ -209,9 +224,11 @@ def test_current_pin_does_not_advance_startup_recovery():
     assert [row["message_id"] for row in messages] == [
         "preloaded",
         "current-pin",
-        "retained",
+        *recovered,
     ]
-    assert chat.diagnostics["startup_backfill_emitted_count"] == 1
+    assert messages[0]["timestamp"] == (epoch + 13) * 1_000_000
+    assert chat.diagnostics["preloaded_duplicate_count"] == int(duplicate)
+    assert chat.diagnostics["startup_backfill_emitted_count"] == len(recovered)
 
 
 def test_negotiated_capture_waits_for_scoped_primary_confirmation(monkeypatch):
