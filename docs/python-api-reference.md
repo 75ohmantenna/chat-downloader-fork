@@ -150,7 +150,8 @@ behavior, finalizes attached writers, and closes resources.
 
 Use `run()` when embedding CLI-like behavior. Calls to `cli.main()` in the same
 process must be serialized because the command-line entry point temporarily
-configures shared logging and signal handlers.
+configures shared logging and attempts to install handlers for `SIGINT`
+and `SIGTERM`. Calling `run()` directly leaves signal handling to the host.
 
 `run()` also accepts runtime controls such as `quiet`, `compact_console`,
 `exit_on_debug`,
@@ -175,27 +176,37 @@ these fields:
 | --- | --- |
 | `success` | Whether the run completed without a terminal error |
 | `message_count` | Number of messages processed |
-| `interrupted` | Whether execution ended through `KeyboardInterrupt` or `SIGTERM` |
+| `interrupted` | Whether the run caught `KeyboardInterrupt` or recorded an interrupt during shutdown, even if another error determined the outcome |
 | `error_message` | Terminal error text, or `None` on success |
 | `message_type_counts` | Per-type counts for processed messages; partial counts remain available after an error, and messages without a string type use the `<missing>` key |
 | `parity_status` | `not_requested`, `not_run`, `passed`, or `failed`; parity verifies artifacts, not provider completeness |
-| `termination_reason` | Completion, message limit, timeout, interruption, or error; successful retrieval may be intentionally bounded |
-| `provider_inspection` | Content-free YouTube, Twitch live, or Kick live inspection report when output verification runs, including closed partial captures after retrieval failures; otherwise `None` |
+| `termination_reason` | Completion, message limit, timeout, interruption, `error`, or a provider reason such as `empty_window` or `pagination_stalled` |
+| `provider_inspection` | Content-free YouTube, Twitch live, or Kick live inspection report, including eligible partial captures after retrieval failures, or `None` when inspection did not run |
 | `elapsed_seconds` | Monotonic duration from initialization through capture shutdown, excluding output verification and manifest writing |
-| `prefetched_after_deadline_count` | One observation after bounded capture shutdown; an incomplete count is a lower bound |
-| `deadline_prefetch_count_complete` | Whether deadline accounting had finished when observed; inspection, manifest, and debug summary use the same observation |
-| `provider_diagnostics` | Detached snapshot of finalized chat diagnostics, including nested counters, and the surviving request-scoped setup ledger; inspection, manifests, and debug summaries use this observation even when empty |
+| `prefetched_after_deadline_count` | Source items excluded by a retrieval deadline, observed once after bounded shutdown |
+| `deadline_prefetch_count_complete` | `True` for a final count or absent summary, `False` for incomplete accounting or an observation error |
+| `provider_diagnostics` | Detached snapshot of chat diagnostics and surviving request-scoped setup counters. The manifest selects supported fields from this snapshot |
 | `failure_stage` | Failed lifecycle phase, or `None` on success; see the CLI manifest reference for phase names |
 
 `RunResult` is available from `chat_downloader.runtime`; it is not a top-level
 `chat_downloader` export.
 
-Bounded shutdown can return while a source worker is still unwinding. Built-in
-dictionary, list, and tuple containers are detached; opaque adapter values
-retain their identity without invoking adapter copy hooks. Later updates to
-provider counters do not revise the returned observation. An incomplete deadline
-count remains the observed lower bound; it does not imply that cleanup has
-finished.
+Check `success` separately from `termination_reason`. For example, a Twitch
+pagination stall can accompany success, and an inspection finding or failed
+completion requirement can leave the retrieval reason intact.
+
+Ordinary initialization, bootstrap, and capture failures report `error`.
+A raised close error or failed deadline observation can also set this reason.
+Without an earlier error message, verification and checkpoint save exceptions
+set it too. A manifest write failure can change `interrupted` to `error` when
+the first interrupt arrived during shutdown and no message was recorded yet.
+
+Bounded shutdown can return while a source worker is still unwinding. The
+snapshot detaches built-in dictionaries, lists, and tuples. Opaque adapter
+values retain their identity without invoking copy hooks. Later counter
+updates do not revise the snapshot. See
+[run manifests](cli-usage.md#replay-completion-and-run-manifests) for
+incomplete counts, observation failures, and verification conditions.
 
 ## Typed Configuration Objects
 
@@ -856,8 +867,9 @@ YouTube video, clip, and channel/handle captures also run provider inspection
 with `verify_output=True`. Missing mobile source timestamps remain observations;
 unknown types, invalid records, count mismatches, and known parser loss require
 review. Resumed captures include checkpoint-verified prior records. Twitch live
-inspection retains its IRC frame and record diagnostics. These reports share
-the run's single deadline-accounting observation.
+inspection retains its IRC frame and record diagnostics. If inspection raises
+a handled exception, the brief error report omits the deadline fields. They
+remain available on `RunResult`.
 
 Kick VOD and clip messages include `time_in_seconds` and `time_text`,
 relative to the recording or clip origin even when selecting a later start.

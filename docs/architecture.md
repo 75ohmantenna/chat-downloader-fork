@@ -91,20 +91,19 @@ to place them after any negative preroll. Twitch and Kick set
 `_REORDER_INITIAL_PREROLL` to false so their first zero-offset message can
 reach the limit without pulling another provider record. Both paths still
 check for backwards offsets and bound the IDs saved at a timestamp.
-Successful debug summaries expose
-`prefetched_after_deadline_count` so provider source-emission counters can be
-reconciled with records that crossed an overall or inactivity deadline and were
-intentionally excluded from output. `deadline_prefetch_count_complete` is false
-when bounded shutdown returns while the provider worker is still advancing; in
-that case the recorded count is a frozen lower bound, even if the worker finishes
-later. The runtime checks worker completion before copying provider counters
-so a final prefetch count includes only emissions already visible to that copy.
-With an incomplete count the provider copy may include newer emissions.
-The run result, inspection, manifest, and debug summary share these observations.
-This is the common Ctrl-C/SIGTERM and early-stop cleanup path.
-Provider diagnostics remain available on the returned `Chat` and appear in
-debug summaries, including failed runs; normal message output and file formats
-are unchanged.
+
+After bounded shutdown, the runner calls `RunResult.observe_shutdown` once
+before copying provider counters. `TimedGenerator` reports outstanding source
+items only for an overall or inactivity deadline. It marks accounting complete
+only when the consumer has reached `_finish` and the worker has exited. Errors
+or early closure can bypass `_finish`. With incomplete accounting the provider
+copy may already include newer emissions.
+
+The run result, provider inspection, manifest, and debug summary use these
+observations, including on failed runs. See
+[run manifests](cli-usage.md#replay-completion-and-run-manifests) for missing
+summaries and observation failures. Provider diagnostics remain available on
+the returned `Chat`.
 
 Timed retry waits observe the owning worker's stop event, including zero-delay
 retries and manual terminal prompts. Console reads serialize ownership with
@@ -134,8 +133,9 @@ destination.
 `Chat` temporarily enables immediate interruption around provider reads; nested
 record boundaries share one pending interrupt. Other failures retain priority,
 and a second signal can still interrupt protected records or finalization.
-Closed interrupted captures run parity independently of their unsuccessful
-interruption status; cleanup failures prevent verification. Automatic output
+After verification is bound, a clean close allows parity even for an
+interruption or a capture-phase `BrokenPipeError`. Reported writer or
+session close errors prevent verification. Automatic output
 verification checks that the files it opens match the writer and checkpoint
 identities, and rechecks the paths before reporting parity. Lazy destinations
 with no writer or checkpoint identity must be absent, including generated

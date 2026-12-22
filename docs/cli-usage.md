@@ -484,17 +484,15 @@ Debug and automation:
 - YouTube terminal continuation responses finish immediately without an
   unnecessary final wait. Empty replay pages continue when the provider
   supplies another continuation token.
-- Debug runs, including failures, end with status, total and per-type
-  retrieved-message counts, provider diagnostics when available, the number of
-  semantic duplicates
-  suppressed across formatted file outputs, the number of source items
-  prefetched but excluded at a retrieval deadline, whether that count is final,
-  and the creation state and completed-record count for each output writer. A
-  false `deadline_prefetch_count_complete` means the provider is still returning
-  from a bounded shutdown; treat the accompanying count as a lower bound. Kick
-  live diagnostics include
-  decoded, control, parsed, unsupported, unknown-message-type, malformed, and
-  invalid-frame counts, reconnect and Pusher-key recovery counts, and separate
+- Debug summaries for successful and failed runs include status, total and
+  per-type message counts, available provider diagnostics, semantic duplicates
+  suppressed across formatted files, and the creation state and completed-record
+  count for each output writer. See
+  [run manifests](#replay-completion-and-run-manifests)
+  for how to interpret the deadline prefetch count and its completion flag.
+  Kick live diagnostics include decoded, control, parsed, unsupported,
+  unknown-message-type, malformed, and invalid-frame counts, reconnect and
+  Pusher-key recovery counts, and separate
   timestamps for the last decoded WebSocket frame and the last changed REST
   snapshot. Twitch live diagnostics include recognized optional metadata
   degradations; connection attempts, successes, setup failures, and
@@ -560,8 +558,8 @@ It does not throttle changing updates or change either capture file.
   stdout descriptor to the null device so interpreter shutdown does not print
   an ignored `BrokenPipeError` or replace that status with `120`. Output files
   retain the records written before the pipe failure; capture does not continue.
-- On `SIGTERM` (e.g. `systemd` stopping the service, or `kill <pid>`) the CLI
-  shuts down gracefully. The first SIGINT or SIGTERM finishes any record already
+- Where the CLI can install its signal handlers, the first `SIGINT` or
+  `SIGTERM` requests a graceful shutdown. The CLI finishes any record already
   being written, including writer, run, and checkpoint counts, before raising
   `KeyboardInterrupt`. Provider reads remain immediately interruptible. A first
   signal during shutdown lets cleanup, checkpoint persistence, and report writing
@@ -687,12 +685,14 @@ lock only after confirming the previous process has stopped. Checkpoints are
 shutdown recovery points, not continuous crash journals.
 
 `--verify_output` checks exact formatting, semantic deduplication, UTF-8, and
-physical line endings after successful or interrupted retrieval, or a stdout
-pipe failure, when cleanup succeeds. It also checks the bytes against the
-writers' accepted records and any verified checkpoint prefix.
-It requires one JSONL and one TXT
-output after duplicate destinations are removed, including aliases and expanded
-output templates. Different formats must use distinct files. Extra distinct
+physical line endings. It also checks the bytes against the writers' accepted
+records and any verified checkpoint prefix. See
+[run manifests](#replay-completion-and-run-manifests) for when parity and
+provider inspection run after an error.
+
+Verification requires one JSONL and one TXT output after duplicate
+destinations are removed, including aliases and expanded output templates.
+Different formats must use distinct files. Extra distinct
 destinations are rejected before writing. Append verification requires a resume
 checkpoint so run boundaries are known. A verification error makes the command
 fail. A zero-message success can
@@ -784,13 +784,26 @@ including backsteps over one second. See
 [YouTube live timing](youtube-integration-guide.md#live-streams) for the
 field definitions, the rules for empty batches and retries, and the
 `--verify_output` cross-check.
-`prefetched_after_deadline_count` and `deadline_prefetch_count_complete` report
-one deadline observation after bounded shutdown, shared with provider inspection
-and the debug summary. An incomplete count is a lower bound even if a worker
-finishes later, and must not be treated as proof of zero pending records. These
-fields are available without `--logging debug`.
-It contains no chat messages, request headers, cookies, or input URL. Hashes
-cover whole files, and writer counts cover the current run. Publication checks
+
+`prefetched_after_deadline_count` counts source items fetched but excluded at
+an overall or inactivity deadline. After bounded shutdown, the run checks this
+count once and shares it with provider inspection, the manifest, and the debug
+summary. Later worker activity cannot revise it.
+
+- When `deadline_prefetch_count_complete` is `true`, the count was final or
+  there was no deadline summary to read. In the latter case the count defaults
+  to zero, including when setup never returned a chat.
+- With `false`, treat the count as a lower bound. A worker may still be running.
+  A source error, interruption, or early close can also leave accounting
+  incomplete even after the worker exits.
+- If reading the count raises an exception, the run reports zero as a
+  placeholder with `false`. It fails with `termination_reason` set to `error`
+  and `failure_stage` set to `shutdown`, preserving any earlier nonempty error
+  message.
+
+Both fields are available in the manifest without `--logging debug`.
+The manifest contains no chat messages, request headers, cookies, or input URL.
+Hashes cover whole files, and writer counts cover the current run. Publication checks
 the accepted writes against the bytes it hashes. A failure report leaves the
 hash empty for an output whose bytes differ from the accepted writes.
 After hashing all outputs, the manifest rechecks each file it will certify.
@@ -833,7 +846,9 @@ chat_downloader "https://kick.com/examplechannel/videos/<uuid>" \
   --require_complete --run_manifest run.json
 ```
 
-A message-limited or interrupted run still saves its valid shutdown checkpoint.
+A message limit or interruption alone does not prevent a checkpoint save.
+The run needs a bound checkpoint, clean closure, and a successful parity check
+if it attempts one.
 Known malformed-record loss is retained in the checkpoint and prevents a later
 resume from certifying the archive complete. Start a fresh capture after the
 provider or parser issue is resolved. Existing checkpoints without this field
@@ -843,29 +858,37 @@ Kick replay emits collection progress at info level at most every five seconds
 between pages, then announces chronological output. Metadata fallback
 and material end-time/duration disagreements are also explained at info level.
 
-For YouTube captures, Twitch live channels (including upcoming streams), and
-Kick live channels (including offline chatrooms), `--verify_output` also runs the provider's capture
-inspector after outputs close. No debug log is required. `provider_inspection` in
-the run result, debug summary, and run manifest contains the same content-free
-JSONL findings and provider frame accounting as the offline inspector. Its `status`
-is `ok`, `review`, or `error`; a review or inspection error makes the run
-unsuccessful even when `parity_status` is `passed`. Parity is still checked if
-inspection fails, and its independent status remains available. Twitch/Kick
-replays retain parity-only verification. YouTube resume inspection includes
-checkpoint-verified prior records and flags known prior parser loss. Closed
-partial captures are also inspected after retrieval failures when the output
-pair was validated; the original error remains authoritative. Interrupted
-captures also run parity when outputs closed successfully, retaining the
-interrupted exit status and termination reason whether parity passes or fails.
-When stdout closes during capture, finalized outputs also run parity without
-replacing the broken-pipe error or failure exit status. Other retrieval failures
-and cleanup failures leave parity `not_run`.
+With `--verify_output`, provider inspection and parity both require the run
+to have registered the JSONL/TXT pair check. The chat and downloader must
+also close without reporting errors, including writer close errors.
 
-The report also records `prefetched_after_deadline_count` and
-`deadline_prefetch_count_complete`. Parsed provider messages need not equal output
-records: filtering, deduplication, and deadline prefetch can exclude messages.
-A deadline can leave frame accounting incomplete; a gap requests review rather
-than proving lost output. Empty lazy captures are inspected without creating
+- **Provider inspection** runs even after retrieval fails for YouTube captures,
+  Twitch live channels (including upcoming streams), and Kick live channels
+  (including offline chatrooms). Twitch and Kick replays use parity alone.
+  YouTube resume inspection includes checkpoint-verified prior records and
+  flags known prior parser loss.
+- **Parity** runs if the download is still successful at verification time or
+  was interrupted. It also runs after a `BrokenPipeError` during capture, such
+  as when a stdout reader closed early. Otherwise `parity_status` stays
+  `not_run`. Inspection findings and handled inspection errors do not prevent
+  an eligible parity check.
+
+An interrupted run still exits unsuccessfully. A failure reading deadline
+accounting can change the termination reason to `error`. So can a parity
+failure after the first interrupt arrives during shutdown, before the run
+has an error message.
+
+`provider_inspection` appears in the run result, debug summary, and manifest.
+No debug log is required. The `status` is `ok` on a clean inspection.
+A `review` or `error` result fails the run even when parity passes. A normal
+report includes content-free JSONL findings, provider accounting, and both
+deadline fields. If inspection raises a handled exception, the report contains
+only `status` and `error`.
+Use the top-level result or manifest for the deadline fields in that case.
+
+Filtering, deduplication, and deadline prefetch can exclude parsed messages
+from output. A gap in frame accounting calls for review and may reflect a
+deadline. Empty lazy captures are inspected without creating
 files. Run manifests identify the recording through its configured provider's
 name, or `null` when provider metadata is unavailable.
 
