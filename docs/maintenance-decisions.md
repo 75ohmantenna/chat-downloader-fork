@@ -270,11 +270,11 @@ production consumer with a contract that removes shared alignment state.
 **Decision:** `utils/capture_reader.py` owns regular-file opening, physical
 JSONL line traversal, duplicate-key rejection, recursive finite-number and
 Unicode validation, and content-free findings. YouTube, Kick, and Twitch
-inspectors share this contract; they retain provider record
-validation, exact ID membership, and ledger accounting. Kick and Twitch also
-share bounded, exactly-one debug-summary framing and duplicate-key-safe literal
-decoding in the same input module. Literal summaries remain separate from strict
-JSONL validation and provider-specific accounting.
+inspectors share this contract. Each provider defines its record checks and
+reconciles its own counters. Kick and Twitch also share bounded, exactly-one
+debug-summary framing and duplicate-key-safe literal decoding in the same
+input module. Literal summaries remain separate from strict JSONL validation
+and provider-specific accounting.
 
 The parity auditor retains its own artifact identity and JSONL policy. Sharing
 its decoder would change that contract rather than remove duplicate knowledge.
@@ -285,13 +285,18 @@ closure; each provider retains a composition test through its inspector.
 
 ## Share Kick capture inspection with its offline command
 
-**Decision:** `sites/kick/capture_inspection.py` owns provider record integrity,
-exact duplicate tracking, and live/replay counter reconciliation. The offline
-command and automatic live verification use the same content-free report.
-The module is intentionally allowlisted above 400 lines: moving the existing
-offline inspector into the provider package preserves its coupled record and
-ledger validation rather than splitting it into scan phases. The command layer
-retains argument parsing and exit-code handling.
+**Decision:** `sites/kick/capture_inspection.py` owns Kick record validation
+and live/replay counter reconciliation. The offline command and automatic live
+verification use the same content-free report. The module remains allowlisted
+above 400 lines because the live and replay ledgers depend on the same
+inspection results. The command layer handles arguments and exit codes.
+
+Kick and Twitch both check nonempty message IDs across the entire capture
+and compare consecutive valid source timestamps. These two consumers justify
+sharing the pass in `sites/_capture_records.py`, including the temporary SQLite
+table, physical line counts and first findings. Each provider still decides
+which records need IDs and how to validate emotes. YouTube checks IDs only
+for text message additions and retains its own timing and membership rules.
 
 Generic runtime passes run counts, provider diagnostics, and deadline accounting
 to an inspector attached by the owning provider. It does not import a concrete

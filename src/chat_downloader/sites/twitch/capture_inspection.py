@@ -5,18 +5,16 @@
 from __future__ import annotations
 
 import re
-import sqlite3
-import tempfile
-from contextlib import closing
-from pathlib import Path
 from typing import TYPE_CHECKING
 
+from chat_downloader.sites._capture_records import CaptureInspection, inspect_records
 from chat_downloader.sites.twitch.constants import MESSAGE_GROUPS
-from chat_downloader.utils.capture_reader import read_capture_lines, read_debug_summary
+from chat_downloader.utils.capture_reader import read_debug_summary
 from chat_downloader.utils.json_types import get_dict, get_str
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
 _KNOWN_TYPES = frozenset(t for group in MESSAGE_GROUPS.values() for t in group)
 _LOCATION = re.compile(r"([0-9]+)-([0-9]+)")
@@ -70,96 +68,15 @@ def _account_frames(counters: Mapping[str, object]) -> dict[str, int]:
     return result
 
 
-class _Inspection:
-    """Retain bounded diagnostics; exact ID membership lives in temporary SQLite."""
-
-    def __init__(self, database: sqlite3.Connection) -> None:
-        self.database = database
-        database.execute("CREATE TABLE ids (id TEXT PRIMARY KEY) WITHOUT ROWID")
-        self.lines = 0
-        self.records = 0
-        self.types = dict.fromkeys(sorted(_KNOWN_TYPES), 0)
-        self.issues: dict[str, dict[str, int]] = {}
-        self.previous_timestamp: int | None = None
-        self.backsteps = 0
-        self.max_backstep = 0
-        self.first_backstep: int | None = None
-        self.missing_timestamps = 0
-        self.shapes = {"emotes": 0, "replies": 0, "badges": 0}
-
-    def issue(self, kind: str) -> None:
-        entry = self.issues.setdefault(kind, {"count": 0, "first_line": self.lines})
-        entry["count"] += 1
-
-    def record(self, record: Mapping[str, object]) -> None:
-        self.records += 1
-        message_type = get_str(record, "message_type")
-        if message_type in self.types:
-            self.types[message_type] += 1
-        else:
-            self.issue("unknown_message_type")
-        self._identity(record, message_type)
-        self._timestamp(record, message_type)
-        if not _emotes_valid(record):
-            self.issue("invalid_emote_locations")
-        self.shapes["emotes"] += bool(record.get("emotes"))
-        self.shapes["replies"] += bool(record.get("in_reply_to"))
-        self.shapes["badges"] += bool(get_dict(record, "author").get("badges"))
-
-    def _identity(self, record: Mapping[str, object], message_type: str) -> None:
-        message_id = get_str(record, "message_id")
-        if message_id:
-            cursor = self.database.execute(
-                "INSERT OR IGNORE INTO ids VALUES (?)", (message_id,)
-            )
-            if cursor.rowcount == 0:
-                self.issue("duplicate_message_id")
-        elif message_type == "text_message":
-            self.issue("missing_text_message_id")
-        if message_type == "text_message" and not get_str(
-            get_dict(record, "author"), "id"
-        ):
-            self.issue("missing_text_author_id")
-
-    def _timestamp(self, record: Mapping[str, object], message_type: str) -> None:
-        timestamp = record.get("timestamp")
-        if timestamp is None:
-            self.missing_timestamps += 1
-            if message_type == "text_message":
-                self.issue("missing_text_timestamp")
-            return
-        if type(timestamp) is not int or timestamp < 0:
-            self.issue("invalid_timestamp")
-            return
-        if self.previous_timestamp is not None and timestamp < self.previous_timestamp:
-            self.backsteps += 1
-            self.max_backstep = max(
-                self.max_backstep, self.previous_timestamp - timestamp
-            )
-            if self.first_backstep is None:
-                self.first_backstep = self.lines
-        self.previous_timestamp = timestamp
-
-    def read(self, path: Path) -> None:
-        for line in read_capture_lines(path):
-            self.lines = line.line_number
-            if line.issue is not None:
-                self.issue(line.issue)
-            elif line.record is not None:
-                self.record(line.record)
-
-    def report(self) -> dict[str, object]:
-        return {
-            "jsonl_lines": self.lines,
-            "records": self.records,
-            "message_types": {key: value for key, value in self.types.items() if value},
-            "issues": self.issues,
-            "shape_counts": self.shapes,
-            "missing_timestamps": self.missing_timestamps,
-            "timestamp_backsteps": self.backsteps,
-            "first_timestamp_backstep_line": self.first_backstep,
-            "max_timestamp_backstep_microseconds": self.max_backstep,
-        }
+def _check_record(
+    inspection: CaptureInspection, record: Mapping[str, object], message_type: str
+) -> None:
+    if message_type == "text_message" and not get_str(record, "message_id"):
+        inspection.issue("missing_text_message_id")
+    inspection.check_text_author(record, message_type)
+    inspection.check_timestamp(record, message_type)
+    if not _emotes_valid(record):
+        inspection.issue("invalid_emote_locations")
 
 
 def _type_mismatches(value: object, actual: dict[str, int]) -> int:
@@ -192,7 +109,7 @@ def _check_live_summary(summary: Mapping[str, object]) -> None:
 def _run_gaps(
     summary: Mapping[str, object],
     counters: Mapping[str, object],
-    inspection: _Inspection,
+    inspection: CaptureInspection,
 ) -> dict[str, int]:
     """Compare available run totals with JSONL. Older logs only report frames."""
     gaps = {}
@@ -237,14 +154,13 @@ def inspect_capture(
         raise ValueError(msg)
     if run_summary is not None:
         _check_live_summary(run_summary)
-    with (
-        tempfile.TemporaryDirectory(prefix="twitch-inspection-") as directory,
-        closing(sqlite3.connect(Path(directory) / "ids.sqlite")) as database,
-    ):
-        inspection = _Inspection(database)
-        if path is not None:
-            inspection.read(path)
-        report = inspection.report()
+    inspection = inspect_records(
+        path,
+        prefix="twitch-inspection-",
+        known_types=_KNOWN_TYPES,
+        check_record=_check_record,
+    )
+    report = inspection.report()
     if debug_log is not None:
         run_summary = read_debug_summary(debug_log)
     gaps = {}

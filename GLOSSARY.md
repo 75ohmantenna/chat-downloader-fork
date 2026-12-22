@@ -22,6 +22,12 @@ The file identity and accepted bytes that tie an output to a capture. On
 resume, the evidence also includes the verified bytes that preceded
 **output activation**.
 
+### Capture inspection
+
+A check of captured records and, when available, the provider’s run counters.
+The report gives the count and first affected line for each record issue
+without including message bodies or identifiers.
+
 ### Record recovery
 
 An attempt to return each file in an **output group** to its length before
