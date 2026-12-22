@@ -6,7 +6,7 @@ Each fixture in ``tests/fixtures/twitch/live_events/`` supplies a raw IRC
 message. Parsing must produce the expected message type without logging drift.
 
 Each fixture in ``tests/fixtures/twitch/graphql/`` is likewise replayed through
-the VOD edge processor and must yield its message ID without logging drift.
+the VOD replay iterator and must yield its message ID without logging drift.
 
 Workflow for new drift
 ----------------------
@@ -29,6 +29,7 @@ import json
 import logging
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -36,15 +37,14 @@ import chat_downloader.sites.twitch.parsing.message_emotes as _me
 import chat_downloader.sites.twitch.parsing.message_irc_resolve as _mir
 import chat_downloader.sites.twitch.parsing.messages as _messages
 import chat_downloader.sites.twitch.replay_service as _replay
-from chat_downloader.sites.filters import MessageFilter, TimeRangeFilter
 from chat_downloader.sites.twitch.constants import (
-    MESSAGE_GROUPS,
     MESSAGE_REGEX,
     OPERATION_HASHES,
     build_known_irc_keys,
 )
 from chat_downloader.sites.twitch.types import BadgeSet
 from chat_downloader.utils.json_types import dig
+from tests.twitch_third_helpers import replay_edges
 
 _FX_DIR = Path(__file__).resolve().parent / "fixtures" / "twitch" / "live_events"
 _GQL_FX_DIR = Path(__file__).resolve().parent / "fixtures" / "twitch" / "graphql"
@@ -148,20 +148,8 @@ def test_graphql_fixture_parses_without_drift(
     assert isinstance(edge, dict), f"{name} must contain a raw GraphQL edge"
     assert name in _EXPECTED_REPLAY_IDS, f"{name} needs an expected replay message ID"
 
-    drift_logger = logging.getLogger("twitch-drift-harness")
-    drift_logger.setLevel(logging.DEBUG)
-    data, disposition = _replay._process_vod_edge(
-        edge,
-        offset=0.0,
-        creator_channel_id="123",
-        badge_set=BadgeSet(global_badges={}, channel_badges={}),
-        time_filter=TimeRangeFilter(),
-        msg_filter=MessageFilter(MESSAGE_GROUPS, groups_to_add=["all"]),
-        logger_obj=drift_logger,
-    )
-
-    assert disposition == "yield"
-    assert data is not None
+    with patch.object(_replay.logger, "isEnabledFor", return_value=True):
+        (data,) = replay_edges([edge], creator_channel_id="123")
     assert data.get("message_id") == _EXPECTED_REPLAY_IDS[name]
     assert not drift_recorder, f"{name} triggered drift log(s): {drift_recorder}"
     expected_badges = payload.get("expected_author_badges")

@@ -44,12 +44,11 @@ from .validation_keys import find_unexpected_vod_edge_paths
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
-    from logging import Logger
 
     from chat_downloader.models import ChatRequest
-    from chat_downloader.sites.filters import MessageFilter, TimeRangeFilter
     from chat_downloader.utils.json_types import JSONDict, JSONList
 
+    from ._replay_vod_loop import _VodLoopPlan
     from .extractor import TwitchChatDownloader
     from .types import BadgeSet
 
@@ -67,34 +66,25 @@ class _FetchMessages(Protocol):
     ) -> tuple[JSONDict | None, JSONDict | None]: ...
 
 
-def _process_vod_edge(  # noqa: C901 — edge validation and filtering are one cohesive parse
+def _record_parse_error(diagnostics: dict[str, object]) -> None:
+    """Count one malformed record without discarding earlier losses."""
+    diagnostics["parse_error"] = cast("int", diagnostics.get("parse_error", 0)) + 1
+
+
+def _process_vod_edge(
     edge: JSONDict,
-    offset: float,
+    plan: _VodLoopPlan,
     creator_channel_id: str | None,
     badge_set: BadgeSet,
-    time_filter: TimeRangeFilter,
-    msg_filter: MessageFilter,
-    logger_obj: Logger,
-    diagnostics: dict[str, object] | None = None,
+    diagnostics: dict[str, object],
 ) -> tuple[JSONDict | None, str]:
-    """Validate a GraphQL VOD edge/node typename and apply filters.
+    """Validate and filter one comment using the current VOD or clip plan.
 
-    Args:
-        edge: Entry from GraphQL ``edges``.
-        offset: Clip/segment offset in seconds for ``_parse_item``.
-        creator_channel_id: VOD creator's channel ID, if known.
-        badge_set: Snapshot for ``_parse_item``.
-        time_filter: ``check(data)`` returns ``yield``, ``skip``, or ``stop``.
-        msg_filter: ``should_add(data)`` decides inclusion.
-        logger_obj: Debug logger.
-        diagnostics: Mutable record-loss counters for skipped provider records.
-
-    Returns:
-        ``(data, disposition)``: ``yield`` emits data, ``skip`` advances,
-        ``stop`` ends the generator.
+    Return the parsed record for ``yield``, skip just this record for ``skip``,
+    or end replay for ``stop``.
     """
     unexpected_paths = (
-        find_unexpected_vod_edge_paths(edge) if logger_obj.isEnabledFor(DEBUG) else []
+        find_unexpected_vod_edge_paths(edge) if logger.isEnabledFor(DEBUG) else []
     )
     if unexpected_paths:
         capture_debug_sample(
@@ -112,28 +102,19 @@ def _process_vod_edge(  # noqa: C901 — edge validation and filtering are one c
 
     edge_typename = edge.get("__typename")
     if edge_typename not in ("VideoCommentEdge", None):
-        if diagnostics is not None:
-            diagnostics["parse_error"] = (
-                cast("int", diagnostics.get("parse_error", 0)) + 1
-            )
-        logger_obj.debug("Skipping unexpected edge type: %s", edge_typename)
+        _record_parse_error(diagnostics)
+        logger.debug("Skipping unexpected edge type: %s", edge_typename)
         return None, "skip"
 
     node = get_dict(edge, "node")
     if not node:
-        if diagnostics is not None:
-            diagnostics["parse_error"] = (
-                cast("int", diagnostics.get("parse_error", 0)) + 1
-            )
+        _record_parse_error(diagnostics)
         return None, "skip"
 
     node_typename = node.get("__typename")
     if node_typename not in ("Comment", "VideoComment", None):
-        if diagnostics is not None:
-            diagnostics["parse_error"] = (
-                cast("int", diagnostics.get("parse_error", 0)) + 1
-            )
-        logger_obj.debug("Skipping unexpected node type: %s", node_typename)
+        _record_parse_error(diagnostics)
+        logger.debug("Skipping unexpected node type: %s", node_typename)
         return None, "skip"
 
     owner = get_dict(get_dict(node, "video"), "owner")
@@ -142,14 +123,11 @@ def _process_vod_edge(  # noqa: C901 — edge validation and filtering are one c
     try:
         data: JSONDict = cast(
             "JSONDict",
-            _parse_item(node, offset, effective_creator_channel_id, badge_set),
+            _parse_item(node, plan.offset, effective_creator_channel_id, badge_set),
         )
     except _MalformedMessage as error:
-        if diagnostics is not None:
-            diagnostics["parse_error"] = (
-                cast("int", diagnostics.get("parse_error", 0)) + 1
-            )
-        logger_obj.debug("Skipping malformed comment message: %s", error)
+        _record_parse_error(diagnostics)
+        logger.debug("Skipping malformed comment message: %s", error)
         return None, "skip"
     unexpected_keys = data.keys() - build_known_comment_keys()
     if unexpected_keys:
@@ -170,14 +148,14 @@ def _process_vod_edge(  # noqa: C901 — edge validation and filtering are one c
             build_known_comment_keys(),
         )
 
-    result = time_filter.check(data)
+    result = plan.time_filter.check(data)
     if result in ("skip", "stop"):
         return None, result
 
-    if not msg_filter.should_add(data):
+    if not plan.msg_filter.should_add(data):
         return None, "skip"
 
-    if diagnostics is not None and "createdAt" in node and "timestamp" not in data:
+    if "createdAt" in node and "timestamp" not in data:
         diagnostics["malformed_timestamp"] = (
             cast("int", diagnostics.get("malformed_timestamp", 0)) + 1
         )
@@ -315,18 +293,11 @@ def iter_vod_chat_messages(  # noqa: C901 — cursor-advance guard, first-iterat
             for edge_item in edges:
                 _check_polling_cancelled()
                 if not isinstance(edge_item, dict):
-                    state["parse_error"] = cast("int", state.get("parse_error", 0)) + 1
+                    _record_parse_error(state)
                     continue
                 # Still validate stalled pages so malformed records remain diagnosed.
                 data, edge_action = _process_vod_edge(
-                    edge_item,
-                    plan.offset,
-                    creator_channel_id,
-                    badge_set,
-                    plan.time_filter,
-                    plan.msg_filter,
-                    logger,
-                    state,
+                    edge_item, plan, creator_channel_id, badge_set, state
                 )
                 _check_polling_cancelled()
                 if edge_action == "stop":

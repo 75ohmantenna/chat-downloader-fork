@@ -1215,6 +1215,22 @@ def test_disjoint_clip_still_validates_filters(downloader):
     fetch.assert_not_called()
 
 
+def test_clip_seek_uses_requested_start_but_message_time_uses_clip_origin(downloader):
+    clip = {"video": {"id": "123"}, "videoOffsetSeconds": 10, "durationSeconds": 30}
+    downloader._download_base_gql.return_value = {"data": {"clip": clip}}
+    edge = _edge("inside")
+    edge["node"]["contentOffsetSeconds"] = 16.5
+    comments, _ = _response([edge])
+    downloader._download_gql.return_value = [
+        {"data": {"video": {"comments": comments}}}
+    ]
+    request = _request(url="https://clips.twitch.tv/clip123", start_time=5, end_time=8)
+    with replay_service.get_chat_by_clip_id(downloader, "clip123", request) as chat:
+        assert [record["time_in_seconds"] for record in chat] == [6.5]
+    variables = downloader._download_gql.call_args.args[0][0]["variables"]
+    assert variables["contentOffsetSeconds"] == 15
+
+
 def test_fractional_replay_start_uses_integer_seek_and_exact_filter(downloader):
     edges = [_edge("before"), _edge("at-start"), _edge("after")]
     for edge, offset in zip(edges, (12, 12.5, 13), strict=True):

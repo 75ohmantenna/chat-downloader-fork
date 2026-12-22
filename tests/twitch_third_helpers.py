@@ -1,12 +1,16 @@
 # SPDX-License-Identifier: MIT
 
-"""Small wire-payload builders shared by Twitch test areas."""
+"""Wire payloads and offline parsing helpers shared by Twitch tests."""
 
 from __future__ import annotations
+
+from unittest.mock import Mock
 
 from chat_downloader.models import ChatRequest
 from chat_downloader.sites.twitch.constants import MESSAGE_REGEX
 from chat_downloader.sites.twitch.parsing.messages import _parse_irc_item
+from chat_downloader.sites.twitch.replay_service import iter_vod_chat_messages
+from chat_downloader.sites.twitch.types import BadgeSet
 
 
 def chat_request(**overrides):
@@ -49,6 +53,23 @@ def parse_irc(raw, **kwargs):
     match = MESSAGE_REGEX.search(raw)
     assert match is not None
     return _parse_irc_item(match, **kwargs)
+
+
+def replay_edges(edges, *, creator_channel_id=None, diagnostics=None, end_time=None):
+    """Run one terminal comment page through the normal Twitch replay loop."""
+    page = {"edges": edges, "pageInfo": {"hasNextPage": False}}
+    info = {"creator": {"id": "creator-1", "channel": {"id": creator_channel_id}}}
+    return list(
+        iter_vod_chat_messages(
+            Mock(),
+            "vod123",
+            chat_request(message_groups=["all"], end_time=end_time),
+            max_duration=None,
+            fetch_messages=Mock(return_value=(page, info)),
+            diagnostics=diagnostics,
+            badge_set=BadgeSet(global_badges={}, channel_badges={}),
+        )
+    )
 
 
 def gql_message(text="hello", **fields):
