@@ -38,7 +38,7 @@ def _newline_at(file: BinaryIO, end: int) -> str:
 
 @dataclass(frozen=True)
 class _FileActivation:
-    """Plan output initialization without changing any bytes."""
+    """Describe the file changes to make when apply() runs."""
 
     newline: str = field(default_factory=lambda: os.linesep)
     truncate_at: int | None = None
@@ -93,7 +93,7 @@ def _terminate_final_line(
 
 
 def _inspect_text_final_line(file: BinaryIO, _file_name: str) -> _FileActivation:
-    """Terminate the final line and retain the last existing newline style."""
+    """Plan line termination using a bounded search for the last LF."""
     end = file.seek(0, os.SEEK_END)
     if not end:
         return _FileActivation()
@@ -137,7 +137,7 @@ def _check_jsonl_append_encoding(file: BinaryIO, end: int, file_name: str) -> by
 
 
 def _inspect_jsonl_final_line(file: BinaryIO, file_name: str) -> _FileActivation:
-    """Plan repair after inspecting at most one record and its boundary."""
+    """Check encoding samples and plan repair of an unterminated record."""
     end = file.seek(0, os.SEEK_END)
     if not end:
         return _FileActivation()

@@ -186,14 +186,14 @@ class ContinuousWriter:
 
     @property
     def output_mode(self) -> str:
-        """Return 'formatted' for text writers, 'raw' for structured writers."""
+        """Return 'formatted' for an initialized text writer and 'raw' otherwise."""
         writer = self._writer
         if isinstance(writer, TextContinuousWriter):
             return "formatted"
         return "raw"
 
     def is_default(self) -> bool:
-        """Return True when using the text (formatted) writer."""
+        """Return True only after a text writer has been initialized."""
         return self.output_mode == "formatted"
 
     def is_initialised(self) -> bool:

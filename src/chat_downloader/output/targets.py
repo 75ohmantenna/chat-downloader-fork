@@ -89,7 +89,7 @@ class ChatOutputWriter(Protocol):
 
     @property
     def output_mode(self) -> str:
-        """Return 'formatted' for rendered text or 'raw' for structured records."""
+        """After initialization, report 'formatted' for text or 'raw' for records."""
         ...  # pragma: no cover — structural typing declaration
 
     def is_initialised(self) -> bool:

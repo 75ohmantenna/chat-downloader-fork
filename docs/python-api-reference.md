@@ -563,10 +563,15 @@ cache capacity. Zero selects the default.
 bypasses these caches. Iteration and JSONL retain the captured records, so
 their counts can exceed the number of TXT lines.
 
-Attached output writers initialize on the first record. A successful
-zero-record run therefore does not create configured `.jsonl` or `.txt` files;
-the runtime logs each uncreated path and includes `file_created: False` in its
-debug writer summary.
+Writers configured through `output` open on the first record. A successful
+zero-record run leaves those paths untouched. The runner makes a best-effort
+check for existing files in its [output logs](cli-usage.md#output-formats).
+
+A `ContinuousWriter` you attach yourself opens its file at construction by
+default. It can create, truncate or repair the file before `chat.attach_writer()`.
+With `lazy_initialise=True` the writer waits for use or an explicit
+`initialize()` call. Until initialization, even a `.txt` writer reports
+`output_mode == "raw"` and `is_default() == False`.
 
 When a lazy file starts receiving records, the chat checks the current record
 for every built-in writer, including writers already open. A formatting,
@@ -599,18 +604,20 @@ metadata is available. Final aliases and format conflicts are checked before
 any lazy output file opens; already resolved outputs retain preflight
 deduplication for verification. Manifest and verification path observations do
 not freeze pending metadata or reinterpret already opened filenames as templates.
-Append preserves the last existing LF or CRLF newline style for tail repair and
-new records. Without an existing terminator it uses the host convention, except
-that a trailing CR establishes CRLF. A partial trailing CR is replaced by the
-selected terminator; existing mixed endings are not normalized.
+
+[Append repair](cli-usage.md#append-repair) reuses the last LF or CRLF found
+by the bounded search. TXT looks for an LF in the final 16 MiB. JSONL parses
+only the unterminated tail and can discard it on a decoding error.
 
 File writers flush each successful record and check whether about 60 seconds
 have elapsed before synchronizing to disk. Close flushes and synchronizes again.
 A crash or power failure can still leave an incomplete tail or output newer
 than a shutdown checkpoint. JSONL writers accept JSON-compatible values, so
 callers must convert `datetime` objects to UTC
-integer microseconds or ISO 8601 strings. A top-level naive `datetime` receives
-a specific `ValueError`; other raw datetimes are rejected by the JSON encoder.
+integer microseconds or ISO 8601 strings. For a `dict` record, a direct field
+value that is a `datetime` with `tzinfo is None` raises `ValueError`. The JSON
+encoder raises `TypeError` for a bare `datetime`, a nested one or a
+timezone-aware value.
 Nonfinite floats, including nested NaN and infinity values, raise `ValueError`
 before the affected record is written. Earlier records in the capture remain
 intact.

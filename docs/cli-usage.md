@@ -129,10 +129,15 @@ Redirected stdout preserves its text encoder across records, including UTF-8
 with a signature and UTF-16. JSONL rejects nonfinite numbers such as NaN and
 infinity before writing the affected record; earlier records remain intact.
 
-Output writers initialize lazily on the first record. When a successful run
-retrieves zero records, configured `.jsonl` and `.txt` files are not created.
-The final info log names each uncreated lazy output, and the debug run summary
-reports `file_created: False` with `records_written: 0`.
+The CLI opens configured `.jsonl` and `.txt` outputs on the first record.
+A successful zero-record run leaves missing files uncreated and existing
+files unchanged, even in overwrite mode. The info log reports no new records
+appended if the path exists and no file created otherwise. This check is
+best effort. If the path check fails, the log reports no file created.
+
+The debug summary reports `file_created: False` and `records_written: 0` for
+these unopened outputs. A writer that opens an existing file can report
+`file_created: True` even though the file predates the run.
 
 Twitch text output preserves system-event descriptions for subscription,
 raid, and unraid messages. Deleted messages carry a `[DELETED]` label, followed
@@ -268,24 +273,38 @@ All destinations and append tails are checked before activation.
 Append activation rejects files whose size
 or modification time changed after tail inspection. A filesystem failure or
 a further change to an append tail during activation can leave earlier
-destinations changed. When appending to JSONL, the writer removes a
-crash-truncated final record and terminates a complete record missing only
-its newline. JSONL tail repair bounds its backward search
-to one 16 MiB record, an optional trailing CR, and a preceding LF boundary byte.
-It additionally inspects up to two bytes at that boundary to identify LF or
-CRLF, then rereads only the bounded final record for validation. Appending also
-checks the first four and last 8,192 bytes for common encoding signatures or raw
-null bytes, including when the file appears to end with LF. A detected encoding
-error or an unterminated tail over the limit leaves existing bytes intact.
-Total capture size is independent of this tail-read cap. Text append mode also
-terminates an existing final line and searches up to 16 MiB for the previous
-line ending. Append retains
-the last LF or CRLF found for both repair and new records, even on a host with
-different native line endings. If the search finds no terminator, the host
-convention is used. A trailing CR establishes CRLF in that case. A partial
-trailing CR is replaced by the selected
-terminator. Existing mixed endings are not normalized. Equivalent output paths
-that resolve to the same file are deduplicated so each message is written once.
+destinations changed.
+
+### Append repair
+
+JSONL append samples the first four and last 8,192 bytes for raw null bytes
+and common byte order marks (BOMs), even when the file ends in LF. For an
+unterminated final record, the tail starts just after the last LF or at the
+start of the file if there is no LF. The backward search allows 16 MiB of
+record data, an optional trailing CR and one preceding LF boundary byte.
+The writer reads up to two bytes at the boundary to identify LF or CRLF and
+rereads the bounded tail for validation. The file itself can be larger.
+
+| Existing JSONL content | Action before appending |
+| --- | --- |
+| Empty file | Skip repair. |
+| Encoding check detects a BOM or null byte | Refuse append without changing the file. |
+| File ends in LF and passes the encoding check | Keep all records without parsing them. |
+| Unterminated tail exceeds the limit, starts with a BOM or contains a null byte | Refuse append without changing the file. |
+| Tail raises `UnicodeDecodeError` or `json.JSONDecodeError` | Remove the tail. With no LF, this removes all previous content. |
+| `json.loads` accepts the UTF-8 tail | Terminate the record. |
+| Other parsing error, such as Python's integer length limit | Propagate the error without changing the file. |
+
+TXT append terminates an unfinished final line. It looks for an LF within
+the last 16 MiB of the file. A longer final line can hide the previous
+terminator and does not prevent append.
+
+Both writers use the last LF or CRLF found for repair and new records. When
+the search finds no LF, the writer uses the host convention unless a trailing
+CR selects CRLF. It replaces a partial trailing CR on a retained line with
+the selected terminator and leaves existing mixed endings alone.
+
+### Cleanup and input limits
 
 Writer and cached-provider-session cleanup attempts every owned target even
 when a custom `close()` raises an unexpected ordinary exception. Existing
@@ -495,8 +514,8 @@ Debug and automation:
   contain no endpoints, raw frames, error paths/messages, or chat content.
   A duplicate is counted once even when multiple
   formatted writers are attached; raw-only outputs do not increase the
-  suppression count. Zero-record lazy outputs are named explicitly as files
-  that were not created.
+  suppression count. See [Output Formats](#output-formats) for how a
+  successful run reports unopened outputs.
 - `--quiet`, `--testing`, `--pause_on_debug`, `--exit_on_debug` — automation
   and parser-debug workflows.
 

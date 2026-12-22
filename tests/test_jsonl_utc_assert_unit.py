@@ -51,7 +51,7 @@ def test_jsonl_rejects_raw_utc_aware_datetime(tmp_path: Path) -> None:
 
 
 def test_jsonl_assert_passes_non_dict_items(tmp_path: Path) -> None:
-    """Non-dict items skip the dict-only datetime scan and serialize."""
+    """A list of integers skips the dictionary check and serializes as JSON."""
     path = tmp_path / "out.jsonl"
     writer = JsonLinesContinuousWriter(str(path))
     try:

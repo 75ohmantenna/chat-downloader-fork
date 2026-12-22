@@ -31,7 +31,7 @@ _FSYNC_INTERVAL_SECONDS = 60.0
 
 
 def _assert_utc_aware(item: Any) -> None:
-    """Explain ambiguous naive datetimes before JSON serialization fails."""
+    """Reject direct dict values that are datetimes with tzinfo set to None."""
     if not isinstance(item, dict):
         return
     for key, value in item.items():

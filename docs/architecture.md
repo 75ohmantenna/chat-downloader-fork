@@ -142,9 +142,9 @@ with no writer or checkpoint identity must be absent, including generated
 reservations discarded before a writer activates.
 
 JSONL and text writers flush each record, periodically sync the file descriptor,
-and perform a final sync at close. JSONL append mode removes a malformed trailing
-record (or adds a missing newline to a valid record) before writing new data;
-text append mode also terminates an existing final line before appending. Output
+and perform a final sync at close. [Append repair](cli-usage.md#append-repair)
+can terminate an unfinished text line or complete JSON value. Only an
+unterminated JSONL tail is eligible for removal on a decoding error. Output
 path aliases resolving to the same file are attached only once after metadata
 expansion. Generated destinations use exclusive creation; existing generated
 targets are errors rather than overwrite/append targets. Explicit-path files
