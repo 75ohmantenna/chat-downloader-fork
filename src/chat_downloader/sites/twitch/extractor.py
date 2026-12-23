@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 
     from chat_downloader.models import ChatRequest
     from chat_downloader.sites.models import Chat
+    from chat_downloader.utils.json_types import JSONAny, JSONDict, JSONList
 
 
 class TwitchError(SiteError):
@@ -118,7 +119,7 @@ class TwitchChatDownloader(BaseChatDownloader):
         )
         return cookie.value if cookie is not None else None
 
-    def _download_base_gql(self, ops: Any) -> Any:
+    def _download_base_gql(self, ops: JSONDict | JSONList) -> JSONAny:
         """Execute a list of base GraphQL operations and return the JSON response."""
         auth_token = self._gql_auth_token()
         return _download_base_gql(
@@ -127,7 +128,7 @@ class TwitchChatDownloader(BaseChatDownloader):
 
     def _download_gql(
         self,
-        ops: Any,
+        ops: JSONList,
         *,
         record_optional_degradation: Callable[[], None] | None = None,
     ) -> Any:

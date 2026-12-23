@@ -109,7 +109,7 @@ def _decode_metadata_resource(raw: JSONAny, resource_key: str) -> JSONDict | Non
 
 def _download_base_gql(
     session_post: _SessionPost,
-    ops: JSONList,
+    ops: JSONDict | JSONList,
     auth_token: str | None = None,
     client_id: str | None = None,
 ) -> JSONAny:
@@ -266,7 +266,7 @@ def _download_gql(
             msg,
         )
 
-    request_ops: list[dict[str, object]] = [
+    request_ops: JSONList = [
         {
             **op,
             "operationName": PERSISTED_OPERATION_NAMES.get(
@@ -282,9 +282,7 @@ def _download_gql(
         for op, operation_name in zip(ops, operation_names, strict=True)
         if isinstance(op, dict)
     ]
-    result = _download_base_gql(
-        session_post, cast("JSONList", request_ops), auth_token, client_id
-    )
+    result = _download_base_gql(session_post, request_ops, auth_token, client_id)
 
     try:
         _handle_result_errors(
@@ -333,7 +331,7 @@ def _handle_result_errors(
 
 def _build_full_query_ops(ops: JSONList) -> JSONList | None:
     """Build full-document fallbacks when every operation is supported."""
-    fallback_ops: list[dict[str, object]] = []
+    fallback_ops: JSONList = []
     for raw_op in ops:
         # _download_gql rejects non-dict operations before making a request.
         op = cast("JSONDict", raw_op)
@@ -354,4 +352,4 @@ def _build_full_query_ops(ops: JSONList) -> JSONList | None:
                 "query": query,
             }
         )
-    return cast("JSONList", fallback_ops)
+    return fallback_ops

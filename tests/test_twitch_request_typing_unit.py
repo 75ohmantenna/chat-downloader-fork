@@ -11,10 +11,46 @@ import pytest
 from requests.exceptions import RequestException
 
 from chat_downloader.models import ChatRequest
+from chat_downloader.sites.twitch.constants import OPERATION_HASHES
 from chat_downloader.sites.twitch.extractor import TwitchChatDownloader
 
 
-def test_twitch_vod_entry_accepts_chat_request() -> None:
+def _replay_post(make_fake_http_response, metadata):
+    comments = {"edges": [], "pageInfo": {"hasNextPage": False}}
+    return Mock(
+        side_effect=[
+            make_fake_http_response(200, metadata),
+            RequestException("retry comments"),
+            make_fake_http_response(200, [{"data": {"video": {"comments": comments}}}]),
+        ]
+    )
+
+
+def _persisted_batch(operation, variables):
+    return [
+        {
+            "operationName": operation,
+            "variables": variables,
+            "extensions": {
+                "persistedQuery": {
+                    "version": 1,
+                    "sha256Hash": OPERATION_HASHES[operation],
+                }
+            },
+        }
+    ]
+
+
+def _assert_comment_retry(post, video_id, offset):
+    _, first, retry = post.call_args_list
+    expected = _persisted_batch(
+        "VideoCommentsByOffsetOrCursor",
+        {"videoID": video_id, "contentOffsetSeconds": offset},
+    )
+    assert first.kwargs["json"] == retry.kwargs["json"] == expected
+
+
+def test_twitch_vod_entry_accepts_chat_request(make_fake_http_response) -> None:
     request = ChatRequest(
         url="https://www.twitch.tv/videos/123", max_attempts=2, start_time=130
     )
@@ -23,33 +59,27 @@ def test_twitch_vod_entry_accepts_chat_request() -> None:
         "lengthSeconds": 120,
         "owner": {"login": "example"},
     }
-    comments = {"edges": [], "pageInfo": {"hasNextPage": False}}
+    post = _replay_post(make_fake_http_response, [{"data": {"video": video}}])
     with contextlib.closing(TwitchChatDownloader()) as downloader:
-        downloader._download_gql = Mock(
-            side_effect=[
-                [{"data": {"video": video}}],
-                RequestException("retry comments"),
-                [{"data": {"video": {"comments": comments}}}],
-            ]
-        )
+        downloader._session_post = post
         downloader._update_badge_info = Mock()
         downloader.retry = Mock()
 
         with downloader.get_chat_by_vod_id("123", request) as chat:
             assert chat.title == "Example VOD"
             assert chat.duration == 120
-            assert downloader._download_gql.call_count == 1
+            post.assert_called_once()
+            assert post.call_args.kwargs["json"] == _persisted_batch(
+                "VideoMetadata", {"channelLogin": "", "videoID": "123"}
+            )
             assert list(chat) == []
 
         downloader.retry.assert_called_once()
         assert downloader.retry.call_args.kwargs["request"] is request
-        assert downloader._download_gql.call_args.args[0][0]["variables"] == {
-            "videoID": "123",
-            "contentOffsetSeconds": 120,
-        }
+        _assert_comment_retry(post, "123", 120)
 
 
-def test_twitch_clip_entry_accepts_chat_request() -> None:
+def test_twitch_clip_entry_accepts_chat_request(make_fake_http_response) -> None:
     request = ChatRequest(
         url="https://clips.twitch.tv/example", max_attempts=2, end_time=60
     )
@@ -60,15 +90,9 @@ def test_twitch_clip_entry_accepts_chat_request() -> None:
         "title": "Example Clip",
         "broadcaster": {"login": "example"},
     }
-    comments = {"edges": [], "pageInfo": {"hasNextPage": False}}
+    post = _replay_post(make_fake_http_response, {"data": {"clip": clip}})
     with contextlib.closing(TwitchChatDownloader()) as downloader:
-        downloader._download_base_gql = Mock(return_value={"data": {"clip": clip}})
-        downloader._download_gql = Mock(
-            side_effect=[
-                RequestException("retry comments"),
-                [{"data": {"video": {"comments": comments}}}],
-            ]
-        )
+        downloader._session_post = post
         downloader._update_badge_info = Mock()
         downloader.retry = Mock()
 
@@ -80,15 +104,16 @@ def test_twitch_clip_entry_accepts_chat_request() -> None:
                 "end_time": 45,
                 "time_basis": "clip",
             }
-            downloader._download_gql.assert_not_called()
+            post.assert_called_once()
+            operation = post.call_args.kwargs["json"]
+            assert isinstance(operation, dict)
+            assert operation["variables"] == {"slug": "clip123"}
+            assert "clip(slug: $slug)" in operation["query"]
             assert list(chat) == []
 
         downloader.retry.assert_called_once()
         assert downloader.retry.call_args.kwargs["request"] is request
-        assert downloader._download_gql.call_args.args[0][0]["variables"] == {
-            "videoID": "vod123",
-            "contentOffsetSeconds": 15,
-        }
+        _assert_comment_retry(post, "vod123", 15)
 
 
 @pytest.mark.parametrize("typed", [True, False])

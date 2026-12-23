@@ -268,19 +268,26 @@ def test_replay_requests_first_page_at_clip_offset():
 
 
 @pytest.mark.parametrize(
-    ("payload", "error"),
+    ("payload", "error", "detail"),
     [
-        ({"errors": [{"message": "clip not found"}]}, VideoNotFound),
-        ({"data": {"clip": None}}, ParsingError),
+        ({"errors": [{"message": "clip not found"}]}, VideoNotFound, "clip not found"),
+        ({"data": {"clip": None}}, ParsingError, "Unable to retrieve clip data"),
+        (
+            [{"errors": [{"message": "clip not found"}]}],
+            ParsingError,
+            "Unable to retrieve clip data",
+        ),
     ],
 )
-def test_clip_response_errors(payload, error):
+def test_clip_response_errors(payload, error, detail):
     downloader = MagicMock()
     downloader._download_base_gql.return_value = payload
-    with pytest.raises(error):
+    with pytest.raises(error, match=detail):
         get_chat_by_clip_id(
             downloader, "test_clip", ChatRequest(url="https://www.twitch.tv/clip/test")
         )
+    downloader._download_base_gql.assert_called_once()
+    downloader.retry.assert_not_called()
 
 
 @pytest.mark.parametrize("kind", ["vod", "clip", "stream"])

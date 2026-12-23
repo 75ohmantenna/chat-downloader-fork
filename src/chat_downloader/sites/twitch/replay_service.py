@@ -37,7 +37,7 @@ from chat_downloader.utils.timed_generator import _check_polling_cancelled
 
 from ._replay_vod_loop import _classify_empty_page, _clip_time_bounds, _init_vod_loop
 from .constants import TWITCH_DEBUG_SAMPLE_LIMIT, build_known_comment_keys
-from .graphql_client import _decode_metadata_resource, _handle_gql_errors
+from .graphql_client import _decode_metadata_resource, _handle_result_errors
 from .parsing.messages import _MalformedMessage, _parse_item
 from .replay_transport import get_chat_messages_by_vod_id
 from .validation_keys import find_unexpected_vod_edge_paths
@@ -323,7 +323,7 @@ def get_chat_by_vod_id(
     request: ChatRequest,
 ) -> Chat:
     """Build a replay chat object for a VOD."""
-    query = [
+    query: JSONList = [
         {
             "operationName": "VideoMetadata",
             "variables": {"channelLogin": "", "videoID": vod_id},
@@ -384,7 +384,7 @@ def get_chat_by_clip_id(
     request: ChatRequest,
 ) -> Chat:
     """Build a replay chat object for a clip."""
-    query = {
+    query: JSONDict = {
         "query": (
             "query($slug: ID!) { clip(slug: $slug) { broadcaster { id login } "
             "video { id createdAt } createdAt durationSeconds "
@@ -395,8 +395,9 @@ def get_chat_by_clip_id(
 
     def _fetch_clip() -> JSONDict | None:
         response = downloader._download_base_gql(query)
-        if isinstance(response, dict) and "errors" in response:
-            _handle_gql_errors(response["errors"], ["clip"])
+        if not isinstance(response, dict):
+            return None
+        _handle_result_errors(response, ["clip"])
         return cast("JSONDict | None", multi_get(response, "data", "clip"))
 
     clip: JSONDict | None = _fetch_gql_one(downloader, _fetch_clip, request)

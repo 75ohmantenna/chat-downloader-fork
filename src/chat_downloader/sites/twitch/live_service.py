@@ -70,7 +70,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
     from chat_downloader.models import ChatRequest
-    from chat_downloader.utils.json_types import JSONDict
+    from chat_downloader.utils.json_types import JSONDict, JSONList
 
     from .extractor import TwitchChatDownloader
     from .types import BadgeSet
@@ -283,7 +283,7 @@ def get_chat_by_stream_id(
         raise InvalidParameter(msg)
 
     diagnostics = _TwitchLiveDiagnostics()
-    query = [
+    query: JSONList = [
         {
             "operationName": "StreamMetadata",
             "variables": {
