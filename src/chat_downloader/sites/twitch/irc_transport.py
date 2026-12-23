@@ -64,33 +64,6 @@ def _create_irc_socket(
     )
 
 
-def _maybe_send_keepalive(
-    irc: Any,
-    current_time: float,
-    last_ping_time: float,
-    ping_every: float,
-    diagnostics: _TwitchLiveDiagnostics | None = None,
-) -> float:
-    """Send IRC keepalive if needed and return the updated last-ping time."""
-    if not _should_send_keepalive(current_time, last_ping_time, ping_every):
-        return last_ping_time
-    try:
-        irc.send_raw("PING")
-    except OSError as e:
-        msg = "Lost connection while sending PING."
-        raise ConnectionError(msg) from e
-    if diagnostics is not None:
-        diagnostics.increment("keepalive_ping_sent_count")
-    return current_time
-
-
-def _log_due_snapshot(diagnostics: _TwitchLiveDiagnostics, current_time: float) -> None:
-    """Log periodic connection health without debug pause or exit controls."""
-    snapshot = diagnostics.due_snapshot(current_time, _LIVE_SNAPSHOT_INTERVAL_SECONDS)
-    if snapshot is not None:
-        log("debug", snapshot)
-
-
 def _match_irc_frames(
     frames: Iterable[str | None],
     diagnostics: _TwitchLiveDiagnostics,
@@ -157,13 +130,6 @@ def _parse_irc_matches(
     if reconnect is not None:
         items.append(reconnect)
     return items, message_count
-
-
-def _should_send_keepalive(
-    current_time: float, last_ping_time: float, ping_every: float
-) -> bool:
-    """Return whether the sampled monotonic time requires a keepalive PING."""
-    return current_time - last_ping_time > ping_every
 
 
 class TwitchChatIRC:
@@ -273,6 +239,52 @@ def _recv_irc(irc: TwitchChatIRC, buffer_size: int) -> bytes | None:
         raise ConnectionError(msg) from error
 
 
+class _IrcConnectionHealth:
+    """Track idle time and outgoing PINGs for one connection."""
+
+    def __init__(self, irc: TwitchChatIRC, diagnostics: _TwitchLiveDiagnostics) -> None:
+        self._irc = irc
+        self._diagnostics = diagnostics
+        self._last_receive = time.monotonic()
+        self._last_ping = self._last_receive
+        self._ping_interval = _PING_INTERVAL_SECONDS
+        diagnostics.start_snapshot_clock(self._last_receive)
+
+    def received_chunk(self) -> None:
+        """Reset idle time even when a chunk contains only a partial frame."""
+        self._last_receive = time.monotonic()
+        self._tick(self._last_receive)
+
+    def receive_timed_out(self) -> None:
+        """Service the connection before checking the idle deadline."""
+        self._diagnostics.increment("receive_timeout_count")
+        now = time.monotonic()
+        self._tick(now)
+        if now - self._last_receive >= _IDLE_WATCHDOG_SECONDS:
+            self._diagnostics.increment("idle_watchdog_expiration_count")
+            log(
+                "debug",
+                "Twitch IRC idle watchdog expired after "
+                f"{_IDLE_WATCHDOG_SECONDS}s; reconnecting.",
+            )
+            msg = "Twitch IRC connection became idle."
+            raise ConnectionError(msg) from None
+
+    def _tick(self, now: float) -> None:
+        if now - self._last_ping > self._ping_interval:
+            try:
+                self._irc.send_raw("PING")
+            except OSError as error:
+                msg = "Lost connection while sending PING."
+                raise ConnectionError(msg) from error
+            self._diagnostics.increment("keepalive_ping_sent_count")
+            self._last_ping = now
+
+        snapshot = self._diagnostics.due_snapshot(now, _LIVE_SNAPSHOT_INTERVAL_SECONDS)
+        if snapshot is not None:
+            log("debug", snapshot)
+
+
 def get_chat_messages_by_stream_id(
     irc: TwitchChatIRC,
     channel: str,
@@ -295,11 +307,8 @@ def get_chat_messages_by_stream_id(
         diagnostics = _TwitchLiveDiagnostics()
     buffer_size = request.buffer_size
 
-    last_receive_time = time.monotonic()
-    last_ping_time = last_receive_time
-    diagnostics.start_snapshot_clock(last_receive_time)
+    health = _IrcConnectionHealth(irc, diagnostics)
     diagnostics.expect_join_reply(channel)
-    ping_every = _PING_INTERVAL_SECONDS
 
     framer = _IrcFramer(_MAX_IRC_FRAME_BYTES)
     message_count = 0
@@ -339,33 +348,6 @@ def get_chat_messages_by_stream_id(
             if pong_error is not None:
                 raise pong_error
 
-            current_time = time.monotonic()
-            last_receive_time = current_time
-            last_ping_time = _maybe_send_keepalive(
-                irc,
-                current_time,
-                last_ping_time,
-                ping_every,
-                diagnostics,
-            )
-            _log_due_snapshot(diagnostics, current_time)
+            health.received_chunk()
         except TimeoutError:
-            diagnostics.increment("receive_timeout_count")
-            current_time = time.monotonic()
-            last_ping_time = _maybe_send_keepalive(
-                irc,
-                current_time,
-                last_ping_time,
-                ping_every,
-                diagnostics,
-            )
-            _log_due_snapshot(diagnostics, current_time)
-            if current_time - last_receive_time >= _IDLE_WATCHDOG_SECONDS:
-                diagnostics.increment("idle_watchdog_expiration_count")
-                log(
-                    "debug",
-                    "Twitch IRC idle watchdog expired after "
-                    f"{_IDLE_WATCHDOG_SECONDS}s; reconnecting.",
-                )
-                msg = "Twitch IRC connection became idle."
-                raise ConnectionError(msg) from None
+            health.receive_timed_out()

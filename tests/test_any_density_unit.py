@@ -46,7 +46,7 @@ BASELINE: dict[str, int] = {
     "sites/twitch/discovery.py": 3,
     "sites/twitch/remappings.py": 10,
     "sites/twitch/parsing/badges.py": 8,
-    "sites/twitch/irc_transport.py": 5,
+    "sites/twitch/irc_transport.py": 4,
     "sites/twitch/replay_transport.py": 0,
     "sites/twitch/types.py": 4,
     "sites/twitch/parsing/message_emotes.py": 4,

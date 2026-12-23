@@ -758,31 +758,6 @@ def test_is_benign_unmatched_irc_frame_classifies_expected_lines(frame, expected
     )
 
 
-def test_should_send_keepalive_respects_interval() -> None:
-    assert irc_transport._should_send_keepalive(100.1, 40.0, 60.0)
-    assert not irc_transport._should_send_keepalive(99.9, 40.0, 60.0)
-    assert not irc_transport._should_send_keepalive(100.0, 40.0, 60.0)
-
-
-def test_maybe_send_keepalive_updates_last_ping_only_when_due() -> None:
-    irc = _FakeIRC()
-    diagnostics = irc_diagnostics._TwitchLiveDiagnostics()
-
-    for current, previous in [(120.0, 40.0), (150.0, 120.0)]:
-        assert (
-            irc_transport._maybe_send_keepalive(
-                irc,
-                current_time=current,
-                last_ping_time=previous,
-                ping_every=60.0,
-                diagnostics=diagnostics,
-            )
-            == 120.0
-        )
-        assert irc.sent == ["PING"]
-    assert diagnostics.summary["keepalive_ping_sent_count"] == 1
-
-
 def test_parse_irc_matches_returns_items_and_updated_count():
     payload = "\r\n".join([_privmsg("1", "one"), _privmsg("2", "two"), ""])
     diagnostics = irc_diagnostics._TwitchLiveDiagnostics()
@@ -1003,6 +978,71 @@ def test_irc_stream_chunks(chunks, expected, times, counters, sent):
     assert [
         call for call in log.call_args_list if "live snapshot" not in call.args[1]
     ] == []
+
+
+@pytest.mark.parametrize("timeout", [False, True], ids=["partial-read", "timeout"])
+@pytest.mark.parametrize(
+    ("times", "ping_counts", "snapshot_times"),
+    [
+        ([40, 99.9, 100, 100.1], [0, 0, 0, 1], [100]),
+        ([40, 120, 150, 180, 180.1], [0, 1, 1, 1, 2], [120, 180]),
+    ],
+)
+def test_irc_keepalive_and_snapshot_intervals(
+    timeout, times, ping_counts, snapshot_times
+):
+    chunks = [TimeoutError() if timeout else "partial" for _ in times[1:]]
+    irc = _FakeIRC([*chunks, None])
+    diagnostics = irc_diagnostics._TwitchLiveDiagnostics()
+    snapshots = []
+
+    def record_snapshot(level, message):
+        assert level == "debug"
+        assert message.startswith("Twitch IRC live snapshot:")
+        snapshots.append(times[clock.call_count - 1])
+
+    with (
+        patch.object(irc_transport.time, "monotonic", side_effect=times) as clock,
+        patch.object(irc_transport, "log", record_snapshot),
+        pytest.raises(ConnectionError, match="Lost connection, reconnecting"),
+    ):
+        next(_stream_messages(irc, diagnostics))
+
+    assert clock.call_count == len(times)
+    assert irc.sent_before_recv == [["PING"] * count for count in ping_counts]
+    assert diagnostics.summary["keepalive_ping_sent_count"] == ping_counts[-1]
+    assert snapshots == snapshot_times
+
+
+def test_partial_irc_chunk_resets_idle_watchdog() -> None:
+    irc = _FakeIRC([TimeoutError(), "partial", TimeoutError(), TimeoutError()])
+    diagnostics = irc_diagnostics._TwitchLiveDiagnostics()
+    times = [0, 100, 170, 349, 350]
+    with (
+        patch.object(irc_transport.time, "monotonic", side_effect=times) as clock,
+        pytest.raises(ConnectionError, match="became idle"),
+    ):
+        next(_stream_messages(irc, diagnostics))
+
+    assert clock.call_count == len(times)
+    assert diagnostics.summary["receive_timeout_count"] == 3
+    assert diagnostics.summary["idle_watchdog_expiration_count"] == 1
+
+
+def test_keepalive_send_timeout_is_a_connection_failure() -> None:
+    failure = TimeoutError("send timed out")
+    irc = _FakeIRC(["partial"], send_error=failure)
+    diagnostics = irc_diagnostics._TwitchLiveDiagnostics()
+    with (
+        patch.object(irc_transport.time, "monotonic", side_effect=[0, 61]),
+        pytest.raises(ConnectionError) as caught,
+    ):
+        next(_stream_messages(irc, diagnostics))
+
+    assert str(caught.value) == "Lost connection while sending PING."
+    assert caught.value.__cause__ is failure
+    assert diagnostics.summary["keepalive_ping_sent_count"] == 0
+    assert diagnostics.summary["receive_timeout_count"] == 0
 
 
 def test_irc_transport_idle_watchdog_sends_keepalive_then_reconnects() -> None:
