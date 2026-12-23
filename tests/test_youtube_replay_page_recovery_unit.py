@@ -198,6 +198,35 @@ def test_distinct_replay_pages_share_offset_rules_for_messages_and_progress(
     ] == [("Invalid replay video offset", {"videoOffsetTimeMsec": 9000})]
 
 
+def test_replay_records_the_offset_even_when_the_token_advances():
+    requests = []
+
+    def post(*_args, **kwargs):
+        token = kwargs["json"]["continuation"]
+        requests.append(token)
+        if len(requests) > 2:
+            pytest.fail("A new message at the same replay offset reset the stall count")
+        return http_response(payload=_page([_action(token)], "second"))
+
+    with closing(YouTubeChatDownloader()) as provider:
+        provider._session_post = post
+        loop = _loop(provider)
+        loop.progress.max_no_progress_polls = 1
+        messages = []
+        with pytest.raises(NoContinuation) as caught:
+            messages.extend(loop.run())
+
+    assert str(caught.value) == (
+        "No progress on YouTube continuation: 1 consecutive polls "
+        "without continuation-token or replay-offset advancement. "
+        "The live chat may have ended without a terminator, or the token is stale."
+    )
+    assert requests == ["first", "second"]
+    assert [item["message_id"] for item in messages] == ["first", "second"]
+    assert loop.diagnostics["poll_count"] == 2
+    assert "replay_repeated_page_count" not in loop.diagnostics
+
+
 def test_repeated_stale_page_is_suppressed_before_bounded_no_progress_error():
     page = _page([_action()], "first")
     before = deepcopy(page)

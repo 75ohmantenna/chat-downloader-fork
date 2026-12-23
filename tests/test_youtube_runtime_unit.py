@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-from contextlib import closing
+from contextlib import closing, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import Mock, call
 
 import pytest
@@ -52,6 +52,9 @@ from tests.youtube_third_helpers import (
 from tests.youtube_third_helpers import (
     video_info as _video_info,
 )
+
+if TYPE_CHECKING:
+    from chat_downloader.utils.json_types import JSONList
 
 
 def _patch(monkeypatch, name, value):
@@ -715,34 +718,61 @@ def test_replay_progress_rejects_repeated_stale_action_pages():
         ("1797798", False, True),
         ("1800332", True, False),
     ]:
-        assert (
-            progress.response_advanced(
+        with pytest.raises(NoContinuation) if exhausted else nullcontext():
+            progress.record_poll(
                 [{"replayChatItemAction": {"videoOffsetTimeMsec": offset}}],
                 token_changed=False,
                 is_replay=True,
+                repeated_page=False,
             )
-            is advanced
-        )
-        assert progress.register_poll(made_progress=advanced) is exhausted
+        assert (progress.no_progress_count == 0) is advanced
     assert progress.no_progress_count == 0
+
+
+def test_repeated_page_never_advances_the_stored_replay_offset():
+    progress = _ContinuationProgress(
+        max_no_progress_polls=2,
+        max_profile_fallbacks=1,
+        latest_replay_offset_milliseconds=1000,
+    )
+    actions: JSONList = [{"replayChatItemAction": {"videoOffsetTimeMsec": "2000"}}]
+    progress.record_poll(
+        actions, token_changed=True, is_replay=True, repeated_page=True
+    )
+    assert progress.no_progress_count == 1
+    assert progress.latest_replay_offset_milliseconds == 1000
+
+    progress.record_poll(
+        actions, token_changed=False, is_replay=True, repeated_page=False
+    )
+    assert progress.no_progress_count == 0
+    assert progress.latest_replay_offset_milliseconds == 2000
 
 
 @pytest.mark.parametrize("raw_offset", ["", "nan", "inf", "-1", "invalid", 123])
 def test_replay_progress_ignores_invalid_offsets(raw_offset):
     progress = _ContinuationProgress(max_no_progress_polls=1, max_profile_fallbacks=1)
-    assert not progress.response_advanced(
-        [{"replayChatItemAction": {"videoOffsetTimeMsec": raw_offset}}],
-        token_changed=False,
-        is_replay=True,
-    )
+    with pytest.raises(NoContinuation):
+        progress.record_poll(
+            [{"replayChatItemAction": {"videoOffsetTimeMsec": raw_offset}}],
+            token_changed=False,
+            is_replay=True,
+            repeated_page=False,
+        )
+    assert progress.latest_replay_offset_milliseconds is None
 
 
 @pytest.mark.parametrize("is_replay", [False, True])
 def test_malformed_actions_do_not_count_as_progress(is_replay):
     progress = _ContinuationProgress(max_no_progress_polls=1, max_profile_fallbacks=1)
-    assert not progress.response_advanced(
-        ["unexpected"], token_changed=False, is_replay=is_replay
-    )
+    with pytest.raises(NoContinuation):
+        progress.record_poll(
+            ["unexpected"],
+            token_changed=False,
+            is_replay=is_replay,
+            repeated_page=False,
+        )
+    assert progress.no_progress_count == 1
 
 
 def _user_video(video_id, title="Target", video_type="LIVE"):

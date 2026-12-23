@@ -116,22 +116,44 @@ class _ContinuationProgress:
         self.fallback_count += 1
         return self.fallback_count > self.max_profile_fallbacks
 
-    def register_poll(self, *, made_progress: bool) -> bool:
-        """Report whether consecutive polls without progress reached the limit."""
-        if made_progress:
+    def record_poll(
+        self,
+        actions: Sequence[JSONAny],
+        *,
+        token_changed: bool,
+        is_replay: bool,
+        repeated_page: bool,
+    ) -> None:
+        """Record a nonterminal poll and raise NoContinuation at the stall limit."""
+        # Redelivery counts as a stall even when the tokens alternate.
+        if not repeated_page and self._response_advanced(
+            actions, token_changed=token_changed, is_replay=is_replay
+        ):
             self.no_progress_count = 0
-            return False
-        self.no_progress_count += 1
-        return self.no_progress_count >= self.max_no_progress_polls
+            return
 
-    def response_advanced(
+        self.no_progress_count += 1
+        if self.no_progress_count >= self.max_no_progress_polls:
+            msg = (
+                "No progress on YouTube continuation: "
+                f"{self.max_no_progress_polls} consecutive polls "
+                "without continuation-token or replay-offset advancement. "
+                "The live chat may have ended without a terminator, or the "
+                "token is stale."
+            )
+            raise NoContinuation(msg)
+
+    def _response_advanced(
         self,
         actions: Sequence[JSONAny],
         *,
         token_changed: bool,
         is_replay: bool,
     ) -> bool:
-        """Return whether a response advanced its token or replay position."""
+        """Check for a changed token, a live action dict or a later replay offset.
+
+        Record each new replay maximum even when the token also changes.
+        """
         if not is_replay:
             return token_changed or any(isinstance(action, dict) for action in actions)
 
@@ -706,21 +728,12 @@ class _ContinuationLoop:
             if _advance_continuation_loop(ctx, yt_info, cont_result):
                 break
 
-            # Recognized redelivery is not progress, even in a token cycle.
-            made_progress = not repeated_page and self.progress.response_advanced(
+            self.progress.record_poll(
                 actions,
                 token_changed=(ctx.loop_state.continuation != token_before_request),
                 is_replay=ctx.is_replay,
+                repeated_page=repeated_page,
             )
-            if self.progress.register_poll(made_progress=made_progress):
-                msg = (
-                    "No progress on YouTube continuation: "
-                    f"{self.progress.max_no_progress_polls} consecutive polls "
-                    "without continuation-token or replay-offset advancement. "
-                    "The live chat may have ended without a terminator, or the "
-                    "token is stale."
-                )
-                raise NoContinuation(msg)
 
         end_msg: JSONDict = {
             "message_type": "chat_ended",

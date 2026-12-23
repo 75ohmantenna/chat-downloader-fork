@@ -151,7 +151,11 @@ def test_exhausted_fallback_reports_the_initial_rejection(monkeypatch, caplog):
         loop = _loop(provider)
         for _ in range(loop.progress.max_profile_fallbacks):
             assert not loop.progress.register_fallback()
-        loop.progress.register_poll(made_progress=True)
+        loop.progress.record_poll(
+            [], token_changed=True, is_replay=True, repeated_page=False
+        )
+        assert loop.progress.fallback_count == loop.progress.max_profile_fallbacks
+        assert loop.progress.no_progress_count == 0
         with pytest.raises(ChatDownloaderError, match="rejected the chat continuation"):
             list(loop.run())
     finally:
