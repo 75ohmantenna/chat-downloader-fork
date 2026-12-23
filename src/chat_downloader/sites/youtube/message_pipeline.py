@@ -111,21 +111,6 @@ class PipelineResult:
         raise ValueError(msg)
 
 
-def _validate_pipeline_message(
-    result: ProcessedAction | None,
-) -> dict[str, Any] | None:
-    """Validate a parsed action result and return the finalized message."""
-    if result is None:
-        return None
-
-    return validate_and_finalize_message(
-        result.parsed_data,
-        result.original_item,
-        result.message_type,
-        result.action_type,
-    )
-
-
 def _check_time_filter(
     validated_data: dict[str, Any],
     time_filter: TimeRangeFilter | None,
@@ -176,7 +161,7 @@ def process_pipeline_action(
         ValueError: The replay wrapper contains multiple inner actions.
     """
     known_ignored_action = is_known_ignored_action(action)
-    parsed_action = process_action(action, offset)
+    parsed_action: ProcessedAction | None = process_action(action, offset)
     if parsed_action is None:
         reason = (
             NonEmissionReason.KNOWN_IGNORED_ACTION
@@ -185,7 +170,12 @@ def process_pipeline_action(
         )
         return PipelineResult(disposition="skip", non_emission_reason=reason)
 
-    validated_data = _validate_pipeline_message(parsed_action)
+    validated_data = validate_and_finalize_message(
+        parsed_action.parsed_data,
+        parsed_action.original_item,
+        parsed_action.message_type,
+        parsed_action.action_type,
+    )
     if validated_data is None:
         reason = (
             NonEmissionReason.KNOWN_IGNORED_MESSAGE

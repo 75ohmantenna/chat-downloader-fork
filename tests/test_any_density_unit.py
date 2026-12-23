@@ -76,7 +76,7 @@ BASELINE: dict[str, int] = {
     "sites/youtube/client_requests_initial.py": 2,
     "sites/youtube/video_status_helpers.py": 5,
     "sites/youtube/chat_streams.py": 3,
-    "sites/youtube/message_pipeline.py": 3,
+    "sites/youtube/message_pipeline.py": 2,
     "sites/youtube/chat_users_router.py": 4,
     "sites/youtube/video_initialization.py": 1,
     "sites/youtube/extractor.py": 2,
