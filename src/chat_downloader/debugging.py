@@ -167,7 +167,7 @@ _exception_formatter = logging.Formatter()
 
 
 class _SafeLogFilter(logging.Filter):
-    """Sanitize every project log record before a handler renders it."""
+    """Sanitize messages, exception text and stack text on the log record."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         record.msg = sanitize_for_log(record.msg)

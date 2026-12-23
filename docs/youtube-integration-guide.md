@@ -785,7 +785,8 @@ loop, filters, cache, formatter, writers, and parity auditor. Visitor-data
 updates are logged without the identifier value.
 
 `client_auth.py` handles SAPISIDHASH-style authorization when suitable cookies
-are available. Header values are sanitized before they appear in debug logs.
+are available. The continuation loop lists only header names in its
+`Session headers` debug message.
 With a cookie file, `ChatDownloader` rejects selected non-loopback proxies
 [during construction](python-api-reference.md#downloaderconfig).
 Set `proxy=""` to disable environment proxies.
@@ -799,7 +800,7 @@ not control authentication selection.
 Malformed continuation JSON reports attempt and response-length diagnostics,
 not body text. Debug logs report whether continuation click tracking is
 present. Debug response samples remain separately opted in and private, with
-click tracking values and visitor tokens redacted.
+recognized click tracking and visitor data fields redacted.
 
 ## Observed Live Message Types
 
@@ -940,7 +941,7 @@ usable token; a rejection is reported before retry or profile fallback. Each
 key is reported once per chat run, for at most ten distinct keys. The debug
 sentinel names the key and records the entry index, whether the entry has a
 usable continuation, and whether the loop selected it. Log and sample
-redaction removes continuation and tracking values. Token selection is
+redaction masks recognized continuation and tracking fields. Token selection is
 unchanged.
 
 Each continuation poll also emits one bounded aggregate debug diagnostic. It

@@ -687,14 +687,11 @@ or verified existing sample retains its label and group quota slots even if
 persistence confirmation fails; capture still warns and returns no successful
 path.
 
-Capture sanitization recursively masks values in known cookie, proxy, token
-and API key fields. It also treats custom header names containing authentication,
-credential, secret, or token markers—and values using common authentication
-schemes—as sensitive. Provider `key`/`value` and `name`/`value` entries redact the
-value when either semantic label is sensitive. Review remains mandatory because
-provider payloads can introduce new secret-bearing shapes. Successful YouTube
-samples also retain public chat contents after credential sanitization, so review
-them before sharing.
+Capture applies the [shared redaction rules](python-api-reference.md#debugging-helpers)
+and checks the serialized sample for additional patterns such as JWT-shaped
+strings. Review logs and samples before sharing them. Unrecognized fields and
+parts of plain-text credentials can remain visible. Successful YouTube samples
+can also retain public chat contents.
 
 With debug logging and the shared capture flag enabled, these additional
 flags sample parsed frames before live deduplication and message filtering.
@@ -712,12 +709,9 @@ output directory.
   [Kick rules](kick-integration-guide.md#debug-sample-capture) for the labels,
   separate text quotas and anomaly sampling.
 
-The logging handler applies the same structured and string redaction to project
-messages, exception text, and stack information. It redacts credentials in
-URLs and sensitive query or labeled values, including continuation tokens and
-credential-shaped Google API keys in urllib3 request-target messages. Ordinary
-non-secret `key` query values remain visible. The handler then renders control
-characters visibly to prevent forged terminal output.
+When reading urllib3 request targets, expect the query filter to mask
+Google API key patterns under `key`. Even an ordinary `key` value can
+disappear if it follows a sensitive label in the same query.
 
 Provider-specific diagnosis and fixture-promotion steps live in the
 [YouTube](youtube-integration-guide.md),

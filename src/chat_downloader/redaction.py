@@ -140,7 +140,7 @@ def _is_sensitive_query_value(key: str, value: str) -> bool:
 
 
 def _redact_query_pair(match: re.Match[str]) -> str:
-    """Redact a query-pair value when its decoded key is sensitive."""
+    """Redact sensitive query fields and Google API key patterns under ``key``."""
     key = unquote_plus(match.group(2))
     value = unquote_plus(match.group(4))
     if not _is_sensitive_query_value(key, value):
@@ -178,7 +178,7 @@ def _redact_url(match: re.Match[str]) -> str:
 
 
 def _escape_control_character(match: re.Match[str]) -> str:
-    """Render a terminal control character visibly rather than emitting it."""
+    """Render a matched ASCII control character as a visible escape."""
     character = match.group()
     names = {"\n": r"\n", "\r": r"\r", "\t": r"\t"}
     return names.get(character, f"\\x{ord(character):02x}")
@@ -206,7 +206,7 @@ def _redact_quoted_field(match: re.Match[str]) -> str:
 
 
 def _sanitize_secret_string(value: str) -> str:
-    """Redact secrets without altering non-sensitive payload characters."""
+    """Redact recognized patterns, which can also normalize URLs and labels."""
     value = _QUOTED_FIELD_RE.sub(_redact_quoted_field, value)
     value = _URL_RE.sub(_redact_url, value)
     # urllib3 logs the request target separately from the origin, so a query
@@ -244,7 +244,10 @@ def _sanitize_irc_frame(frame: str) -> str:
 
 
 def sanitize_for_log(value: Any) -> Any:
-    """Return a log-safe copy of ``value`` with sensitive fields redacted."""
+    """Redact recognized fields and strings while rebuilding dicts, lists and tuples.
+
+    Keep dictionary keys intact and pass other object types through unchanged.
+    """
     if isinstance(value, dict):
         sensitive_value = any(
             isinstance(label, str) and _is_sensitive_key(label)
@@ -285,7 +288,7 @@ def sanitize_for_log(value: Any) -> Any:
 
 
 def render_for_log(value: object) -> str:
-    """Redact secrets, then render terminal control characters visibly."""
+    """Sanitize the value, convert it to text and escape ASCII control characters."""
     rendered = str(sanitize_for_log(value))
     return _CONTROL_CHARACTER_RE.sub(_escape_control_character, rendered)
 

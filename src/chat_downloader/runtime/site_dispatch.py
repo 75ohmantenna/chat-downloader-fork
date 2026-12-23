@@ -58,7 +58,7 @@ class _SiteSessionOwner(Protocol):
 
 
 def _chat_debug_snapshot(chat: Chat) -> dict[str, Any]:
-    """Return a log-safe snapshot of chat metadata."""
+    """Apply ``sanitize_for_log`` to selected chat metadata and optional counts."""
     snapshot: dict[str, Any] = {
         "title": chat.title,
         "duration": chat.duration,

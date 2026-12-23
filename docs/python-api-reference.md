@@ -660,20 +660,49 @@ timestamps, these records receive monotonic namespaced IDs and
 
 `chat_downloader.redaction` provides:
 
-- `sanitize_for_log(...)` for redacting cookies, proxies, known secret fields,
-  custom header names containing auth/token/secret/credential markers, API-key
-  headers, and Basic/Bearer/OAuth/SAPISIDHASH values before logging or capture
+- `sanitize_for_log(...)` for masking recognized fields and text patterns
+- `render_for_log(...)` for converting the sanitized result to text and
+  escaping ASCII control characters (U+0000–U+001F and U+007F)
 - `capture_debug_sample(label, payload, *, sample_limit=None,
   sample_group=None, group_limit=None, skip_redundant=False)` for opt-in
   sanitized sample capture
 
-Project log handlers sanitize structured values, exception text, stack
-information, URL credentials, sensitive query parameters, and terminal control
-characters before rendering records.
+`sanitize_for_log()` rebuilds dictionaries, lists and tuples, keeping
+dictionary keys intact. It processes strings and passes other types through
+unchanged. Use a `dict` for structured data. When `render_for_log()` or
+sample capture converts other objects to text, sensitive values can remain
+visible. Examples include non-`dict` mappings and exceptions.
 
-Malformed YouTube continuation bodies and body-derived retry titles are excluded
-from diagnostics and run errors. Semantic provider entries also redact the
-`value` when either `key` or `name` identifies a known sensitive field.
+- The sanitizer masks values for recognized names such as `apiKey` and name
+  components such as `auth`, `cookie`, `proxy`, `credential`, `secret` and
+  `token`. For example, `access_token` matches. Arbitrary substrings and
+  plurals can go unmatched.
+- In provider dictionaries, a sensitive label in `key` or `name` masks the
+  corresponding `value`. These three field names are case-sensitive.
+- In a `dict` stored under `headers` (ignoring case), the sanitizer also
+  masks values starting with Basic, Bearer, OAuth or SAPISIDHASH followed
+  by whitespace and a nonblank value. The scheme check ignores case and
+  leading whitespace.
+
+Text matching covers URL credentials, sensitive query fields and labeled
+values. URLs can be re-encoded and a matched label can hide later query pairs.
+Avoid logging raw credentials. In plain text such as `Authorization: Basic SAMPLE`,
+the label rule masks `Basic` and leaves `SAMPLE` visible.
+
+The package logger filters records logged directly to it. For child loggers
+and urllib3, the package applies its filter at the CLI handler. Other
+handlers can see the original values from those loggers if they run earlier,
+if the CLI handler is absent or if its level excludes the record. The filter
+escapes ASCII control characters, including newlines, in messages, exception
+text and stack information.
+
+The filter processes format strings before substituting arguments. A call
+such as `debugging.logger.debug("token=%s", value)` can raise `TypeError`
+because masking the labeled value removes the placeholder.
+
+When YouTube continuation JSON fails to decode, retry diagnostics report
+the attempt and response length without including the body or a title
+extracted from it.
 
 `capture_debug_sample()` writes only when debug logging is enabled and
 `CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES` is set to `1`, `true`, `yes` or `on`
