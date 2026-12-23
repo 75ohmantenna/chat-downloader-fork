@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import closing
+from copy import deepcopy
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -39,11 +40,9 @@ def _loop(owner=None, info=None, config=None, **params):
     )
 
 
-def _patch_http(monkeypatch, *, headers=None, innertube=True):
+def _patch_http(monkeypatch, *, headers=None):
     returns(monkeypatch, "continuation._generate_headers", headers or {})
     returns(monkeypatch, "client_context._generate_sapisidhash_header", None)
-    if innertube:
-        returns(monkeypatch, "continuation._get_innertube_context", {"client": {}})
 
 
 @pytest.mark.parametrize(
@@ -89,7 +88,7 @@ def test_replay_diagnostics_report_the_selected_continuation_label(monkeypatch):
 
 
 def test_context_applies_profile(monkeypatch):
-    _patch_http(monkeypatch, innertube=False)
+    _patch_http(monkeypatch)
     owner = Downloader()
     owner._request_profile = "youtube_android"
     config = {
@@ -104,6 +103,28 @@ def test_context_applies_profile(monkeypatch):
             "androidSdkVersion"
         ]
     )
+
+
+def test_malformed_context_uses_profile_selected_during_header_setup(monkeypatch):
+    config = {"INNERTUBE_CONTEXT": "malformed", "VISITOR_DATA": "fallback"}
+    with closing(YouTubeChatDownloader()) as site:
+        update = site.update_session_headers
+
+        def select_profile(headers):
+            update(headers)
+            assert site.apply_request_profile("youtube_web")
+
+        monkeypatch.setattr(site, "update_session_headers", select_profile)
+        ctx = _loop(site, config=config)._build_context()
+
+    assert ctx.innertube_context == {
+        "client": {
+            **REQUEST_PROFILE_INNERTUBE_CONTEXTS["youtube_web"]["client"],
+            "hl": "en",
+            "timeZone": "UTC",
+            "utcOffsetMinutes": 0,
+        }
+    }
 
 
 @pytest.mark.parametrize(
@@ -253,8 +274,45 @@ def test_profile_recovery_replaces_api_headers_and_keeps_page_headers(monkeypatc
         assert name not in second
 
 
+@pytest.mark.parametrize(
+    "initial_context",
+    [
+        {"client": {"hl": "fr", "timeZone": "CET", "utcOffsetMinutes": 60}},
+        "malformed",
+    ],
+)
+def test_profile_recovery_rebuilds_an_isolated_request_context(
+    monkeypatch, initial_context
+):
+    config = {"INNERTUBE_CONTEXT": initial_context, "VISITOR_DATA": "fallback"}
+    original = deepcopy(config)
+    clients = []
+
+    def fetch(*_args, **kwargs):
+        client = kwargs["json"]["context"]["client"]
+        clients.append(deepcopy(client))
+        if len(clients) == 1:
+            client["visitorData"] = "first-request-only"
+            raise IncompleteContinuationError("incomplete")
+        return response()
+
+    monkeypatch.setattr(
+        "chat_downloader.sites.youtube.continuation._get_continuation_info", fetch
+    )
+    with closing(YouTubeChatDownloader(request_profile="youtube_web")) as site:
+        list(_loop(site, config=config, chat_type="live").run())
+
+    assert config == original
+    assert [client["clientName"] for client in clients] == ["WEB", "ANDROID"]
+    for client in clients:
+        assert client["visitorData"] == "fallback"
+        assert client["hl"] == "en"
+        assert client["timeZone"] == "UTC"
+        assert client["utcOffsetMinutes"] == 0
+
+
 def test_session_headers_replace_stale_auth_preserve_custom(monkeypatch):
-    _patch_http(monkeypatch, headers={"x-youtube-client-name": "1"}, innertube=False)
+    _patch_http(monkeypatch, headers={"x-youtube-client-name": "1"})
     owner = Downloader()
     owner.session.headers.update(
         {

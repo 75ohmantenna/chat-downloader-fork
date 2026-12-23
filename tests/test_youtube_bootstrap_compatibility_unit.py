@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from contextlib import closing
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import pytest
@@ -23,6 +24,9 @@ from chat_downloader.sites.youtube.helpers import (
 )
 from chat_downloader.sites.youtube.video_initialization import _parse_chat_bootstrap
 from tests.youtube_third_helpers import http_response
+
+if TYPE_CHECKING:
+    from chat_downloader.utils.json_types import JSONDict
 
 HOME = "https://www.youtube.com"
 FIXTURE = Path(__file__).parent / "fixtures/youtube/initial_data_script.html"
@@ -177,19 +181,23 @@ def test_visitor_fallback_keeps_headers_and_body_aligned(config, expected):
         headers = _generate_headers(config, session)
     body = _get_innertube_context(config)
     assert headers.get("x-goog-visitor-id") == expected
+    assert isinstance(body["client"], dict)
     assert body["client"].get("visitorData") == expected
     assert repr(config) == original
 
 
 def test_browse_refresh_overrides_old_config_token():
-    config = {"VISITOR_DATA": "old"}
-    params = {"context": _get_innertube_context(config)}
-    response = {"responseContext": {"visitorData": "refreshed"}}
-    downloader = BaseChatDownloader()
+    config: JSONDict = {"VISITOR_DATA": "old"}
+    params: JSONDict = {"context": _get_innertube_context(config)}
+    response: JSONDict = {"responseContext": {"visitorData": "refreshed"}}
     _update_browse_visitor_data(params, response)
-    headers = _browse_api_headers(downloader, config, params)
+    with closing(BaseChatDownloader()) as downloader:
+        headers = _browse_api_headers(downloader, config, params)
     assert headers["x-goog-visitor-id"] == "refreshed"
-    assert params["context"]["client"]["visitorData"] == "refreshed"
+    assert isinstance(params["context"], dict)
+    client = params["context"]["client"]
+    assert isinstance(client, dict)
+    assert client["visitorData"] == "refreshed"
     assert config == {"VISITOR_DATA": "old"}
 
 

@@ -6,7 +6,7 @@ import io
 import logging
 from http.cookiejar import MozillaCookieJar
 from types import SimpleNamespace
-from typing import Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 from unittest.mock import Mock
 
 import pytest
@@ -25,6 +25,9 @@ from chat_downloader.sites.youtube import client_context
 from chat_downloader.sites.youtube.client_context import (
     apply_request_profile_to_innertube_context,
 )
+
+if TYPE_CHECKING:
+    from chat_downloader.utils.json_types import JSONDict
 
 
 class _FakeSession:
@@ -541,9 +544,9 @@ def test_youtube_profile_context_adds_client_when_missing(monkeypatch) -> None:
     monkeypatch.setattr(
         client_context,
         "get_request_profile_innertube_context",
-        lambda _profile_name: {"client": {"clientName": "WEB"}},
+        lambda _profile_name: {"client": {"clientName": "WEB", "hl": "fr"}},
     )
-    context = {"notClient": {"value": 1}}
+    context: JSONDict = {"notClient": {"value": 1}}
     result = apply_request_profile_to_innertube_context(context, "youtube_web")
     assert result is not context
     assert result["notClient"] == {"value": 1}
@@ -555,8 +558,20 @@ def test_youtube_profile_context_adds_client_when_missing(monkeypatch) -> None:
     }
 
 
+def test_youtube_profile_context_detaches_existing_client() -> None:
+    context: JSONDict = {"client": {"hl": "fr", "extra": ["original"]}}
+    result = apply_request_profile_to_innertube_context(context, "youtube_web")
+    client = result["client"]
+    assert isinstance(client, dict)
+    assert client["hl"] == "en"
+    assert client["extra"] == ["original"]
+    assert isinstance(context["client"], dict)
+    assert client["extra"] is not context["client"]["extra"]
+    assert context == {"client": {"hl": "fr", "extra": ["original"]}}
+
+
 def test_youtube_profile_context_without_client_fields_is_returned_copied() -> None:
-    original = {"client": {"visitorData": "v"}}
+    original: JSONDict = {"client": {"visitorData": "v"}}
     result = apply_request_profile_to_innertube_context(original, None)
     assert result == original
     assert result is original

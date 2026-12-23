@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import copy
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from chat_downloader.request_profiles import (
     get_request_profile_innertube_client_id,
@@ -105,41 +105,48 @@ def _generate_headers(
     return headers
 
 
-def _get_innertube_context(ytcfg: JSONDict) -> dict[str, Any]:
-    """Return a normalized InnerTube context."""
-    context = copy.deepcopy(ytcfg.get("INNERTUBE_CONTEXT") or {})
-    if not isinstance(context, dict):
-        return {}
+def _profile_client(profile_name: object) -> JSONDict | None:
+    """Return a detached client preset, if the profile has one."""
+    if profile_name is None:
+        return None
+    client = get_request_profile_innertube_context(profile_name).get("client")
+    return client if isinstance(client, dict) else None
 
-    client = context.get("client")
-    if not isinstance(client, dict):
-        client = {}
-        context["client"] = client
 
-    visitor_data = _extract_visitor_data(ytcfg)
-    if visitor_data:
-        client["visitorData"] = visitor_data
+def _update_client(context: JSONDict, fields: JSONDict) -> None:
+    """Merge fields into an owned context and give the fixed locale priority."""
+    client = get_dict(context, "client")
+    client.update(fields)
     client.update({"hl": "en", "timeZone": "UTC", "utcOffsetMinutes": 0})
+    context["client"] = client
+
+
+def _get_innertube_context(ytcfg: JSONDict, profile_name: object = None) -> JSONDict:
+    """Return a normalized InnerTube context for the active request."""
+    context = copy.deepcopy(ytcfg.get("INNERTUBE_CONTEXT") or {})
+    if isinstance(context, dict):
+        visitor_data = _extract_visitor_data(ytcfg)
+        _update_client(context, {"visitorData": visitor_data} if visitor_data else {})
+    else:
+        context = {}
+
+    profile_client = _profile_client(profile_name)
+    if profile_client is not None:
+        _update_client(context, profile_client)
     return context
 
 
 def apply_request_profile_to_innertube_context(
-    context: dict[str, Any],
+    context: JSONDict,
     profile_name: object,
-) -> dict[str, Any]:
+) -> JSONDict:
     """Apply request-profile client fields to a copied Innertube context."""
-    profile_context = get_request_profile_innertube_context(profile_name)
-    profile_client = profile_context.get("client")
-    if not isinstance(profile_client, dict):
+    profile_client = _profile_client(profile_name)
+    if profile_client is None:
         return context
 
     updated_context = copy.deepcopy(context)
-    client = updated_context.get("client")
-    if not isinstance(client, dict):
-        client = {}
-        updated_context["client"] = client
-    client.update(profile_client)
-    client.update({"hl": "en", "timeZone": "UTC", "utcOffsetMinutes": 0})
+    _update_client(updated_context, profile_client)
     return updated_context
 
 
@@ -148,17 +155,14 @@ def apply_request_profile_to_ytcfg(
     profile_name: object,
 ) -> JSONDict:
     """Return ytcfg with matching profile context and API header metadata."""
-    profile_context = get_request_profile_innertube_context(profile_name)
-    profile_client = profile_context.get("client")
+    profile_client = _profile_client(profile_name)
     client_id = get_request_profile_innertube_client_id(profile_name)
-    if not isinstance(profile_client, dict) or client_id is None:
-        return copy.deepcopy(ytcfg)
-
     updated_ytcfg = copy.deepcopy(ytcfg)
-    updated_context = apply_request_profile_to_innertube_context(
-        _get_innertube_context(updated_ytcfg),
-        profile_name,
-    )
+    if profile_client is None or client_id is None:
+        return updated_ytcfg
+
+    updated_context = _get_innertube_context(updated_ytcfg)
+    _update_client(updated_context, profile_client)
     updated_ytcfg["INNERTUBE_CONTEXT"] = updated_context
     updated_ytcfg["INNERTUBE_CONTEXT_CLIENT_NAME"] = client_id
     client_version = profile_client.get("clientVersion")

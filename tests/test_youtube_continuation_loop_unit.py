@@ -71,10 +71,6 @@ def _stub_setup_boundaries(monkeypatch) -> None:
         lambda *_a, **_k: None,
     )
     monkeypatch.setattr(
-        "chat_downloader.sites.youtube.continuation._get_innertube_context",
-        lambda _ytcfg: {"client": {}},
-    )
-    monkeypatch.setattr(
         "chat_downloader.sites.youtube.continuation.polling_sleep",
         lambda _seconds: None,
     )

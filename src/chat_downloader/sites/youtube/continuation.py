@@ -34,7 +34,6 @@ from .client_context import (
     _auth_headers,
     _generate_headers,
     _get_innertube_context,
-    apply_request_profile_to_innertube_context,
     apply_request_profile_to_ytcfg,
 )
 from .client_requests_continuation import _get_continuation_info
@@ -165,15 +164,6 @@ def _latest_replay_action_offset_milliseconds(
         if offset is not None:
             latest_offset = max(latest_offset or 0, offset)
     return latest_offset
-
-
-def _profiled_innertube_context(
-    ytcfg: JSONDict,
-    profile_name: object,
-) -> JSONDict:
-    """Return an Innertube context adjusted for the active request profile."""
-    context = _get_innertube_context(ytcfg)
-    return apply_request_profile_to_innertube_context(context, profile_name)
 
 
 def _raise_if_api_error(yt_info: JSONDict) -> None:
@@ -409,7 +399,7 @@ class _ContinuationLoop:
 
         self._apply_session_headers(init_page)
 
-        innertube_context = _profiled_innertube_context(
+        innertube_context = _get_innertube_context(
             ytcfg,
             getattr(self.downloader, "_request_profile", None),
         )
@@ -541,9 +531,7 @@ class _ContinuationLoop:
             self.ytcfg,
             active_profile,
         )
-        self.ctx.innertube_context = _profiled_innertube_context(
-            self.ytcfg, active_profile
-        )
+        self.ctx.innertube_context = _get_innertube_context(self.ytcfg, active_profile)
         if active_profile == previous_profile:
             return True
         self._replace_api_headers()

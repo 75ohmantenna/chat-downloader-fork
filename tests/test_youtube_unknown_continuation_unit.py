@@ -56,11 +56,7 @@ class _Downloader:
 @pytest.fixture(autouse=True)
 def _stub_setup_boundaries(monkeypatch) -> None:
     returns(monkeypatch, "client_context._generate_sapisidhash_header", None)
-    for name, value in {
-        "_generate_headers": {},
-        "_get_innertube_context": {"client": {}},
-    }.items():
-        monkeypatch.setattr(continuation_module, name, lambda *_a, _v=value, **_k: _v)
+    returns(monkeypatch, "continuation._generate_headers", {})
     monkeypatch.setattr(continuation_module, "polling_sleep", lambda _seconds: None)
 
 

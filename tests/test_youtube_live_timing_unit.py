@@ -109,7 +109,6 @@ def serve(monkeypatch):
     returns(monkeypatch, "client_context._generate_sapisidhash_header", None)
     for name, value in {
         "_generate_headers": lambda *_a, **_k: {},
-        "_get_innertube_context": lambda _ytcfg: {"client": {}},
         "polling_sleep": lambda _seconds: None,
         "get_live_start_time_ms": lambda: _START_MS,
     }.items():

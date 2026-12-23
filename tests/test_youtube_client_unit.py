@@ -77,10 +77,12 @@ def test_get_innertube_context_normalizes_without_mutating_input() -> None:
         },
     }
     context = _yt_context._get_innertube_context(ytcfg)
-    assert context["client"]["hl"] == "en"
-    assert context["client"]["timeZone"] == "UTC"
-    assert context["client"]["utcOffsetMinutes"] == 0
-    assert context["client"]["visitorData"] == "visitor"
+    client = context["client"]
+    assert isinstance(client, dict)
+    assert client["hl"] == "en"
+    assert client["timeZone"] == "UTC"
+    assert client["utcOffsetMinutes"] == 0
+    assert client["visitorData"] == "visitor"
     assert ytcfg["INNERTUBE_CONTEXT"]["client"]["hl"] == "fr"
     assert ytcfg["INNERTUBE_CONTEXT"]["client"]["timeZone"] == "Europe/Paris"
 

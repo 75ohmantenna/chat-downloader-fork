@@ -63,7 +63,7 @@ BASELINE: dict[str, int] = {
     "sites/youtube/discovery.py": 4,
     "sites/youtube/video_metadata.py": 3,
     "sites/youtube/parsing/message_content_badges.py": 2,
-    "sites/youtube/client_context.py": 3,
+    "sites/youtube/client_context.py": 0,
     "sites/youtube/video_status.py": 5,
     "sites/youtube/discovery_playlists.py": 4,
     # Error/retry helpers retain one heterogeneous assembled-parameter boundary.

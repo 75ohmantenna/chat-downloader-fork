@@ -103,7 +103,7 @@ def _loop(downloader):
     return _ContinuationLoop(cast("Any", downloader), {}, {}, cast("Any", None))
 
 
-def _messages(owner, initial_info, **params):
+def _messages(owner, initial_info, *, config=None, **params):
     request = ChatRequest(
         **{
             "url": "https://www.youtube.com/watch?v=abc",
@@ -113,7 +113,14 @@ def _messages(owner, initial_info, **params):
         }
     )
     return _ContinuationLoop(
-        owner, initial_info, {"INNERTUBE_API_KEY": "key"}, request
+        owner,
+        initial_info,
+        {
+            "INNERTUBE_API_KEY": "key",
+            "INNERTUBE_CONTEXT": {"client": {"visitorData": "visitor"}},
+            **(config or {}),
+        },
+        request,
     ).run()
 
 
@@ -128,9 +135,6 @@ def polling(monkeypatch, _disable_youtube_poll_sleep):
     """Configure transport without replacing the continuation state machine."""
     _returns(monkeypatch, "_generate_headers", {})
     returns(monkeypatch, "client_context._generate_sapisidhash_header", None)
-    _returns(
-        monkeypatch, "_get_innertube_context", {"client": {"visitorData": "visitor"}}
-    )
     monkeypatch.delenv("CHAT_DOWNLOADER_CAPTURE_YOUTUBE_RESPONSES", raising=False)
     capture = _patch(monkeypatch, "capture_debug_sample", Mock())
     monkeypatch.setattr("chat_downloader.redaction.capture_debug_sample", capture)
@@ -490,17 +494,16 @@ def test_chat_iteration_updates_headers_and_handles_no_actions(monkeypatch, poll
 )
 @pytest.mark.parametrize("bootstrap_tracking", [False, True])
 def test_continuation_tracking_reaches_next_request_but_not_logs(
-    monkeypatch, polling, caplog, kind, field, bootstrap_tracking
+    polling, caplog, kind, field, bootstrap_tracking
 ):
     caplog.set_level("DEBUG")
     tracking = "PRIVATE_CLICK_TRACKING_VALUE"
     bootstrap_value = "PRIVATE_BOOTSTRAP_TRACKING_VALUE"
+    config = {}
     if bootstrap_tracking:
-        _returns(
-            monkeypatch,
-            "_get_innertube_context",
-            {"clickTracking": {"clickTrackingParams": bootstrap_value}},
-        )
+        config["INNERTUBE_CONTEXT"] = {
+            "clickTracking": {"clickTrackingParams": bootstrap_value}
+        }
     polling.fetch.side_effect = [
         _response(
             [],
@@ -515,7 +518,7 @@ def test_continuation_tracking_reaches_next_request_but_not_logs(
         _response([]),
     ]
 
-    assert list(_messages(polling.downloader, _video_info())) == []
+    assert list(_messages(polling.downloader, _video_info(), config=config)) == []
     requests = [request.kwargs["json"] for request in polling.fetch.call_args_list]
     fallback = {"clickTrackingParams": bootstrap_value} if bootstrap_tracking else None
     assert [request["context"].get("clickTracking") for request in requests] == [

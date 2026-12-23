@@ -154,10 +154,6 @@ def test_continuation_loop_bounded_profile_fallbacks(monkeypatch, caplog) -> Non
         "chat_downloader.sites.youtube.continuation._ContinuationLoop._attempt_profile_fallback",
         fake_fallback,
     )
-    monkeypatch.setattr(
-        "chat_downloader.sites.youtube.continuation._profiled_innertube_context",
-        lambda *_a, **_kw: {"client": {}},
-    )
 
     with pytest.raises(IncompleteContinuationError, match="repeated"):
         list(
