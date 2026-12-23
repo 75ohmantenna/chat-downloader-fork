@@ -8,10 +8,11 @@ import hashlib
 import json
 from copy import deepcopy
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
-from chat_downloader import run
+from chat_downloader import debugging, run
 from chat_downloader.sites.filters import MessageFilter, TimeRangeFilter
 from chat_downloader.sites.youtube.constants_message import _MESSAGE_GROUPS
 from chat_downloader.sites.youtube.continuation_helpers import ContinuationLoopState
@@ -21,6 +22,7 @@ from chat_downloader.sites.youtube.message_pipeline import (
     process_pipeline_action,
 )
 from chat_downloader.sites.youtube.parsing.actions_router import (
+    is_known_ignored_action,
     iter_action_occurrences,
     process_action,
 )
@@ -155,6 +157,34 @@ def test_singular_parsers_reject_multi_inner_input_instead_of_losing_siblings():
         process_action(action)
     with pytest.raises(ValueError, match="iter_action_occurrences"):
         process_pipeline_action(action, 0, MessageFilter(_MESSAGE_GROUPS), None)
+
+
+def test_pipeline_rejects_siblings_before_offset_diagnostics(monkeypatch):
+    action = _raw_actions(_payload())[0]
+    action["replayChatItemAction"]["videoOffsetTimeMsec"] = "invalid"
+    debug = Mock(wraps=debugging.debug_log)
+    monkeypatch.setattr(
+        "chat_downloader.sites.youtube.parsing.actions_router.debug_log", debug
+    )
+
+    with debugging.scoped_testing_mode(debugging.TestingModes.EXIT_ON_DEBUG):
+        with pytest.raises(ValueError, match="iter_action_occurrences"):
+            is_known_ignored_action(action)
+        with pytest.raises(ValueError, match="iter_action_occurrences"):
+            process_pipeline_action(action, 0, MessageFilter(_MESSAGE_GROUPS), None)
+        debug.assert_not_called()
+        with pytest.raises(debugging.TestingException):
+            process_action(action)
+
+    debug.reset_mock()
+    with (
+        debugging.scoped_testing_mode(debugging.TestingModes.NONE),
+        pytest.raises(ValueError, match="iter_action_occurrences"),
+    ):
+        process_action(action)
+    debug.assert_called_once_with(
+        "Invalid replay video offset", {"videoOffsetTimeMsec": "invalid"}
+    )
 
 
 @pytest.mark.parametrize("action", [{}, {"clickTrackingParams": "synthetic"}])

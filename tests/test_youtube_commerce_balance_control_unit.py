@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from copy import deepcopy
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import pytest
@@ -26,6 +27,9 @@ from chat_downloader.sites.youtube.parsing.actions_router import (
     process_action,
 )
 from tests.youtube_third_helpers import http_response, item_action, response, video_info
+
+if TYPE_CHECKING:
+    from chat_downloader.utils.json_types import JSONDict
 
 FIXTURE = (
     Path(__file__).parent
@@ -197,6 +201,66 @@ def test_missing_control_fields_remain_unparsed(path):
     assert not is_known_ignored_action(action)
     result = process_pipeline_action(action, 0, _filter(), None)
     assert result.non_emission_reason is NonEmissionReason.UNPARSED_ACTION
+
+
+@pytest.mark.parametrize("replay", [False, True])
+@pytest.mark.parametrize("tracking_first", [False, True])
+@pytest.mark.parametrize(
+    ("leading_key", "reason"),
+    [
+        (
+            "liveChatReportModerationStateCommand",
+            NonEmissionReason.KNOWN_IGNORED_ACTION,
+        ),
+        ("elementsCommand", NonEmissionReason.UNPARSED_ACTION),
+        ("addChatItemAction", None),
+    ],
+)
+def test_first_nontracking_key_decides_control_handling(
+    monkeypatch, leading_key, reason, tracking_first, replay
+):
+    balance = _control()
+    tracking = {"clickTrackingParams": balance.pop("clickTrackingParams")}
+    ignored = {"liveChatReportModerationStateCommand": {}}
+    if leading_key == "elementsCommand":
+        payload = balance | ignored
+    elif leading_key == "addChatItemAction":
+        payload = _text() | balance
+    else:
+        payload = ignored | balance
+    item = tracking | payload if tracking_first else payload | tracking
+    action: JSONDict = (
+        {"replayChatItemAction": {"videoOffsetTimeMsec": "1000", "actions": [item]}}
+        if replay
+        else item
+    )
+    before = deepcopy(action)
+    sample = Mock()
+    monkeypatch.setattr(
+        "chat_downloader.sites.youtube.parsing.actions_router.capture_debug_sample",
+        sample,
+    )
+
+    assert is_known_ignored_action(action) is (
+        reason is NonEmissionReason.KNOWN_IGNORED_ACTION
+    )
+    result = process_pipeline_action(action, 0, _filter(), None)
+    assert action == before
+    assert result.non_emission_reason is reason
+    if reason is None:
+        assert result.message is not None
+        assert result.message["message_id"] == "neighbor"
+    if reason is NonEmissionReason.UNPARSED_ACTION:
+        parsed: JSONDict = {"action_type": "elements"}
+        if replay:
+            parsed["time_in_seconds"] = 1.0
+        sample.assert_called_once()
+        assert sample.call_args.args == (
+            "youtube-unknown-action-elementsCommand",
+            {"action": payload, "parsed_data": parsed},
+        )
+    else:
+        sample.assert_not_called()
 
 
 def test_nested_replay_wrappers_remain_unparsed_and_sampled(monkeypatch):

@@ -149,19 +149,16 @@ def _unwrap_replay_action(action: JSONDict) -> JSONDict:
     return inner if isinstance(inner, dict) else {}
 
 
-def _get_action_type(action: JSONDict) -> str | None:
-    """Return the routed action key without mutating tracking metadata."""
-    unwrapped_action = _unwrap_replay_action(action)
-    return next(
-        (key for key in unwrapped_action if key != "clickTrackingParams"),
-        None,
-    )
-
-
 def is_known_ignored_action(action: JSONDict) -> bool:
-    """Return whether *action* is an explicitly ignored control action."""
-    return _get_action_type(action) in _KNOWN_IGNORE_ACTION_TYPES or (
-        _is_commerce_balance_control(_unwrap_replay_action(action))
+    """Return whether one live or replay occurrence is an ignored control."""
+    return _is_ignored_control(_unwrap_replay_action(action))
+
+
+def _is_ignored_control(action: JSONDict) -> bool:
+    """Classify an unwrapped action by its first non-tracking key."""
+    action_type = next((key for key in action if key != "clickTrackingParams"), None)
+    return action_type in _KNOWN_IGNORE_ACTION_TYPES or (
+        action_type == "elementsCommand" and _is_commerce_balance_control(action)
     )
 
 
@@ -229,10 +226,7 @@ def process_action(
             *handler(action, original_action_type, data, offset),
             replay_offset=replay_time,
         )
-    if (
-        original_action_type in _KNOWN_IGNORE_ACTION_TYPES
-        or _is_commerce_balance_control(action)
-    ):
+    if _is_ignored_control(action):
         return None
     capture_debug_sample(
         f"youtube-unknown-action-{original_action_type}",
