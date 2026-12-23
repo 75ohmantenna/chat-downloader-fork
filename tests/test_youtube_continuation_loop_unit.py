@@ -15,61 +15,15 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from types import SimpleNamespace
-from typing import Any, cast
 
 import pytest
 
 from chat_downloader.errors import IncompleteContinuationError, NoChatReplay
-from chat_downloader.models import ChatRequest
-from chat_downloader.sites.youtube.continuation import _ContinuationLoop
-
-
-class _DummyDownloader:
-    def __init__(self) -> None:
-        self.session = SimpleNamespace(headers={})
-        self._session_post = object()
-        self._request_profile = "youtube_web"
-        self._auto_profile_fallback = True
-
-    def update_session_headers(self, headers: dict[str, str]) -> None:
-        self.session.headers.update(headers)
-
-    def replace_session_headers(self, headers, managed_names) -> None:
-        for name in managed_names:
-            self.session.headers.pop(name, None)
-        self.update_session_headers(headers)
-
-    def apply_request_profile(self, profile_name: str) -> bool:
-        self._request_profile = profile_name
-        return True
-
-
-def _make_loop(message_groups: list[str] | None = None) -> _ContinuationLoop:
-    return _ContinuationLoop(
-        cast("Any", _DummyDownloader()),
-        {"continuation_info": {"Live chat": "token"}, "status": "live"},
-        {"INNERTUBE_API_KEY": "key"},
-        ChatRequest(
-            url="https://www.youtube.com/watch?v=abc",
-            chat_type="live",
-            message_groups=message_groups or ["messages"],
-            max_attempts=2,
-            retry_timeout=0,
-        ),
-    )
+from tests.youtube_third_helpers import live_loop
 
 
 @pytest.fixture(autouse=True)
-def _stub_setup_boundaries(monkeypatch) -> None:
-    """Fake only the network/auth boundaries; keep parse/advance real."""
-    monkeypatch.setattr(
-        "chat_downloader.sites.youtube.continuation._generate_headers",
-        lambda *_a, **_k: {},
-    )
-    monkeypatch.setattr(
-        "chat_downloader.sites.youtube.client_context._generate_sapisidhash_header",
-        lambda *_a, **_k: None,
-    )
+def _disable_polling_sleep(monkeypatch) -> None:
     monkeypatch.setattr(
         "chat_downloader.sites.youtube.continuation.polling_sleep",
         lambda _seconds: None,
@@ -88,7 +42,7 @@ def test_run_defers_requests_until_iterated(monkeypatch) -> None:
         "chat_downloader.sites.youtube.continuation._get_continuation_info", fetch
     )
 
-    messages = _make_loop(message_groups=["engagement"]).run()
+    messages = live_loop(message_groups=["engagement"]).run()
 
     assert isinstance(messages, Generator)
     assert requests == []
@@ -111,7 +65,7 @@ def test_run_yields_chat_ended_on_clean_live_end(monkeypatch) -> None:
         },
     )
 
-    messages = list(_make_loop(message_groups=["engagement"]).run())
+    messages = list(live_loop(message_groups=["engagement"]).run())
 
     assert messages == [
         {
@@ -132,7 +86,7 @@ def test_run_omits_chat_ended_when_group_not_requested(monkeypatch) -> None:
     )
 
     # Default "messages" group does not include chat_ended (engagement group).
-    assert list(_make_loop().run()) == []
+    assert list(live_loop().run()) == []
 
 
 def test_run_raises_incomplete_when_live_chat_continuation_missing(
@@ -145,7 +99,7 @@ def test_run_raises_incomplete_when_live_chat_continuation_missing(
     )
 
     with pytest.raises(IncompleteContinuationError):
-        list(_make_loop().run())
+        list(live_loop().run())
 
 
 def test_real_request_and_action_loop_share_capture_diagnostics(monkeypatch):
@@ -156,7 +110,7 @@ def test_real_request_and_action_loop_share_capture_diagnostics(monkeypatch):
     monkeypatch.setattr(
         "chat_downloader.sites.youtube.live_timing.time_ns", lambda: 1_500_000_000
     )
-    loop = _make_loop()
+    loop = live_loop()
     loop.downloader._session_post = lambda *_a, **_k: SimpleNamespace(
         status_code=200,
         text="",
@@ -209,7 +163,7 @@ def test_real_request_and_action_loop_share_capture_diagnostics(monkeypatch):
 def test_real_request_retries_invalid_structure_before_clean_end(
     make_fake_http_response, invalid
 ) -> None:
-    loop = _make_loop(message_groups=["engagement"])
+    loop = live_loop(message_groups=["engagement"])
     responses = iter(
         [
             invalid,
@@ -234,7 +188,7 @@ def test_real_request_retries_invalid_structure_before_clean_end(
 def test_real_request_recovers_empty_responses_with_next_profile(
     make_fake_http_response,
 ) -> None:
-    loop = _make_loop(message_groups=["engagement"])
+    loop = live_loop(message_groups=["engagement"])
     profiles = []
 
     def post(*_args, **_kwargs):
@@ -261,7 +215,7 @@ def test_real_request_recovers_empty_responses_with_next_profile(
 def test_real_request_invalid_structure_exhausts_without_false_completion(
     make_fake_http_response, fallback
 ) -> None:
-    loop = _make_loop(message_groups=["engagement"])
+    loop = live_loop(message_groups=["engagement"])
     loop.downloader._auto_profile_fallback = fallback
     profiles = []
 
@@ -297,7 +251,7 @@ def test_real_request_invalid_structure_exhausts_without_false_completion(
 def test_real_request_terminal_api_error_does_not_retry_or_switch_profiles(
     make_fake_http_response,
 ) -> None:
-    loop = _make_loop(message_groups=["engagement"])
+    loop = live_loop(message_groups=["engagement"])
     profiles = []
 
     def post(*_args, **_kwargs):

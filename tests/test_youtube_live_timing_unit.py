@@ -10,7 +10,6 @@ import json
 import re
 from copy import deepcopy
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -26,7 +25,7 @@ from chat_downloader.sites.youtube.live_timing import (
     LIVE_TIMING_FIELDS,
     LiveTimingDiagnostics,
 )
-from tests.youtube_third_helpers import http_response, response, returns, video_info
+from tests.youtube_third_helpers import Downloader, http_response, response, video_info
 
 _FIXTURES = Path(__file__).parent / "fixtures/youtube/live_events"
 _START_MS = 1_780_978_150_000
@@ -69,29 +68,9 @@ def _next(token: str) -> list[dict[str, Any]]:
     return [{"invalidationContinuationData": {"continuation": token, "timeoutMs": 1}}]
 
 
-class _Downloader:
-    def __init__(self) -> None:
-        self.session = SimpleNamespace(headers={})
-        self._session_post = object()
-        self._request_profile = "youtube_web"
-        self._auto_profile_fallback = True
-
-    def update_session_headers(self, headers: dict[str, str]) -> None:
-        self.session.headers.update(headers)
-
-    def replace_session_headers(self, headers, managed_names) -> None:
-        for name in managed_names:
-            self.session.headers.pop(name, None)
-        self.update_session_headers(headers)
-
-    def apply_request_profile(self, profile_name: str) -> bool:
-        self._request_profile = profile_name
-        return True
-
-
 def _loop(**request: Any) -> _ContinuationLoop:
     return _ContinuationLoop(
-        cast("Any", _Downloader()),
+        cast("Any", Downloader()),
         {"continuation_info": {"Live chat": "first-token"}, "status": "live"},
         {"INNERTUBE_API_KEY": "key"},
         ChatRequest(
@@ -106,9 +85,7 @@ def _loop(**request: Any) -> _ContinuationLoop:
 @pytest.fixture
 def serve(monkeypatch):
     """Serve controlled responses and receipt clocks through the real loop."""
-    returns(monkeypatch, "client_context._generate_sapisidhash_header", None)
     for name, value in {
-        "_generate_headers": lambda *_a, **_k: {},
         "polling_sleep": lambda _seconds: None,
         "get_live_start_time_ms": lambda: _START_MS,
     }.items():
@@ -335,7 +312,7 @@ def test_live_start_time_does_not_seed_the_polling_offset(serve) -> None:
 def test_replay_captures_publish_no_live_timing(serve) -> None:
     serve([response()], [1])
     loop = _ContinuationLoop(
-        cast("Any", _Downloader()),
+        cast("Any", Downloader()),
         {"continuation_info": {"Live chat replay": "token"}, "status": "past"},
         {"INNERTUBE_API_KEY": "key"},
         ChatRequest(url="https://www.youtube.com/watch?v=abc", start_time=10),

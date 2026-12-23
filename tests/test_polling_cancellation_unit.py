@@ -94,11 +94,6 @@ def test_youtube_poll_wait_cancellation_prevents_another_request(monkeypatch):
     )
     downloader = Downloader()
     downloader._session_post = post
-    monkeypatch.setattr(continuation, "_generate_headers", lambda *_: {})
-    monkeypatch.setattr(
-        "chat_downloader.sites.youtube.client_context._generate_sapisidhash_header",
-        lambda *_: None,
-    )
     monkeypatch.setattr(continuation, "polling_sleep", sleep)
     source = TimedGenerator(
         continuation._ContinuationLoop(

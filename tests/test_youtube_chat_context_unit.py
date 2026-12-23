@@ -40,16 +40,10 @@ def _loop(owner=None, info=None, config=None, **params):
     )
 
 
-def _patch_http(monkeypatch, *, headers=None):
-    returns(monkeypatch, "continuation._generate_headers", headers or {})
-    returns(monkeypatch, "client_context._generate_sapisidhash_header", None)
-
-
 @pytest.mark.parametrize(
     ("status", "endpoint"), [("live", "live_chat"), ("past", "live_chat_replay")]
 )
-def test_context_replay_url(monkeypatch, status, endpoint):
-    _patch_http(monkeypatch)
+def test_context_replay_url(status, endpoint):
     ctx = _loop(info=video_info(status), chat_type="live")._build_context()
     assert ctx.is_replay is (status == "past")
     assert endpoint in ctx.continuation_url
@@ -57,8 +51,7 @@ def test_context_replay_url(monkeypatch, status, endpoint):
     assert "testkey" in ctx.continuation_url
 
 
-def test_context_selects_label_not_insertion_order(monkeypatch):
-    _patch_http(monkeypatch)
+def test_context_selects_label_not_insertion_order():
     info = {
         "continuation_info": {"Live chat": "live-token", "Top chat": "top-token"},
         "status": "live",
@@ -69,7 +62,6 @@ def test_context_selects_label_not_insertion_order(monkeypatch):
 
 
 def test_replay_diagnostics_report_the_selected_continuation_label(monkeypatch):
-    _patch_http(monkeypatch)
     labels = {"Live chat replay": "live-token", "Top chat": "top-token"}
 
     def select(available, *, chat_type, is_replay):
@@ -87,8 +79,7 @@ def test_replay_diagnostics_report_the_selected_continuation_label(monkeypatch):
     assert loop.diagnostics["chat_view"] == "Top chat replay"
 
 
-def test_context_applies_profile(monkeypatch):
-    _patch_http(monkeypatch)
+def test_context_applies_profile():
     owner = Downloader()
     owner._request_profile = "youtube_android"
     config = {
@@ -133,9 +124,8 @@ def test_malformed_context_uses_profile_selected_during_header_setup(monkeypatch
 @pytest.mark.parametrize("view", ["live", "top"])
 @pytest.mark.parametrize("profile", ["youtube_web", "youtube_android", "youtube_ios"])
 def test_view_diagnostics_follow_replay_mode_without_changing_selected_token(
-    monkeypatch, status, view, profile
+    status, view, profile
 ):
-    _patch_http(monkeypatch)
     replay = status in {"past", "was_live", "post_live"}
     suffix = " replay" if profile == "youtube_web" and replay else ""
     label = f"{view.title()} chat{suffix}"
@@ -168,10 +158,7 @@ def test_view_diagnostics_follow_replay_mode_without_changing_selected_token(
         ),
     ],
 )
-def test_context_rejects_missing_chat_or_unknown_group(
-    monkeypatch, info, params, error, match
-):
-    _patch_http(monkeypatch)
+def test_context_rejects_missing_chat_or_unknown_group(info, params, error, match):
     with pytest.raises(error, match=match):
         _loop(info=info, **params)._build_context()
 
@@ -187,10 +174,9 @@ def _filters(*, request=None, is_replay=False, start_time=None):
 
 
 @pytest.mark.parametrize("context", [False, True])
-def test_explicit_message_types_override_groups(monkeypatch, context):
+def test_explicit_message_types_override_groups(context):
     params = {"message_groups": ["messages"], "message_types": ["paid_message"]}
     if context:
-        _patch_http(monkeypatch)
         msg_filter = _loop(**params)._build_context().msg_filter
     else:
         msg_filter, _ = _filters(request=params)
@@ -312,7 +298,9 @@ def test_profile_recovery_rebuilds_an_isolated_request_context(
 
 
 def test_session_headers_replace_stale_auth_preserve_custom(monkeypatch):
-    _patch_http(monkeypatch, headers={"x-youtube-client-name": "1"})
+    returns(
+        monkeypatch, "continuation._generate_headers", {"x-youtube-client-name": "1"}
+    )
     owner = Downloader()
     owner.session.headers.update(
         {

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import logging
-from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock
 
@@ -29,34 +28,13 @@ from chat_downloader.sites.youtube.continuations import (
     parse_continuation_response,
 )
 from tests.core_third_helpers import restore_loggers
-from tests.youtube_third_helpers import item_action, returns
+from tests.youtube_third_helpers import Downloader, item_action
 
 _SECRETS = ("heartbeat-secret", "click-secret", "tracking-secret")
 
 
-class _Downloader:
-    def __init__(self) -> None:
-        self.session = SimpleNamespace(headers={})
-        self._request_profile = "youtube_web"
-        self._auto_profile_fallback = True
-
-    def update_session_headers(self, headers: dict[str, str]) -> None:
-        self.session.headers.update(headers)
-
-    def replace_session_headers(self, headers, managed_names) -> None:
-        for name in managed_names:
-            self.session.headers.pop(name, None)
-        self.update_session_headers(headers)
-
-    def apply_request_profile(self, profile_name: str) -> bool:
-        self._request_profile = profile_name
-        return True
-
-
 @pytest.fixture(autouse=True)
-def _stub_setup_boundaries(monkeypatch) -> None:
-    returns(monkeypatch, "client_context._generate_sapisidhash_header", None)
-    returns(monkeypatch, "continuation._generate_headers", {})
+def _disable_polling_sleep(monkeypatch) -> None:
     monkeypatch.setattr(continuation_module, "polling_sleep", lambda _seconds: None)
 
 
@@ -92,7 +70,7 @@ def _replay(token: str) -> dict[str, Any]:
 def _run_replay(make_fake_http_response, pages):
     """Return messages, requested (profile, token) pairs, and the loop."""
     loop = _ContinuationLoop(
-        cast("Any", _Downloader()),
+        cast("Any", Downloader()),
         {"continuation_info": {"Live chat replay": "token-1"}, "status": "past"},
         {"INNERTUBE_API_KEY": "key"},
         ChatRequest(

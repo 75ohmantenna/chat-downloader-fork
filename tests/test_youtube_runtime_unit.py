@@ -133,8 +133,6 @@ def _disable_youtube_poll_sleep(monkeypatch):
 @pytest.fixture
 def polling(monkeypatch, _disable_youtube_poll_sleep):
     """Configure transport without replacing the continuation state machine."""
-    _returns(monkeypatch, "_generate_headers", {})
-    returns(monkeypatch, "client_context._generate_sapisidhash_header", None)
     monkeypatch.delenv("CHAT_DOWNLOADER_CAPTURE_YOUTUBE_RESPONSES", raising=False)
     capture = _patch(monkeypatch, "capture_debug_sample", Mock())
     monkeypatch.setattr("chat_downloader.redaction.capture_debug_sample", capture)

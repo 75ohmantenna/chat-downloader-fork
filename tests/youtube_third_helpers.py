@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from http.cookiejar import CookieJar
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import Mock
+
+from chat_downloader.models import ChatRequest
+from chat_downloader.sites.youtube.continuation import _ContinuationLoop
 
 
 def wrap(path, value):
@@ -64,7 +69,7 @@ def http_response(status_code=200, payload=None, text=""):
 
 class Downloader:
     def __init__(self):
-        self.session = SimpleNamespace(headers={})
+        self.session = SimpleNamespace(headers={}, cookies=CookieJar())
         self._session_post = object()
         self.header_updates = []
         self.applied_profiles = []
@@ -84,3 +89,18 @@ class Downloader:
         self.applied_profiles.append(profile_name)
         self._request_profile = profile_name
         return True
+
+
+def live_loop(message_groups: list[str] | None = None) -> _ContinuationLoop:
+    return _ContinuationLoop(
+        cast("Any", Downloader()),
+        {"continuation_info": {"Live chat": "token"}, "status": "live"},
+        {"INNERTUBE_API_KEY": "key"},
+        ChatRequest(
+            url="https://www.youtube.com/watch?v=abc",
+            chat_type="live",
+            message_groups=message_groups or ["messages"],
+            max_attempts=2,
+            retry_timeout=0,
+        ),
+    )
