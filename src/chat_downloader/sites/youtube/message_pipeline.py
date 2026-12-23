@@ -142,17 +142,22 @@ def process_pipeline_action(
     time_filter: TimeRangeFilter | None,
     paid_events: PaidEventCache | None = None,
 ) -> PipelineResult:
-    """Parse, validate/finalize, then type/group- and time-filter a raw API action.
+    """Parse, finalize and filter one raw API action.
 
-    process_action ignores unknown/ignored actions;
-    validate_and_finalize_message checks required fields and post-processes,
-    rejecting malformed messages. Paid-cache enrichment precedes both filters.
-    TimeRangeFilter.check ends the stream on "stop" even for excluded types;
-    type/group exclusions otherwise retain their diagnostic category.
+    Skip unparsed actions, known ignores and messages without a renderer type.
+    Reports of unknown renderers or keys do not by themselves prevent output.
+    Debug controls can interrupt processing.
+
+    Paid-cache enrichment precedes both filters. The time filter also checks
+    excluded types. A final stop takes priority over type or group exclusion,
+    which takes priority over a time skip. For a negative end time, a stop
+    becomes a skip if the wrapper offset is zero, the message time is absent
+    or that time plus the filter offset is zero or less.
 
     Args:
         action: One raw action occurrence; expand multi-inner replay wrappers first.
-        offset: Replay offset in seconds, passed to process_action.
+        offset: Clip start in seconds passed to action handlers, zero otherwise.
+            The replay wrapper supplies its own time separately.
         msg_filter: Message type/group inclusion filter.
         time_filter: Optional range filter; None for live streams.
         paid_events: Optional per-run cache enriching sparse paid tickers.

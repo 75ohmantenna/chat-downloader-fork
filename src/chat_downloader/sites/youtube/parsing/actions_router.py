@@ -190,7 +190,8 @@ def process_action(
     Args:
         action: One raw action occurrence, optionally in a single-inner replay
             wrapper. Tracking metadata and the provider payload are not mutated.
-        offset: Replay or clip offset in seconds.
+        offset: Clip start in seconds passed to action handlers, zero otherwise.
+            The replay wrapper supplies its own time separately.
 
     Raises:
         ValueError: A replay wrapper contains multiple inner actions. Expand it

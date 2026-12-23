@@ -564,17 +564,24 @@ one response to reach the requested offset. Those pages must still advance the
 continuation token or their greatest replay offset; repeated stale responses
 eventually trigger the bounded no-progress guard.
 
-The end boundary applies to valid timed messages even when their message type
-is excluded. An empty paid-only window therefore stops at `end_time` rather
-than scanning until a paid event appears. Paid-cache enrichment still precedes
-both filters. For negative end times, the downloader keeps reading the opening
-preroll until a positive replay offset or the provider's end marker. YouTube can
-send a zero-offset replay notice before messages with negative offsets.
+The end boundary is inclusive. A message past it normally stops retrieval
+even if its type is excluded, so an empty paid-only window can end without
+waiting for a paid event. The filter treats a missing `time_in_seconds` as
+zero before adding the clip start, if any. Paid-cache enrichment precedes
+both filters.
 
-Replay wrappers are expanded into every inner action in source order before
-filtering. Each occurrence inherits the wrapper's valid timing and has its own
-filter outcome and diagnostic count; repeated records are not deduplicated.
-Malformed siblings count as parsing loss without discarding later valid siblings.
+YouTube can send a zero-offset replay notice before negative preroll messages.
+For a negative end time, the downloader skips a message that would stop the
+replay if its wrapper offset is zero, its time is missing or its time is zero
+or less. A positive display time with no valid wrapper offset can stop the
+replay. A negative clip-relative end is handled separately as described above.
+
+Replay wrappers expand one inner action at a time in source order. Each
+sibling reached inherits the wrapper's valid timing and counts separately in
+diagnostics, including the one that stops retrieval. Repeated records are
+not deduplicated. Unparsed siblings, including tracking metadata alone, and
+messages missing a renderer type count as parsing loss. Neither prevents
+processing later siblings.
 Processing does not mutate raw response actions, preserving replay-page identity.
 The singular `process_action` and `process_pipeline_action` helpers reject
 multi-inner wrappers; direct consumers can expand them with
@@ -589,17 +596,25 @@ message's displayed time, including during checkpointed captures. At the zero
 preroll floor, nested renderer display timing remains authoritative so signed
 negative paid and ticker items stay aligned. Malformed offsets fall back to
 the renderer's display timing instead of aborting the replay or replacing
-valid nested timing. Clip offsets are applied once after nested renderer timing
-is merged.
+valid nested timing.
 
-Replay records without a source `timestamp` expose a `timing` object with
-`offset_source: "provider_replay"`, `absolute_timestamp_available: false`, and
-`zero_offset_ambiguous`. The last field is true at offset zero because mobile
-responses may collapse preroll timing to that floor. Supplied positive offsets
-retain their precision. The downloader preserves absent timestamps rather than
-deriving an absolute timestamp from the broadcast start. One warning per
-retrieval explains this degradation, and `replay_timestamp_missing_count` and
-`replay_zero_offset_without_timestamp_count` count emitted affected records.
+Item parsing applies the clip offset once after merging nested renderer timing.
+Poll creation, update and close actions keep the wrapper time when supplied
+and do not generate `time_text`. The range filter still adds the clip start.
+For clips starting after zero, this can admit polls before the requested start
+or end retrieval early even when polls are excluded.
+
+An emitted replay message without a source `timestamp` receives `timing` only
+when `time_in_seconds` is a finite number, excluding booleans. The object sets
+`offset_source: "provider_replay"` and `absolute_timestamp_available: false`.
+Its `zero_offset_ambiguous` flag is true when the emitted time is zero after
+any clip adjustment. Mobile responses may collapse preroll timing to zero.
+The downloader leaves missing timestamps unset instead of deriving them from
+the broadcast start.
+
+With diagnostics enabled, the first such message per retrieval triggers a
+warning. `replay_timestamp_missing_count` counts messages given `timing` and
+`replay_zero_offset_without_timestamp_count` counts those at zero.
 These observations do not establish record loss or fail completion checks.
 
 Resume checkpoints retain signed replay offsets. A negative resume boundary
@@ -735,9 +750,9 @@ fixture keeps both shapes with placeholder identity and tracking values.
 
 Mobile response logging identifiers are not original-message timestamps.
 Mobile messages therefore omit `timestamp` when the provider supplies only a
-logging identifier; replay offsets remain available in `time_in_seconds` and
-`time_text`. Classic renderer timestamps are unchanged. A live message without a
-source timestamp records a separate
+logging identifier. When replay timing is available, `time_in_seconds` holds
+the numeric offset. `time_text` is optional. Classic renderer timestamps are
+unchanged. A live message without a source timestamp records a separate
 `received_timestamp` in UTC microseconds for its continuation batch. This is
 receipt time, including for initial backlog records, and does not establish the
 original event time or a replay offset. Default live TXT and stdout render it
