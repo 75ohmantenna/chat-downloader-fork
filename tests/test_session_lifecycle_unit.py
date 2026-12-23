@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+from contextlib import closing
 from typing import Any, NoReturn, cast
 from unittest.mock import MagicMock
 
 import pytest
 
 from chat_downloader import ChatDownloader
-from chat_downloader.errors import InvalidParameter
+from chat_downloader.errors import CookieError, InvalidParameter
 from chat_downloader.sites.base import BaseChatDownloader
 
 
@@ -39,6 +41,26 @@ def test_downloader_reuses_overwrites_and_replaces_closed_sessions() -> None:
     third = downloader.create_session(_FakeSite)
     assert third is not second
     assert cast("_FakeSite", third).instance_id == 3
+
+
+def test_failed_session_creation_logs_an_attempt(tmp_path, caplog) -> None:
+    missing = tmp_path / "missing.txt"
+    with (
+        closing(ChatDownloader(cookies=str(missing), proxy="")) as downloader,
+        caplog.at_level(logging.DEBUG, logger="chat_downloader"),
+    ):
+        with pytest.raises(CookieError) as error:
+            downloader.create_session(_FakeSite)
+
+        assert str(error.value) == f'The file "{missing}" could not be found.'
+        assert downloader.get_session(_FakeSite) is None
+
+    assert [
+        record.message
+        for record in caplog.records
+        if record.levelno == logging.DEBUG
+        and record.message.endswith("_FakeSite session.")
+    ] == ["Creating _FakeSite session."]
 
 
 def test_downloader_rejects_same_name_different_site_class() -> None:

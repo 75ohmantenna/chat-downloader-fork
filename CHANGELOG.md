@@ -13,6 +13,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 The following messages changed. Check any log filters that match their exact
 wording.
 
+- Describe session creation in debug logs as an attempt because setup can
+  still fail.
 - Distinguish skipped duplicate outputs from initialized writers that the
   downloader keeps.
 - When a local proxy is selected with the cookies option, advise using only

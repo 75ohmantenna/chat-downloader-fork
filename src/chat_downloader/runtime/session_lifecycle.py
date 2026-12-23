@@ -123,7 +123,7 @@ class _SiteSessionPool:
                     f"overwrite: {error}",
                 )
 
-        log("debug", f"Created {session_name} session.")
+        log("debug", f"Creating {session_name} session.")
         session = chat_downloader_class(**self.config.as_dict())
         self.sessions[session_name] = session
         for cookie in self._cookie_jar:
