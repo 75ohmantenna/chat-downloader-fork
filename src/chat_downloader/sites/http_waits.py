@@ -65,7 +65,12 @@ class _DeadlineRetry(Retry):
 
 
 def configure_retry(retry: Retry) -> Retry:
-    """Copy supported retry state without mutating caller-shared Retry objects."""
+    """Prepare a bounded retry policy without mutating the input.
+
+    Keep `_DeadlineRetry` unchanged. For a plain `Retry`, return the input
+    if `total == 0` and otherwise shallow-copy it as `_DeadlineRetry`.
+    Reject all other classes, even when `total == 0`.
+    """
     if type(retry) is _DeadlineRetry:
         return retry
     if type(retry) is not Retry:

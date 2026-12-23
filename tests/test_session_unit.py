@@ -570,7 +570,7 @@ def test_youtube_profile_context_detaches_existing_client() -> None:
     assert context == {"client": {"hl": "fr", "extra": ["original"]}}
 
 
-def test_youtube_profile_context_without_client_fields_is_returned_copied() -> None:
+def test_youtube_profile_context_returns_original_without_profile() -> None:
     original: JSONDict = {"client": {"visitorData": "v"}}
     result = apply_request_profile_to_innertube_context(original, None)
     assert result == original

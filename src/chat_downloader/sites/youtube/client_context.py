@@ -140,7 +140,10 @@ def apply_request_profile_to_innertube_context(
     context: JSONDict,
     profile_name: object,
 ) -> JSONDict:
-    """Apply request-profile client fields to a copied Innertube context."""
+    """Apply the profile's client preset to a deep copy of the context.
+
+    Return the original context if the profile has no client preset.
+    """
     profile_client = _profile_client(profile_name)
     if profile_client is None:
         return context
