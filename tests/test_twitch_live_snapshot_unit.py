@@ -5,36 +5,27 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, cast
-from unittest.mock import patch
+from contextlib import closing
+from unittest.mock import Mock, patch
 
 import pytest
 
 from chat_downloader import debugging
-from chat_downloader.models import ChatRequest
 from chat_downloader.sites.twitch import irc_diagnostics, irc_transport
-from tests.twitch_third_helpers import irc_frame
+from tests.twitch_third_helpers import (
+    ScriptedIRC,
+    ScriptedLiveIRC,
+    irc_frame,
+    live_messages,
+    live_request,
+    stream_messages,
+)
 
 _SNAPSHOT_PREFIX = "Twitch IRC live snapshot:"
 
 
-class _ScriptedIRC:
-    def __init__(self, responses) -> None:
-        self.responses = iter(responses)
-        self.sent: list[str] = []
-
-    def recv(self, _buffer_size: int) -> bytes | None:
-        response = next(self.responses)
-        if isinstance(response, Exception):
-            raise response
-        return response.encode() if response is not None else None
-
-    def send_raw(self, message: str) -> None:
-        self.sent.append(message)
-
-
 def _drain(responses, times, diagnostics) -> list[str]:
-    """Run one scripted connection until its EOF triggers a reconnect."""
+    """Collect one receive loop until EOF signals a lost connection."""
     messages: list[str] = []
     with (
         patch.object(irc_transport.time, "monotonic", side_effect=times),
@@ -42,12 +33,7 @@ def _drain(responses, times, diagnostics) -> list[str]:
     ):
         messages.extend(
             item["message"]
-            for item in irc_transport.get_chat_messages_by_stream_id(
-                cast("Any", _ScriptedIRC([*responses, None])),
-                "example",
-                ChatRequest(url="https://www.twitch.tv/example"),
-                diagnostics=diagnostics,
-            )
+            for item in stream_messages(ScriptedIRC([*responses, None]), diagnostics)
         )
     return messages
 
@@ -121,15 +107,33 @@ def test_busy_stream_emits_elapsed_snapshots_without_changing_output(
 
 
 def test_snapshot_cadence_spans_reconnects(caplog) -> None:
-    diagnostics = irc_diagnostics._TwitchLiveDiagnostics()
+    first = ScriptedLiveIRC([irc_frame("id=1", text="first"), None])
+    # The next read lets the receive loop finish processing the second message.
+    second = ScriptedLiveIRC(
+        [irc_frame("id=2", text="second"), irc_frame("id=3", text="third")]
+    )
+    messages = live_messages(
+        request=live_request(max_attempts=2),
+        irc_factory=Mock(side_effect=[first, second]),
+    )
+    with patch.object(irc_transport, "time") as clock, closing(messages):
+        clock.monotonic.side_effect = [0.0, 50.0, 55.0, 61.0]
+        assert next(messages)["message"] == "first"
+        assert not first.closed
+        assert next(messages)["message"] == "second"
+        assert first.closed
+        assert not second.closed
+        assert next(messages)["message"] == "third"
 
-    _drain([irc_frame(text="first")], [0.0, 50.0], diagnostics)
-    diagnostics.increment("reconnect_count")
-    _drain([irc_frame(text="second")], [55.0, 61.0], diagnostics)
-
+    assert clock.monotonic.call_count == 4
+    assert second.closed
+    assert first.sent == second.sent == []
     [snapshot] = _snapshots(caplog)
-    assert _fields(snapshot)["elapsed_s"] == 61
-    assert _fields(snapshot)["reconnect_count"] == 1
+    fields = _fields(snapshot)
+    assert fields["elapsed_s"] == 61
+    assert fields["reconnect_count"] == 1
+    assert fields["parsed_irc_message_count"] == 2
+    assert fields["live_emitted_count"] == 2
 
 
 def test_snapshot_waits_for_receive_loop_anchor() -> None:

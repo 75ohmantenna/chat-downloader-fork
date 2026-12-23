@@ -22,14 +22,15 @@ from chat_downloader.errors import (
     VideoUnavailable,
     VideoUnplayable,
 )
-from chat_downloader.models import ChatRequest
 from chat_downloader.sites.twitch import (
     badge_client,
     graphql_client,
     irc_diagnostics,
     irc_transport,
 )
+from tests.twitch_third_helpers import ScriptedIRC as _FakeIRC
 from tests.twitch_third_helpers import irc_control, irc_frame
+from tests.twitch_third_helpers import stream_messages as _stream_messages
 
 
 def _privmsg(message_id: str, text: str) -> str:
@@ -799,35 +800,6 @@ def test_irc_stream_requires_crlf_on_the_wire(irc_socket, separator):
     assert diagnostics.summary["received_irc_frame_count"] == 1
     assert diagnostics.summary["keepalive_ping_received_count"] == 0
     assert diagnostics.summary["keepalive_pong_sent_count"] == 0
-
-
-class _FakeIRC:
-    def __init__(self, responses=(), *, send_error=None) -> None:
-        self.responses = iter(responses)
-        self.sent: list[str] = []
-        self.sent_before_recv: list[list[str]] = []
-        self.send_error = send_error
-
-    def recv(self, _buffer_size: int) -> bytes | None:
-        self.sent_before_recv.append(self.sent.copy())
-        response = next(self.responses)
-        if isinstance(response, Exception):
-            raise response
-        return response.encode() if response is not None else None
-
-    def send_raw(self, message: str) -> None:
-        if self.send_error is not None:
-            raise self.send_error
-        self.sent.append(message)
-
-
-def _stream_messages(irc, diagnostics=None):
-    return irc_transport.get_chat_messages_by_stream_id(
-        cast("Any", irc),
-        "example",
-        ChatRequest(url="https://www.twitch.tv/example"),
-        diagnostics=diagnostics,
-    )
 
 
 def test_join_confirmation_is_connection_specific_and_distinct_from_text(caplog):

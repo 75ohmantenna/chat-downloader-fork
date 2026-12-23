@@ -12,8 +12,10 @@ import pytest
 from chat_downloader.runtime.site_dispatch import select_manifest_diagnostics
 from chat_downloader.sites.proxy import SSLTransport, tls_socket_diagnostics
 from chat_downloader.sites.twitch import irc_diagnostics, irc_transport, live_service
-from tests.test_twitch_live_service_unit import _downloader, _live, _request
 from tests.twitch_third_helpers import irc_frame
+from tests.twitch_third_helpers import live_downloader as _downloader
+from tests.twitch_third_helpers import live_messages as _live
+from tests.twitch_third_helpers import live_request as _request
 
 
 @pytest.mark.parametrize("kind", [ssl.SSLSocket, SSLTransport])

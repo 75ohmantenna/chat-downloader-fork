@@ -1,21 +1,104 @@
 # SPDX-License-Identifier: MIT
 
-"""Wire payloads and offline parsing helpers shared by Twitch tests."""
+"""Wire payloads and offline chat helpers shared by Twitch tests."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import Mock
 
 from chat_downloader.models import ChatRequest
+from chat_downloader.sites.twitch import irc_transport, live_service
 from chat_downloader.sites.twitch.constants import MESSAGE_REGEX
 from chat_downloader.sites.twitch.parsing.messages import _parse_irc_item
 from chat_downloader.sites.twitch.replay_service import iter_vod_chat_messages
-from chat_downloader.sites.twitch.types import BadgeSet
+from chat_downloader.sites.twitch.types import BadgeCache, BadgeSet
 
 
 def chat_request(**overrides):
     return ChatRequest(
         **{"max_attempts": 2, "message_groups": ["messages"], **overrides}
+    )
+
+
+class ScriptedIRC:
+    """Read text, explicit EOF or exceptions and record outgoing commands."""
+
+    def __init__(self, responses=(), *, send_error=None) -> None:
+        self.responses = iter(responses)
+        self.sent: list[str] = []
+        self.sent_before_recv: list[list[str]] = []
+        self.send_error = send_error
+
+    def recv(self, _buffer_size: int) -> bytes | None:
+        self.sent_before_recv.append(self.sent.copy())
+        response = next(self.responses)
+        if isinstance(response, Exception):
+            raise response
+        return response.encode() if response is not None else None
+
+    def send_raw(self, message: str) -> None:
+        if self.send_error is not None:
+            raise self.send_error
+        self.sent.append(message)
+
+
+class ScriptedLiveIRC(ScriptedIRC):
+    """Support live setup and track closure across reconnects."""
+
+    def __init__(self, responses: list[str | None]) -> None:
+        super().__init__(responses)
+        self.closed = False
+
+    def set_timeout(self, _timeout: float) -> None:
+        pass
+
+    def join_channel(self, _channel: str) -> None:
+        pass
+
+    def close_connection(self) -> None:
+        self.closed = True
+
+
+def stream_messages(irc, diagnostics=None):
+    return irc_transport.get_chat_messages_by_stream_id(
+        cast("Any", irc),
+        "example",
+        ChatRequest(url="https://www.twitch.tv/example"),
+        diagnostics=diagnostics,
+    )
+
+
+def live_downloader(**overrides):
+    return SimpleNamespace(
+        **{
+            "badge_cache": BadgeCache(),
+            "_update_badge_info": Mock(),
+            "retry": Mock(),
+            **overrides,
+        }
+    )
+
+
+def live_request(**overrides):
+    return chat_request(
+        **{
+            "url": "https://www.twitch.tv/example",
+            "max_attempts": 1,
+            "retry_timeout": 0,
+            "interruptible_retry": False,
+            **overrides,
+        }
+    )
+
+
+def live_messages(downloader=None, request=None, **kwargs):
+    return live_service.iter_stream_chat_messages(
+        cast("Any", downloader or live_downloader()),
+        "example",
+        request or live_request(),
+        **kwargs,
     )
 
 

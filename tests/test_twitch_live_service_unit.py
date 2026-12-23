@@ -22,30 +22,11 @@ from chat_downloader.sites.twitch.types import (
     BadgeCache,
     BadgeSet,
 )
-from tests.twitch_third_helpers import chat_request, irc_frame, parse_irc
-
-
-def _downloader(**overrides):
-    return SimpleNamespace(
-        **{
-            "badge_cache": BadgeCache(),
-            "_update_badge_info": Mock(),
-            "retry": Mock(),
-            **overrides,
-        }
-    )
-
-
-def _request(**overrides):
-    return chat_request(
-        **{
-            "url": "https://www.twitch.tv/example",
-            "max_attempts": 1,
-            "retry_timeout": 0,
-            "interruptible_retry": False,
-            **overrides,
-        }
-    )
+from tests.twitch_third_helpers import ScriptedLiveIRC as _FakeIRC
+from tests.twitch_third_helpers import irc_frame, parse_irc
+from tests.twitch_third_helpers import live_downloader as _downloader
+from tests.twitch_third_helpers import live_messages as _live
+from tests.twitch_third_helpers import live_request as _request
 
 
 def _stream_downloader(*gql_effects):
@@ -96,15 +77,6 @@ def _message_generator(*effects):
     return cast("live_service._MessageGenerator", Mock(side_effect=side_effects))
 
 
-def _live(downloader=None, request=None, **kwargs):
-    return live_service.iter_stream_chat_messages(
-        cast("Any", downloader or _downloader()),
-        "example",
-        request or _request(),
-        **kwargs,
-    )
-
-
 def _run_live(downloader=None, request=None, **kwargs):
     kwargs.setdefault("irc_factory", _irc_factory())
     kwargs.setdefault("message_generator", _message_generator())
@@ -113,30 +85,6 @@ def _run_live(downloader=None, request=None, **kwargs):
 
 def _assert_summary(diagnostics, **expected):
     assert {key: diagnostics.summary[key] for key in expected} == expected
-
-
-class _FakeIRC:
-    def __init__(self, responses: list[str | None]) -> None:
-        self.responses = iter(
-            frame.encode() if frame is not None else None for frame in responses
-        )
-        self.closed = False
-        self.sent: list[str] = []
-
-    def recv(self, _buffer_size: int) -> bytes | None:
-        return next(self.responses)
-
-    def send_raw(self, message: str) -> None:
-        self.sent.append(message)
-
-    def set_timeout(self, _timeout: float) -> None:
-        pass
-
-    def join_channel(self, _channel: str) -> None:
-        pass
-
-    def close_connection(self) -> None:
-        self.closed = True
 
 
 @pytest.fixture
