@@ -28,7 +28,7 @@ from chat_downloader.sites.youtube.continuations import (
     parse_continuation_response,
 )
 from tests.core_third_helpers import restore_loggers
-from tests.youtube_third_helpers import Downloader, item_action
+from tests.youtube_third_helpers import Downloader, item_action, script_pages
 
 _SECRETS = ("heartbeat-secret", "click-secret", "tracking-secret")
 
@@ -67,7 +67,7 @@ def _replay(token: str) -> dict[str, Any]:
     return {"liveChatReplayContinuationData": {"continuation": token}}
 
 
-def _run_replay(make_fake_http_response, pages):
+def _run_replay(pages):
     """Return messages, requested (profile, token) pairs, and the loop."""
     loop = _ContinuationLoop(
         cast("Any", Downloader()),
@@ -80,16 +80,7 @@ def _run_replay(make_fake_http_response, pages):
             retry_timeout=0,
         ),
     )
-    responses = iter(pages)
-    requests: list[tuple[str, str]] = []
-
-    def post(*_args, **kwargs):
-        requests.append(
-            (loop.downloader._request_profile, kwargs["json"]["continuation"])
-        )
-        return make_fake_http_response(200, next(responses))
-
-    loop.downloader._session_post = post
+    requests = script_pages(loop, pages)
     messages = [message["message"] for message in loop.run()]
     return messages, requests, loop
 
@@ -106,11 +97,10 @@ def _reports(debug_log: Mock) -> list[tuple[Any, ...]]:
 
 
 def test_unknown_entry_without_token_is_reported_before_profile_fallback(
-    make_fake_http_response, debug_log
+    debug_log,
 ) -> None:
     heartbeat = _page([_text(1)], [{"heartbeat": {"timeoutMs": 5}}])
     messages, requests, loop = _run_replay(
-        make_fake_http_response,
         [
             heartbeat,
             heartbeat,
@@ -139,10 +129,9 @@ def test_unknown_entry_without_token_is_reported_before_profile_fallback(
 
 
 def test_unknown_entry_after_recognized_token_is_reported_and_skipped(
-    make_fake_http_response, debug_log
+    debug_log,
 ) -> None:
     messages, requests, _loop = _run_replay(
-        make_fake_http_response,
         [
             _page(
                 [_text(1)],
@@ -163,13 +152,10 @@ def test_unknown_entry_after_recognized_token_is_reported_and_skipped(
     assert details["selected"] is False
 
 
-def test_unknown_entry_with_selected_token_keeps_replay_going(
-    make_fake_http_response, debug_log
-) -> None:
+def test_unknown_entry_with_selected_token_keeps_replay_going(debug_log) -> None:
     future = {"futureReplayContinuationData": {"continuation": "token-2"}}
     seek = {"playerSeekContinuationData": {"continuation": "seek-token"}}
     messages, requests, _loop = _run_replay(
-        make_fake_http_response,
         [_page([_text(1)], [seek, future]), _page([_text(2)])],
     )
 
@@ -232,7 +218,7 @@ def test_reports_stop_after_the_run_key_limit(debug_log) -> None:
 
 
 def test_unknown_continuation_logs_and_samples_redact_tokens(
-    make_fake_http_response, tmp_path, monkeypatch, caplog
+    tmp_path, monkeypatch, caplog
 ) -> None:
     sample_dir = tmp_path / "samples"
     monkeypatch.setenv("CHAT_DOWNLOADER_CAPTURE_DEBUG_SAMPLES", "1")
@@ -249,7 +235,6 @@ def test_unknown_continuation_logs_and_samples_redact_tokens(
     with restore_loggers(), caplog.at_level(logging.DEBUG):
         debugging.set_log_level("debug")
         messages, _requests, _loop = _run_replay(
-            make_fake_http_response,
             [_page([_text(1)], [_replay("token-2"), heartbeat]), _page([_text(2)])],
         )
 

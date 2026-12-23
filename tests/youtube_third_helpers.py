@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+from collections import deque
 from http.cookiejar import CookieJar
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import Mock
+
+import pytest
 
 from chat_downloader.models import ChatRequest
 from chat_downloader.sites.youtube.continuation import _ContinuationLoop
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 def wrap(path, value):
@@ -89,6 +95,25 @@ class Downloader:
         self.applied_profiles.append(profile_name)
         self._request_profile = profile_name
         return True
+
+
+def script_pages(
+    loop: _ContinuationLoop, pages: Iterable[object]
+) -> list[tuple[str, str]]:
+    """Serve one page per POST and record the active profile and requested token."""
+    downloader = loop.downloader
+    assert isinstance(downloader, Downloader)
+    remaining = deque(pages)
+    requests: list[tuple[str, str]] = []
+
+    def post(_url, *, json, **_kwargs):
+        requests.append((downloader._request_profile, json["continuation"]))
+        if not remaining:
+            pytest.fail("Unexpected extra YouTube continuation request")
+        return http_response(payload=remaining.popleft())
+
+    downloader._session_post = post
+    return requests
 
 
 def live_loop(message_groups: list[str] | None = None) -> _ContinuationLoop:

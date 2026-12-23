@@ -14,12 +14,11 @@ contract itself.
 from __future__ import annotations
 
 from collections.abc import Generator
-from types import SimpleNamespace
 
 import pytest
 
 from chat_downloader.errors import IncompleteContinuationError, NoChatReplay
-from tests.youtube_third_helpers import live_loop
+from tests.youtube_third_helpers import live_loop, response, script_pages
 
 
 @pytest.fixture(autouse=True)
@@ -30,27 +29,19 @@ def _disable_polling_sleep(monkeypatch) -> None:
     )
 
 
-def test_run_defers_requests_until_iterated(monkeypatch) -> None:
+def test_run_defers_requests_until_iterated() -> None:
     """run() is lazy: building the generator must not contact YouTube."""
-    requests = []
-
-    def fetch(*_args, **kwargs):
-        requests.append(kwargs["json"]["continuation"])
-        return {"continuationContents": {"liveChatContinuation": {"actions": []}}}
-
-    monkeypatch.setattr(
-        "chat_downloader.sites.youtube.continuation._get_continuation_info", fetch
-    )
-
-    messages = live_loop(message_groups=["engagement"]).run()
+    loop = live_loop(message_groups=["engagement"])
+    requests = script_pages(loop, [response()])
+    messages = loop.run()
 
     assert isinstance(messages, Generator)
     assert requests == []
     assert next(messages)["message_type"] == "chat_ended"
-    assert requests == ["token"]
+    assert requests == [("youtube_web", "token")]
 
 
-def test_run_yields_chat_ended_on_clean_live_end(monkeypatch) -> None:
+def test_run_yields_chat_ended_on_clean_live_end() -> None:
     """A live payload with no continuations ends cleanly and injects chat_ended.
 
     Exercises the real parse_continuation_response + _advance_continuation_loop
@@ -58,14 +49,9 @@ def test_run_yields_chat_ended_on_clean_live_end(monkeypatch) -> None:
     filter (chat_ended belongs to the "engagement" group), only faking the HTTP
     call.
     """
-    monkeypatch.setattr(
-        "chat_downloader.sites.youtube.continuation._get_continuation_info",
-        lambda *_a, **_k: {
-            "continuationContents": {"liveChatContinuation": {"actions": []}},
-        },
-    )
-
-    messages = list(live_loop(message_groups=["engagement"]).run())
+    loop = live_loop(message_groups=["engagement"])
+    script_pages(loop, [response()])
+    messages = list(loop.run())
 
     assert messages == [
         {
@@ -76,17 +62,13 @@ def test_run_yields_chat_ended_on_clean_live_end(monkeypatch) -> None:
     ]
 
 
-def test_run_omits_chat_ended_when_group_not_requested(monkeypatch) -> None:
+def test_run_omits_chat_ended_when_group_not_requested() -> None:
     """Clean end terminates without yielding chat_ended if its group is excluded."""
-    monkeypatch.setattr(
-        "chat_downloader.sites.youtube.continuation._get_continuation_info",
-        lambda *_a, **_k: {
-            "continuationContents": {"liveChatContinuation": {"actions": []}},
-        },
-    )
+    loop = live_loop()
+    script_pages(loop, [response()])
 
     # Default "messages" group does not include chat_ended (engagement group).
-    assert list(live_loop().run()) == []
+    assert list(loop.run()) == []
 
 
 def test_run_raises_incomplete_when_live_chat_continuation_missing(
@@ -111,13 +93,7 @@ def test_real_request_and_action_loop_share_capture_diagnostics(monkeypatch):
         "chat_downloader.sites.youtube.live_timing.time_ns", lambda: 1_500_000_000
     )
     loop = live_loop()
-    loop.downloader._session_post = lambda *_a, **_k: SimpleNamespace(
-        status_code=200,
-        text="",
-        json=lambda: {
-            "continuationContents": {"liveChatContinuation": {"actions": []}},
-        },
-    )
+    script_pages(loop, [response()])
     assert list(loop.run()) == []
     assert loop.diagnostics == {
         "poll_count": 1,
@@ -160,108 +136,81 @@ def test_real_request_and_action_loop_share_capture_diagnostics(monkeypatch):
     ],
     ids=["empty-body", "empty-block", "empty-list", "list", "empty-string", "scalar"],
 )
-def test_real_request_retries_invalid_structure_before_clean_end(
-    make_fake_http_response, invalid
-) -> None:
+def test_real_request_retries_invalid_structure_before_clean_end(invalid) -> None:
     loop = live_loop(message_groups=["engagement"])
-    responses = iter(
-        [
-            invalid,
-            {"continuationContents": {"liveChatContinuation": {"actions": []}}},
-        ]
-    )
-    profiles = []
-
-    def post(*_args, **_kwargs):
-        profiles.append(loop.downloader._request_profile)
-        return make_fake_http_response(200, next(responses))
-
-    loop.downloader._session_post = post
+    requests = script_pages(loop, [invalid, response()])
 
     assert list(loop.run()) == [
         {"message_type": "chat_ended", "action_type": "chat_ended", "message": None}
     ]
-    assert profiles == ["youtube_web", "youtube_web"]
+    assert requests == [("youtube_web", "token")] * 2
     assert loop.diagnostics["continuation_retry_count"] == 1
 
 
-def test_real_request_recovers_empty_responses_with_next_profile(
-    make_fake_http_response,
-) -> None:
+def test_real_request_recovers_empty_responses_with_next_profile() -> None:
     loop = live_loop(message_groups=["engagement"])
-    profiles = []
-
-    def post(*_args, **_kwargs):
-        profile = loop.downloader._request_profile
-        profiles.append(profile)
-        payload = (
-            {}
-            if profile == "youtube_web"
-            else {"continuationContents": {"liveChatContinuation": {"actions": []}}}
-        )
-        return make_fake_http_response(200, payload)
-
-    loop.downloader._session_post = post
+    requests = script_pages(loop, [{}, {}, response()])
 
     assert list(loop.run()) == [
         {"message_type": "chat_ended", "action_type": "chat_ended", "message": None}
     ]
-    assert profiles == ["youtube_web", "youtube_web", "youtube_android"]
+    assert requests == [
+        ("youtube_web", "token"),
+        ("youtube_web", "token"),
+        ("youtube_android", "token"),
+    ]
+    assert loop.diagnostics["continuation_profile_switch_count"] == 1
+    assert loop.diagnostics["continuation_retry_count"] == 1
+
+
+def test_retry_and_profile_switch_keep_the_latest_live_token() -> None:
+    loop = live_loop()
+    first = response(
+        continuations=[{"timedContinuationData": {"continuation": "next"}}]
+    )
+    requests = script_pages(loop, [first, {}, {}, response()])
+
+    assert list(loop.run()) == []
+    assert requests == [
+        ("youtube_web", "token"),
+        ("youtube_web", "next"),
+        ("youtube_web", "next"),
+        ("youtube_android", "next"),
+    ]
     assert loop.diagnostics["continuation_profile_switch_count"] == 1
     assert loop.diagnostics["continuation_retry_count"] == 1
 
 
 @pytest.mark.parametrize("fallback", [False, True])
 def test_real_request_invalid_structure_exhausts_without_false_completion(
-    make_fake_http_response, fallback
+    fallback,
 ) -> None:
     loop = live_loop(message_groups=["engagement"])
     loop.downloader._auto_profile_fallback = fallback
-    profiles = []
-
-    def post(*_args, **_kwargs):
-        profiles.append(loop.downloader._request_profile)
-        return make_fake_http_response(
-            200, {"continuationContents": {"liveChatContinuation": {}}}
-        )
-
-    loop.downloader._session_post = post
+    requests = script_pages(
+        loop,
+        [{"continuationContents": {"liveChatContinuation": {}}} for _ in range(6)],
+    )
     messages = []
     with pytest.raises(IncompleteContinuationError, match="Retries exhausted"):
         messages.extend(loop.run())
 
     assert messages == []
-    assert profiles == (
-        [
-            "youtube_web",
-            "youtube_web",
-            "youtube_android",
-            "youtube_android",
-            "youtube_ios",
-            "youtube_ios",
-        ]
-        if fallback
-        else ["youtube_web", "youtube_web"]
-    )
+    expected = [("youtube_web", "token")] * 2
+    if fallback:
+        expected += [("youtube_android", "token")] * 2 + [("youtube_ios", "token")] * 2
+    assert requests == expected
     assert loop.diagnostics.get("continuation_profile_switch_count", 0) == (
         2 if fallback else 0
     )
 
 
-def test_real_request_terminal_api_error_does_not_retry_or_switch_profiles(
-    make_fake_http_response,
-) -> None:
+def test_real_request_terminal_api_error_does_not_retry_or_switch_profiles() -> None:
     loop = live_loop(message_groups=["engagement"])
-    profiles = []
-
-    def post(*_args, **_kwargs):
-        profiles.append(loop.downloader._request_profile)
-        return make_fake_http_response(
-            200, {"error": {"code": 400, "message": "Replay disabled"}}
-        )
-
-    loop.downloader._session_post = post
+    requests = script_pages(
+        loop, [{"error": {"code": 400, "message": "Replay disabled"}}]
+    )
 
     with pytest.raises(NoChatReplay, match="Replay disabled"):
         list(loop.run())
-    assert profiles == ["youtube_web"]
+    assert requests == [("youtube_web", "token")]
