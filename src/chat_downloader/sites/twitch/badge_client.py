@@ -100,7 +100,7 @@ def update_badge_info(
     channel_id: str | None = None,
     client_id: str | None = None,
 ) -> None:
-    """Update badge caches while isolating channel and global failures."""
+    """Update badge caches, keeping handled channel and global failures separate."""
     refreshed_globals: dict[tuple[str, str], JSONDict] = {}
     global_updated = False
     for source_name in ("channel", "global"):
@@ -199,7 +199,7 @@ def _download_global_badges(
 
 
 def _get_response_data(response: JSONList) -> JSONDict:
-    """Return the first GraphQL data object or reject a drifted container."""
+    """Read the first operation's data object from an expected response batch."""
     if not response or not isinstance(response[0], dict):
         msg = "badge response does not contain an operation object"
         raise _BadgeShapeError(msg)

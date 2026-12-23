@@ -120,7 +120,7 @@ class TwitchChatDownloader(BaseChatDownloader):
         return cookie.value if cookie is not None else None
 
     def _download_base_gql(self, ops: JSONDict | JSONList) -> JSONAny:
-        """Execute a list of base GraphQL operations and return the JSON response."""
+        """Send one GraphQL operation or a batch and return the JSON response."""
         auth_token = self._gql_auth_token()
         return _download_base_gql(
             self._session_post, ops, auth_token, **self._client_id_kwargs()

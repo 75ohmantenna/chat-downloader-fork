@@ -363,10 +363,10 @@ parsing subpackages. The Kick table lists individual parsers.
 | Module | Purpose |
 |--------|---------|
 | `_protocols.py` | Twitch transport and downloader structural interfaces |
-| `constants.py` | URL/IRC constants, Client-ID, GraphQL operations, and message group/remapping tables |
+| `constants.py` | URL/IRC constants, Client-ID, persisted operation names and hashes, and message group/remapping tables |
 | `discovery.py` | Twitch discovery queries and remapping with one private edge-pagination iterator owning quotas and cursor progress |
 | `extractor.py` | Twitch site extractor class |
-| `graphql_client.py` | Persisted-query GraphQL client and error handling |
+| `graphql_client.py` | Single GraphQL requests, persisted batches, full-document fallbacks and error handling |
 | `badge_client.py` | Badge retrieval, operation fallback, and normalization |
 | `capture_inspection.py` | Content-free Twitch record validation and IRC ledger inspection using the shared strict reader; shared by automatic output verification and the offline CLI |
 | `irc_diagnostics.py` | Fixed-schema startup GraphQL optional-metadata-degradation and live IRC counters, control-traffic classification, and bounded event/text-shape clean-run capture |

@@ -54,7 +54,8 @@ offsets. The CLI exposes these as `--start_time`, `--end_time`, and `--timeout`.
 
 1. Resolve the VOD or clip ID from the URL.
 2. Query Twitch GraphQL for metadata.
-3. Refresh badge definitions for the broadcaster.
+3. Refresh channel and global badge definitions. VODs skip both requests if
+   the video owner has no login, even when an owner ID is available.
 4. Resolve the replay bounds. A known clip start, including zero, makes the
    bounds clip-relative. Without a source offset, they apply to the VOD.
    See [clip handling](#clip-handling).
@@ -111,8 +112,8 @@ finite limits do not require an unused continuation.
 ### Transport and API access
 
 - `irc_transport.py`: low-level Twitch IRC socket lifecycle
-- `graphql_client.py`: persisted-query and bounded full-document GraphQL
-  requests plus error mapping
+- `graphql_client.py`: single GraphQL requests, persisted batches,
+  full-document fallbacks and error mapping
 - `badge_client.py`: channel/global badge retrieval, operation fallback, and
   response normalization
 - `replay_transport.py`: replay comment retrieval
@@ -131,8 +132,8 @@ finite limits do not require an unused continuation.
 - `remappings.py`: remapping dictionary builders
 - `validation_keys.py`: known-key sets and raw replay-shape debug validation
 - `types.py`: badge cache and copied lookup snapshots treated as read-only
-- `constants.py`: persisted-query names and hashes, message groups, IRC
-  constants, GraphQL operation payloads, and known-key builders
+- `constants.py`: persisted operation keys, names and hashes, message groups,
+  IRC constants and known-key builders
 
 Each live IRC or replay message receives its own emote image dictionaries.
 The parsers reuse cached image metadata for each emote ID.
@@ -163,29 +164,30 @@ login-to-channel-ID mappings; a refresh or mapping lookup updates LRU order.
 This fixed internal cap bounds cache growth and snapshot copying independently
 of the number of channels previously captured.
 
-The legacy login-based operations remain primary. If Twitch rejects either
-persisted hash, that badge source retries independently through the Android
-client's current operation. Channel fallback uses the numeric channel ID from
-stream, VOD, or clip metadata; the downloader retains that mapping for IRC
-reconnect refreshes. Mobile `imageUrlNormal`, `imageUrlDouble`, and
+The first channel request uses the broadcaster's login. The standalone
+global request sends no login. If Twitch reports a missing persisted query,
+that source can retry with a mobile operation. Channel fallback requires a
+numeric channel ID from stream, VOD or clip metadata or a cached login
+mapping. Mobile `imageUrlNormal`, `imageUrlDouble`, and
 `imageUrlQuadruple` fields are normalized to the existing cache shape without
 discarding legacy click metadata for badges that remain in the collection.
-Successful refreshes replace each source's badge keys, including clearing an
-explicit empty list, so obsolete versions do not accumulate. Missing or null
-containers do not establish an empty collection. Channel refresh validates
-`user.broadcastBadges` separately from global `badges`; unrelated global
-records cannot mask malformed broadcast records. Legacy and mobile records
-require nonempty badge sets and versions.
 
-Successful global collections from the legacy channel and standalone requests
-are combined for the current refresh. Usable channel-response globals remain
-available when the standalone collection is empty or unavailable, without
-letting them establish a successful broadcast refresh. Historical global keys
-absent from the successful collections are removed rather than accumulated.
-Network errors, invalid response
-containers, and collections containing only unusable records preserve that
-source's previous metadata. Channel and global refresh failures remain
-independent.
+The downloader validates `user.broadcastBadges` separately from global
+`badges`. A successful broadcast refresh replaces the channel's badges. An
+explicit empty broadcast list clears them only when the channel ID is known.
+Legacy and mobile records require nonempty badge sets and versions.
+
+The global cache is replaced by the union of successful global collections
+from the channel and standalone requests. An empty list counts as a successful
+collection. Missing or null containers and nonempty lists with no usable
+records do not. If neither global collection succeeds, the old globals remain.
+
+Handled failures, such as network errors and missing badge lists, allow the
+other source to refresh. A reply consisting of `true` or a nonzero number
+raises `TypeError`, which can interrupt setup or a live IRC reconnect.
+On the channel request this prevents the global request. On the global
+request the channel badges may already have changed, but the new globals
+have yet to be stored.
 
 Each lazy live, VOD, or clip capture owns its badge snapshot when constructed,
 before iteration starts. The parser consumes this copied lookup snapshot
@@ -461,8 +463,11 @@ recording. A known clip duration remains available as `Chat.duration` but
 sets neither a seek limit nor a default end. Use `--end_time` to limit
 replay in recording-relative seconds.
 
-In a response without GraphQL errors, a missing or null clip raises
-`ParsingError`. If the clip object lacks a source video object or its
+Clip lookup checks for GraphQL errors only when the response is an object.
+Any other JSON response, including a list containing errors, raises the same
+`ParsingError` as a missing or null clip in an error-free object.
+
+If the clip object lacks a source video object or its
 video ID is missing or null, the downloader raises `NoChatReplay`. The
 error mentions expiration, but the metadata check cannot establish the
 cause. A non-null video ID must be a nonempty string or the downloader
@@ -470,13 +475,17 @@ raises `ParsingError` before requesting replay comments.
 
 ## GraphQL Dependency
 
-Twitch metadata and replay capture depend on private persisted GraphQL queries.
-That is the main fragility point in the Twitch stack.
+Stream metadata, VOD metadata and replay comments use batches of private
+persisted queries. Callers supply operation keys and variables. The GraphQL
+client sets the operation names and adds persisted-query hashes. Clip lookup
+sends a single object containing a full query and a slug. Clip replay then
+uses the source VOD's comment requests.
 
-Stream metadata, VOD metadata, and the mobile replay-comment operation have a
-bounded full-document fallback. It runs only after Twitch explicitly reports a
-missing persisted query; authentication, challenge, availability, and other
-GraphQL errors retain their normal handling without a fallback request.
+Stream metadata, VOD metadata and the mobile replay-comment operation have a
+bounded full-document fallback. The client still sends a list of operations.
+The fallback runs only when Twitch explicitly reports a missing persisted
+query. Authentication, challenge, availability and other GraphQL errors
+retain their normal handling.
 
 Live and VOD metadata use the same envelope validation inside their configured
 retry loops. Missing or malformed batches, data containers, and non-null resource
@@ -514,8 +523,10 @@ retries because the metadata is malformed. A service error on any other
 path logs a warning and raises `ParsingError`. A response rejected during
 GraphQL error handling does not increment the degradation counter.
 
-The default public Client-ID is defined in `constants.py`; callers can override
-it with `DownloaderConfig(twitch_client_id=...)` or `--twitch_client_id`.
+The default public Client-ID is defined in `constants.py`. Chat metadata,
+badge and replay requests accept an override via
+`DownloaderConfig(twitch_client_id=...)` or `--twitch_client_id`.
+The `generate_urls` test helper uses the default Client-ID.
 
 An explicit proxy URL takes precedence over environment proxies for both
 Twitch HTTP and IRC. When no explicit proxy is supplied, standard environment
@@ -524,12 +535,12 @@ With a cookie file, `ChatDownloader` rejects selected non-loopback proxies
 [during construction](python-api-reference.md#downloaderconfig).
 Set `proxy=""` to disable environment proxies.
 
-GraphQL authentication selects `auth-token` cookies only from applicable Twitch
-domain/path/port/expiry scope. Foreign or inapplicable cookies and conflicting
-applicable values are not promoted into OAuth headers. GraphQL redirects are
-rejected before decoding; custom authentication headers cannot follow them to
-another destination. Decoder retry diagnostics do not extract response-body
-titles.
+Chat metadata and replay requests can promote a Twitch `auth-token` cookie
+to an OAuth header. Selection checks domain, path, port and expiry and skips
+conflicting applicable values. Badge requests and `generate_urls` skip this
+promotion. GraphQL redirects are rejected before decoding, so custom
+authentication headers cannot follow them to another destination. Decoder
+retry diagnostics do not extract response-body titles.
 
 ### GraphQL hash rotation
 
