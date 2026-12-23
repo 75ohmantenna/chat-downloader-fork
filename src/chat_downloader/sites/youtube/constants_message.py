@@ -132,15 +132,14 @@ _COLOUR_KEYS = [
 ]
 
 _STICKER_KEYS = [
-    # to actually ignore
+    # Only the sticker itself has a direct mapping, to sticker_images.
     "stickerDisplayWidth",
-    "stickerDisplayHeight",  # ignore
-    # parsed elsewhere
+    "stickerDisplayHeight",
     "sticker",
 ]
 
 _KEYS_TO_IGNORE = [
-    # to actually ignore
+    # These keys are known to the drift check. Some have dedicated parsers.
     "contextMenuAccessibility",
     "contextMenuEndpoint",
     "trackingParams",
@@ -148,12 +147,11 @@ _KEYS_TO_IGNORE = [
     "dwellTimeMs",
     "empty",  # signals liveChatMembershipItemRenderer has no message body
     "contextMenuButton",
-    # parsed elsewhere
-    "showItemEndpoint",
-    "durationSec",
-    # banner parsed elsewhere
-    "header",
-    "contents",
+    "showItemEndpoint",  # nested renderer
+    "durationSec",  # ticker_duration comes from fullDurationSec
+    "header",  # nested renderer
+    "contents",  # the banner handler parses the contents
+    # Banner controls
     "actionId",
     "onExpandCommand",
     "onCollapseCommand",
@@ -169,7 +167,8 @@ _KEYS_TO_IGNORE = [
     "beforeContentButtons",
     "animationOrigin",
     "openEngagementPanelCommand",
-    # giftMessageViewModel presentation metadata
+    # Direct giftMessageViewModel metadata. The widget handler reads
+    # authorAvatar from giftAttributionItemViewModel before finalization.
     "rendererContext",
     "image",
     "imageA11yLabel",
@@ -316,10 +315,10 @@ def build_video_remapping() -> Mapping[str, Any]:
 
 @cache
 def known_keys() -> frozenset[str]:
-    """All payload keys the parser handles or deliberately ignores.
+    """Return the shared set of renderer fields recognized by the drift check.
 
-    Derived from ``build_remapping()`` so there is a single source of truth;
-    used to detect newly-introduced (unknown) keys for drift logging.
+    Finalization checks direct keys under the renderer name in the supplied
+    item. Remapping, colour, sticker and ignore keys all count as known.
     """
     return frozenset(build_remapping()) | frozenset(
         _COLOUR_KEYS + _STICKER_KEYS + _KEYS_TO_IGNORE,

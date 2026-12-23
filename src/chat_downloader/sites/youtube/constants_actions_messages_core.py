@@ -2,11 +2,10 @@
 
 """Core action mapping constants."""
 
-# Payload wrapper-path keys used when extracting items from action dicts.
-# Centralized so a YouTube API rename is a one-line change, and a typo becomes
-# a NameError at import rather than a silently-empty parse result.
 from __future__ import annotations
 
+# Action handlers use these keys to find payloads inside provider wrappers.
+# Verify the spelling against a raw action when changing a path.
 _PATH_ITEM = "item"
 _PATH_REPLACEMENT = "replacement"
 _PATH_REPLACEMENT_ITEM = "replacementItem"

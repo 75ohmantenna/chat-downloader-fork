@@ -32,7 +32,7 @@ def _expected_default_type(renderer: str) -> str:
 
 
 def test_remapping_contributor_sets_are_disjoint() -> None:
-    """No key may appear in both build_remapping() and _KEYS_TO_IGNORE."""
+    """Remapping, colour and ignore keys must be pairwise disjoint."""
     remap = set(cm.build_remapping())
     colour = set(cm._COLOUR_KEYS)
     ignore = set(cm._KEYS_TO_IGNORE)

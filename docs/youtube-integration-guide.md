@@ -970,25 +970,40 @@ To turn a captured drift sample into a permanent regression anchor:
    If only the affected action was captured, wrap it in a minimal
    continuation and label the fixture synthetic. Run the harness and add
    a focused assertion if the message type alone misses the failure.
-4. Update the relevant parser contract:
-   - New action type → add to the right constant set in
-     `src/chat_downloader/sites/youtube/constants_actions_messages_core.py`.
-   - New renderer → also ensure the derived `message_type` (strip `liveChat`
-     prefix and `Renderer` suffix, then `camel_case_split`) appears in a group
-     in `_MESSAGE_GROUPS` inside
-     `src/chat_downloader/sites/youtube/constants_message.py`; the invariant
-     test `test_every_routed_renderer_has_a_message_group` (in
-     `tests/test_youtube_remapping_invariants_unit.py`) will fail if you miss
-     this step. Contentless transient UI renderers that must never be emitted
-     belong in `_KNOWN_IGNORE_MESSAGE_TYPES` instead and must not have a public
-     message group; `test_ignored_renderers_are_not_advertised_as_message_types`
-     guards that contract.
-   - New field → add to `build_remapping()` in
-     `src/chat_downloader/sites/youtube/constants_message.py`; `known_keys()`
-     is derived from that mapping.
-   - New field to suppress → add to `_KEYS_TO_IGNORE` in the same file;
-     `test_remapping_contributor_sets_are_disjoint` will catch any duplicate
-     between `build_remapping()` and `_KEYS_TO_IGNORE`.
+4. Update the parser contract in `src/chat_downloader/sites/youtube/`.
+   - **Actions.** Register the action in its family in
+     `constants_actions_messages_core.py`. Check that the payload fits the
+     handler in `parsing/actions_router.py`. A new family needs entries in
+     both `_KNOWN_ACTION_TYPES` and `_ACTION_HANDLERS`. Controls listed in
+     `_KNOWN_IGNORE_ACTION_TYPES` skip message parsing.
+   - **Renderers.** List the renderer under its action. An unlisted renderer
+     can trigger a diagnostic and still produce a message. For a selectable
+     type, add the finalized `message_type` to a group in `_MESSAGE_GROUPS` in
+     `constants_message.py`. Most names drop `liveChat` and `Renderer` and
+     use `camel_case_split`. Check `parsing/actions_handlers_validation.py`
+     for overrides. Products use `purchased_product_message`. Recognized
+     mode icons select specific types, with `mode_change_message` as the
+     fallback.
+   - **Exceptions.** The `all` filter includes `tooltip` and `remove_banner`.
+     Neither has a named group or can be selected by its own type. Keep
+     transient renderers such as `liveChatPlaceholderItemRenderer` in
+     `_KNOWN_IGNORE_MESSAGE_TYPES` and out of public groups. They can still
+     report unfamiliar keys before the parser drops them.
+   - **Coverage.** In `tests/test_youtube_remapping_invariants_unit.py`,
+     `test_every_routed_renderer_has_a_message_group` checks finalization
+     and group membership for the default types of declared pairs.
+     `test_ignored_renderers_are_not_advertised_as_message_types` guards
+     the ignored types. Use the raw fixture to check routing and
+     `test_process_action_mode_change` in `tests/test_youtube_parsing_actions_unit.py`
+     for icon-specific types.
+   - **Fields.** Add direct mappings to `build_remapping()` in
+     `constants_message.py`. The drift check compares the direct fields
+     under the renderer key in the item passed to finalization against
+     `known_keys()`. This shared set combines mapping, colour, sticker and
+     ignore keys. Use `_KEYS_TO_IGNORE` to recognize fields that need no
+     direct mapping. Other code can still parse them.
+     `test_remapping_contributor_sets_are_disjoint` checks for overlap
+     between mapping, colour and ignore keys.
 5. Run the drift harness, then the canonical validation:
    ```bash
    uv run pytest -q tests/test_youtube_drift_harness_unit.py
