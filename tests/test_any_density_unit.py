@@ -22,22 +22,17 @@ DEFAULT_CAP = 1
 # below the default. Do not raise values; tighten them alongside typing work.
 # See docs/maintenance-decisions.md "Distinguish raw JSON from assembled output".
 BASELINE: dict[str, int] = {
-    # Format spec objects loaded from JSON config files (dict[str,Any] is the
-    # stable boundary between the JSON loader and the formatter internals).
-    "formatting/format.py": 17,
-    # Shared site infrastructure — heterogeneous field types resist TypedDict.
+    "formatting/format.py": 17,  # JSON presets, field arguments and values
+    # Shared site code includes chat items, remapping and request kwargs.
     "sites/base.py": 9,
     "sites/common.py": 2,
     "sites/models.py": 8,
-    # Dispatcher formatting and emission retain heterogeneous chat items.
-    "sites/output_dispatch.py": 2,
+    "sites/output_dispatch.py": 2,  # chat items passed to format and emit
     "sites/session.py": 6,
     "sites/remap.py": 9,
     "sites/filters.py": 2,
-    # Twitch site-specific accumulators and remapping tables. Raw JSON uses the
-    # json_types aliases, and injectable transports use Protocols or precise
-    # Callable signatures. Remaining Any occurrences belong to badge and IRC-tag
-    # accumulators, frozen public parameters, and assembled output dictionaries.
+    # Twitch uses Any in messages, badges and remapping tables.
+    # The extractor also uses it for defaults, params, kwargs and GraphQL results.
     "sites/twitch/replay_service.py": 0,
     "sites/twitch/extractor.py": 10,
     "sites/twitch/parsing/message_irc_resolve.py": 7,
@@ -51,27 +46,22 @@ BASELINE: dict[str, int] = {
     "sites/twitch/types.py": 4,
     "sites/twitch/parsing/message_emotes.py": 4,
     "sites/twitch/live_service.py": 2,
-    # YouTube site-specific accumulators and remapping tables.
+    # YouTube uses Any in protocol signatures, request params and parser output.
     "sites/youtube/_protocols.py": 17,
     "sites/youtube/client_requests_bootstrap.py": 2,
     "sites/youtube/parsing/message_content_text_parser.py": 4,
     "sites/youtube/parsing/message_items_content_parser.py": 8,
     "sites/youtube/parsing/actions_router.py": 6,
     "sites/youtube/helpers.py": 0,
-    # Discovery's public kwargs/test-item boundary remains heterogeneous; raw
-    # provider pages use JSONAny/JSONDict/JSONList internally.
-    "sites/youtube/discovery.py": 4,
+    "sites/youtube/discovery.py": 4,  # kwargs, params, test items and video records
     "sites/youtube/video_metadata.py": 3,
     "sites/youtube/parsing/message_content_badges.py": 2,
     "sites/youtube/client_context.py": 0,
     "sites/youtube/video_status.py": 5,
     "sites/youtube/discovery_playlists.py": 4,
-    # Error/retry helpers retain one heterogeneous assembled-parameter boundary.
-    "sites/youtube/client_requests_errors.py": 1,
+    "sites/youtube/client_requests_errors.py": 1,  # HTTP response argument
     "sites/youtube/client_auth.py": 5,
-    # Continuation loop: initial_info dict[str,Any] boundary appears in the loop
-    # entry points and the _ContinuationLoop constructor.
-    "sites/youtube/continuation.py": 1,
+    "sites/youtube/continuation.py": 1,  # initial_info passed to _ContinuationLoop
     "sites/youtube/parsing/actions_handlers_validation.py": 4,
     "sites/youtube/client_requests_initial.py": 2,
     "sites/youtube/video_status_helpers.py": 5,
@@ -82,10 +72,10 @@ BASELINE: dict[str, int] = {
     "sites/youtube/extractor.py": 2,
     "sites/youtube/constants_message.py": 2,
     "sites/youtube/chat_users_retrieval.py": 2,
-    # Output and formatting layers — writers receive heterogeneous items.
+    # Output writers use Any for file handles and heterogeneous items.
     "output/writers.py": 6,
     "output/continuous_write.py": 1,
-    # Utilities — generic helpers require Any for cross-type dispatch.
+    # Utilities include conversions, iterator values and console handles.
     "utils/dict_utils.py": 18,
     "utils/timed_generator.py": 11,
     "utils/timed_input.py": 2,
@@ -107,30 +97,23 @@ BASELINE: dict[str, int] = {
     "models/_runconfig.py": 3,
     # Top-level modules.
     "debugging.py": 2,
-    # Redaction-payload boundary — sanitize_for_log/capture_debug_sample accept
-    # Any because incoming payloads are untyped.
-    "redaction.py": 5,
+    "redaction.py": 5,  # untyped payloads and sanitized copies
     "chat_downloader.py": 4,
     "cli_args.py": 3,
     "request_profiles.py": 2,
-    # Kick parsing inputs use object/Mapping types, HTTP and WebSocket response
-    # boundaries use JSON aliases, and injected transport/service callables use
-    # Protocols. http_session.py retains Any at the optional curl-cffi/cloudscraper
-    # construction boundary; remaining parser occurrences assemble heterogeneous
-    # output dictionaries. extractor.py also retains frozen public dict parameters
-    # and heterogeneous class-level data tables.
+    # Kick uses Any for parser output and messages yielded by live and replay code.
     "sites/kick/parsing/messages.py": 4,
     "sites/kick/websocket_transport.py": 0,
     "sites/kick/live_service.py": 2,
     "sites/kick/parsing/events.py": 2,
-    "sites/kick/http_session.py": 3,
+    "sites/kick/http_session.py": 3,  # optional curl-cffi and cloudscraper sessions
     "sites/kick/parsing/emotes.py": 3,
     "sites/kick/parsing/subscriptions.py": 8,
     "sites/kick/parsing/moderation.py": 12,
     "sites/kick/parsing/pins.py": 5,
     "sites/kick/parsing/hosts.py": 4,
     "sites/kick/replay_service.py": 1,
-    "sites/kick/extractor.py": 6,
+    "sites/kick/extractor.py": 6,  # request parameter dictionaries
 }
 
 
