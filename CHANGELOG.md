@@ -8,6 +8,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ## Unreleased
 
+## 2.9.1 — 2026-12-23
+
 ### Fixes
 
 The following messages changed. Check any log filters that match their exact
@@ -25,6 +27,12 @@ wording.
   checking a channel again without claiming that no streams are available.
 - Clarify that Twitch clip offsets can be missing or unusable and that replay
   without an end time can continue through the rest of the source VOD chat.
+
+### Compatibility
+
+- Before upgrading, finish any replay that uses `--resume` with the version
+  that created its checkpoint. The checkpoint fingerprint includes the
+  package version.
 
 ## 2.9.0 — 2026-12-21
 
