@@ -2,8 +2,9 @@
 
 """Unknown continuation keys are reported without changing replay behavior.
 
-These drive the real continuation loop and parser, faking only the HTTP
-boundary, so diagnostics are checked against the token the loop requests next.
+Scan and report-limit tests call the helpers directly. Replay tests drive
+the loop with scripted POSTs to check token selection, profile fallback and
+redaction in logs and saved samples.
 """
 
 from __future__ import annotations

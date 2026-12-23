@@ -311,10 +311,9 @@ def _advance_continuation_loop(
 
 
 class _ContinuationLoop:
-    """Own one run's setup, request/response handling, and iteration.
+    """Manage setup, profile recovery, progress and iteration for one run.
 
-    Access the session via self.downloader, avoiding free-function self-threading
-    or a wide structural protocol.
+    The supplied downloader provides session access for headers and requests.
     """
 
     def __init__(

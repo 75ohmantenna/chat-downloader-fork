@@ -1,14 +1,10 @@
 # SPDX-License-Identifier: MIT
 
-"""Composition tests for the _ContinuationLoop object.
+"""Test _ContinuationLoop.run() with a fake downloader and no polling waits.
 
-These drive the real assembly of the continuation loop (setup + parse + advance
-+ end-message injection) through the loop object's public entry points, faking
-only the HTTP boundary (`_get_continuation_info`). The per-behavior branches
-(profile fallback, no-progress guard, live-timing, replay) are covered against
-the same real assembly in test_youtube_runtime_unit.py and
-test_youtube_continuation_guards_unit.py; this file pins the object/factory
-contract itself.
+Scripted POSTs exercise the request and response handlers. The missing
+liveChatContinuation test replaces _get_continuation_info so the loop parser
+receives a payload that request validation would reject.
 """
 
 from __future__ import annotations
@@ -42,13 +38,7 @@ def test_run_defers_requests_until_iterated() -> None:
 
 
 def test_run_yields_chat_ended_on_clean_live_end() -> None:
-    """A live payload with no continuations ends cleanly and injects chat_ended.
-
-    Exercises the real parse_continuation_response + _advance_continuation_loop
-    path (no continuations → is_end → ended_cleanly) and the real message
-    filter (chat_ended belongs to the "engagement" group), only faking the HTTP
-    call.
-    """
+    """An empty final live page yields chat_ended for the engagement group."""
     loop = live_loop(message_groups=["engagement"])
     script_pages(loop, [response()])
     messages = list(loop.run())
