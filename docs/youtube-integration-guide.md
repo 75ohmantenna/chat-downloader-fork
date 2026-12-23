@@ -609,8 +609,10 @@ their occurrence counts, preserving paid/ticker pairs sharing an ID and offset.
 Unparsed actions and invalid replay messages count as known record loss
 for completion reports; known control actions and requested filters do not.
 
-`NoChatReplay` indicates that YouTube does not expose replay chat for the
-target.
+`NoChatReplay` means the current response did not offer replay chat or
+the continuation API reported replay disabled. A disabled-chat notice on
+the watch page can instead raise `ChatDisabled`. The response alone cannot
+establish whether replay will be available later.
 
 ### Request profiles and fallback
 

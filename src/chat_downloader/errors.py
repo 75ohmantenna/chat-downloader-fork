@@ -14,27 +14,34 @@ class InvalidParameter(ChatDownloaderError):
 
 
 class RetriesExceeded(ChatDownloaderError):
-    """Raised after the maximum number of retries has been reached."""
+    """Raised when no attempts remain, including when none were allowed."""
 
 
 class IncompleteContinuationError(RetriesExceeded):
-    """Raised when continuation payload shape stays incomplete after retries."""
+    """Raised for unusable YouTube continuation data, with or without retries."""
 
 
 class VideoNotFound(ChatDownloaderError):
-    """Raised when a video cannot be found."""
+    """Raised when a YouTube or Twitch lookup reports a missing resource."""
 
 
 class UserNotFound(ChatDownloaderError):
-    """Raised when a user cannot be found."""
+    """Raised when a provider response fails to identify a user or channel."""
 
 
 class NoVideos(ChatDownloaderError):
-    """Raised when a channel does not have any videos."""
+    """Raised when the selected YouTube tab fails the video type check.
+
+    The title must match the requested type after lowercasing both.
+    """
 
 
 class ParsingError(ChatDownloaderError):
-    """Raised when provider data cannot be parsed."""
+    """Raised for invalid data, provider errors or unsupported requests.
+
+    Examples include unclassified Twitch GraphQL errors and HTTP policy
+    violations.
+    """
 
 
 class VideoUnavailable(ChatDownloaderError):
@@ -42,7 +49,7 @@ class VideoUnavailable(ChatDownloaderError):
 
 
 class LoginRequired(ChatDownloaderError):
-    """Raised when a video requires login, such as for private content."""
+    """Raised when a provider requires login or denies authorization."""
 
 
 class CaptchaChallengeRequired(LoginRequired):
@@ -54,11 +61,11 @@ class VideoUnplayable(ChatDownloaderError):
 
 
 class NoChatReplay(ChatDownloaderError):
-    """Raised when the video does not contain a chat replay."""
+    """Raised when a response or clip metadata provides no usable chat replay."""
 
 
 class ChatDisabled(ChatDownloaderError):
-    """Raised when the chat is disabled."""
+    """Raised for a disabled chat notice or an offline stream status on YouTube."""
 
 
 class URLNotProvided(ChatDownloaderError):
@@ -66,11 +73,11 @@ class URLNotProvided(ChatDownloaderError):
 
 
 class InvalidURL(ChatDownloaderError):
-    """Raised when a URL is invalid."""
+    """Raised when an unmatched URL has no network location after normalization."""
 
 
 class ChatGeneratorError(ChatDownloaderError):
-    """Raised when no valid generator method can be found for a site."""
+    """Raised when the selected site handler returns ``None``."""
 
 
 class SiteError(ChatDownloaderError):
@@ -78,11 +85,11 @@ class SiteError(ChatDownloaderError):
 
 
 class SiteNotSupported(SiteError):
-    """Raised when a URL is valid but its site is not supported."""
+    """Raised when a URL has a network location but matches no supported pattern."""
 
 
 class NoContinuation(ChatDownloaderError):
-    """Raised when no continuation can be found."""
+    """Raised when the requested chat lacks an initial token or polling stalls."""
 
 
 class CookieError(ChatDownloaderError):
