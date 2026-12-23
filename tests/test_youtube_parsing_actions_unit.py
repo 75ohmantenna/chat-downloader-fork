@@ -7,7 +7,12 @@ from collections.abc import Mapping
 import pytest
 
 import chat_downloader.debugging as dbg
-from chat_downloader.sites.youtube.constants_message import build_video_remapping
+from chat_downloader.sites.filters import MessageFilter
+from chat_downloader.sites.youtube.constants_message import (
+    _MESSAGE_GROUPS,
+    build_video_remapping,
+)
+from chat_downloader.sites.youtube.message_pipeline import process_pipeline_action
 from chat_downloader.sites.youtube.parsing.actions_handlers_validation import (
     validate_and_finalize_message,
 )
@@ -552,11 +557,13 @@ def test_poll_actions(action, expected, missing):
     [
         ("SLOW_MODE", "slow_mode_message"),
         ("MEMBERS_ONLY", "members_only_mode_message"),
+        ("SUBSCRIBERS_ONLY", "subscribers_only_mode_message"),
+        ("EMOTE_ONLY", "emote_only_mode_message"),
         ("UNKNOWN_NEW_MODE", "mode_change_message"),
     ],
 )
 def test_process_action_mode_change(icon, message_type):
-    finalized = _finalize(
+    result = process_pipeline_action(
         item_action(
             "liveChatModeChangeMessageRenderer",
             {
@@ -564,9 +571,14 @@ def test_process_action_mode_change(icon, message_type):
                 "icon": {"iconType": icon},
                 "timestampUsec": "9",
             },
-        )
+        ),
+        offset=0,
+        msg_filter=MessageFilter(_MESSAGE_GROUPS, groups_to_add=["mode_changes"]),
+        time_filter=None,
     )
-    assert finalized["message_type"] == message_type
+    assert result.disposition == "yield", result.non_emission_reason
+    assert result.message is not None
+    assert result.message["message_type"] == message_type
 
 
 @pytest.mark.parametrize(

@@ -1,10 +1,6 @@
 # SPDX-License-Identifier: MIT
 
-"""Invariant tests for YouTube remapping and routing tables.
-
-These tests assert structural properties that a careless drift edit breaks, so
-failures appear in CI instead of emitting a runtime debug_log that nobody sees.
-"""
+"""Check YouTube remapping keys and the filter contract for finalized messages."""
 
 from __future__ import annotations
 
@@ -18,50 +14,21 @@ from chat_downloader.sites.youtube.constants_actions_messages_core import (
 )
 from chat_downloader.sites.youtube.parsing.actions_handlers_validation import (
     _KNOWN_IGNORE_MESSAGE_TYPES,
+    validate_and_finalize_message,
 )
-from chat_downloader.utils.string_utils import (
-    camel_case_split,
-    remove_prefixes,
-    remove_suffixes,
-)
+from chat_downloader.utils.string_utils import camel_case_split
 
-# Renderer strings that are set synthetically by handler code (not read from the
-# API payload renderer key) or that are intentionally omitted from the filter
-# group table.
-_EXCLUDED_FROM_GROUP_CHECK: frozenset[str] = frozenset(
-    {
-        # REMOVE action types: handlers set message_type to "banUser" /
-        # "deletedMessage" directly in _handle_remove_action.
-        "banUser",
-        "deletedMessage",
-        # REMOVE_BANNER: handler sets "removeBanner" directly; banner removal
-        # is not tracked as a filter group.
-        "removeBanner",
-        # TOOLTIP: tooltips are UI overlays, intentionally not in filter groups.
-        "tooltipRenderer",
-        # POLL: handler sets "pollRenderer" / "pollClosedEvent" directly.
-        "pollRenderer",
-        "pollClosedEvent",
-    }
-)
-
-# Renderers whose message_type is overridden in validate_and_finalize_message
-# rather than being derived by the standard camel_case transform.
-_MESSAGE_TYPE_OVERRIDES: dict[str, str] = {
-    "liveChatProductItemRenderer": "purchased_product_message",
-}
+# The all-types filter includes these controls, but named groups exclude them.
+_UNGROUPED_CONTROLS = {"removeBanner": "remove_banner", "tooltipRenderer": "tooltip"}
 
 
-def _renderer_to_message_type(renderer: str) -> str:
-    """Apply the same transform that validate_and_finalize_message uses."""
-    name = remove_prefixes(renderer, "liveChat")
-    name = remove_suffixes(name, "Renderer")
-    return camel_case_split(name)
-
-
-def _effective_message_type(renderer: str) -> str:
-    """Resolve a renderer through the same derived/override contract."""
-    return _MESSAGE_TYPE_OVERRIDES.get(renderer, _renderer_to_message_type(renderer))
+def _expected_default_type(renderer: str) -> str:
+    """Return the expected type without icon-specific overrides."""
+    if renderer in _UNGROUPED_CONTROLS:
+        return _UNGROUPED_CONTROLS[renderer]
+    if renderer == "liveChatProductItemRenderer":
+        return "purchased_product_message"
+    return camel_case_split(renderer.removeprefix("liveChat").removesuffix("Renderer"))
 
 
 def test_remapping_contributor_sets_are_disjoint() -> None:
@@ -86,37 +53,39 @@ def test_known_keys_derived_from_build_remapping() -> None:
     assert cm.known_keys() == expected
 
 
-def test_every_routed_renderer_has_a_message_group() -> None:
-    """Every routed renderer must produce a filterable message_type.
-
-    Each renderer in _KNOWN_ACTION_TYPES must derive a message_type that
-    exists in _MESSAGE_TYPES so it can be reached by the group filter.
-    """
-    missing = []
-    for renderers in _KNOWN_ACTION_TYPES.values():
-        for renderer in renderers:
-            if (
-                renderer in _EXCLUDED_FROM_GROUP_CHECK
-                or renderer in _KNOWN_IGNORE_MESSAGE_TYPES
-            ):
-                continue
-            mt = _effective_message_type(renderer)
-            if mt not in cm._MESSAGE_TYPES:
-                missing.append((renderer, mt))
-    assert not missing, "Routed renderers with no message group:\n" + "\n".join(
-        f"  {r!r} → {mt!r}" for r, mt in missing
+@pytest.mark.parametrize(
+    ("action", "renderer"),
+    [
+        (action, renderer)
+        for action, renderers in _KNOWN_ACTION_TYPES.items()
+        for renderer in renderers
+    ],
+)
+def test_every_routed_renderer_has_a_message_group(action: str, renderer: str) -> None:
+    """Check default types, ignored renderers and the two ungrouped controls."""
+    message = validate_and_finalize_message(
+        {"timestamp": 1}, {renderer: {}}, renderer, action
     )
+    if renderer in _KNOWN_IGNORE_MESSAGE_TYPES:
+        assert message is None
+        return
+
+    assert message is not None
+    assert message["message_type"] == _expected_default_type(renderer)
+    grouped = renderer not in _UNGROUPED_CONTROLS
+    assert (message["message_type"] in cm._MESSAGE_TYPES) is grouped
+    named_groups = MessageFilter(
+        cm._MESSAGE_GROUPS, groups_to_add=list(cm._MESSAGE_GROUPS)
+    )
+    assert named_groups.should_add(message) is grouped
 
 
 def test_ignored_renderers_are_not_advertised_as_message_types() -> None:
     """Transient UI renderers must not expose unreachable filter types."""
-    advertised_ignored_types = {
-        _effective_message_type(renderer)
-        for renderer in _KNOWN_IGNORE_MESSAGE_TYPES
-        if _effective_message_type(renderer) in cm._MESSAGE_TYPES
+    ignored_types = {
+        _expected_default_type(renderer) for renderer in _KNOWN_IGNORE_MESSAGE_TYPES
     }
-
-    assert advertised_ignored_types == set()
+    assert not ignored_types.intersection(cm._MESSAGE_TYPES)
     assert "placeholder" not in cm._MESSAGE_GROUPS
     assert "placeholder_item" not in cm._MESSAGE_TYPES
     with pytest.raises(InvalidParameter, match="Invalid groups specified"):
