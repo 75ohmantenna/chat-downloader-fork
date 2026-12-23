@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 
-"""Kick realtime disconnect logs carry only scope, protocol, and close status."""
+"""Check the connection details and exception text in Kick disconnect logs."""
 
 from __future__ import annotations
 

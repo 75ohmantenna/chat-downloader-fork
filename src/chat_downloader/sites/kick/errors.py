@@ -30,7 +30,7 @@ class KickCountryBlocked(KickError):
 
 
 class KickRealtimeRejected(KickError):
-    """A permanent anonymous protocol rejection; renegotiation cannot repair it."""
+    """A realtime rejection that stops the current retrieval without reconnecting."""
 
 
 class KickResourceLimit(KickError):
@@ -67,11 +67,11 @@ class KickVideoRestricted(KickError):
 
 
 class KickRealtimeDisconnect(ConnectionError):
-    """A recoverable realtime disconnect carrying only fixed diagnostic metadata.
+    """A recoverable disconnect with a message and optional connection details.
 
-    ``scope`` is ``"chat"`` or ``"global"``, ``protocol`` is ``"centrifugo"``
-    or ``"pusher"``, and ``close_code`` is the peer's numeric WebSocket close
-    status when its close frame supplied one.
+    ``attribute_disconnect`` can supply a missing ``scope`` (chat or global)
+    or ``protocol`` (centrifugo or pusher). Built-in transports set ``close_code``
+    from the peer's WebSocket close frame when a valid status is available.
     """
 
     def __init__(
@@ -82,7 +82,7 @@ class KickRealtimeDisconnect(ConnectionError):
         scope: str | None = None,
         protocol: str | None = None,
     ) -> None:
-        """Retain the message and safe metadata; never the close reason text."""
+        """Store the supplied message and connection details."""
         super().__init__(message)
         self.close_code = close_code
         self.scope = scope

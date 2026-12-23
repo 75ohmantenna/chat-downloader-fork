@@ -112,7 +112,7 @@ The Kick flow depends on the target type.
    cached recovery IDs suppress later queued live copies. After temporary
    failures, reconnect, renegotiate and request [recent history](#reconnect).
    Reconnect when the polled category changes so drop feeds follow current
-   categories. Permanent Centrifugo command rejections terminate the run.
+   categories. Terminal Centrifugo rejections stop the live loop.
    Deadline cancellation wakes socket and queue readers.
 
 ### VODs
@@ -395,11 +395,25 @@ It skips malformed replies and accepts lowercase hexadecimal keys up to
 128 characters. Failed discovery restores the compiled key.
 
 Centrifugo translates newline-batched replies and publications into the same
-internal event envelope. Command acknowledgement waits are bounded. Empty JSON
-ping frames receive empty JSON pongs when the server requests them. Connection
-leases renew before expiry through anonymous `realtime/auth/connection`; tokens
-are never logged or persisted. Temporary command errors reconnect; permanent
-rejections terminate. See the [Centrifugo JSON protocol](https://centrifugal.dev/docs/transports/client_protocol).
+internal event envelope. Command acknowledgement waits are bounded. The
+client answers an empty JSON ping with an empty JSON pong if the server
+requests pongs and no error is pending. It requests anonymous tokens through
+`realtime/auth/connection` for connection and lease renewal. The transport
+omits these tokens from its diagnostics. For an expiring lease with a
+positive integer lifetime in seconds, it schedules renewal at 80% of that
+lifetime. The transport drains buffered input before checking the
+schedule, so a delayed read can postpone renewal past expiry.
+
+For [Centrifugo JSON](https://centrifugal.dev/docs/transports/client_protocol),
+this client treats an error reply to a pending command as retryable only
+when `temporary` is the boolean `true`. Other command rejections stop the
+live loop. A `disconnect` or `unsubscribe` push stops the loop for integer
+codes 3500–3999 and 4500–4999. Other or missing codes allow a retry.
+Those ranges apply only to pushes. A WebSocket close frame with the same
+status takes the reconnect path. Retryable failures raise `ConnectionError`.
+Connection setup and the live receive loop apply the request's retry limit
+with separate attempt counts. Terminal rejections raise `KickRealtimeRejected`
+and bypass both.
 
 Both negotiated providers use one-second socket and queue receive polls,
 bounded subscription waits, and idle watchdogs. Diagnostics count invalid
@@ -561,23 +575,28 @@ to the [recovery limits](#recovery-limits). Startup records no gap.
 
 ### Reconnect
 
-The receive loop runs under a reconnect wrapper: a `ConnectionError` closes the
-transport, reopens it, and resubscribes, retrying per the request's retry
-policy. An unexpected disconnect logs a debug line in the form
+On `ConnectionError` the receive loop closes the transport. If a stop has
+already been requested, the loop returns. Otherwise it logs a debug line
+before checking the retry limit, so this line can precede `RetriesExceeded`.
+With attempts left, the loop waits before trying to reopen and resubscribe.
+The debug line takes the form
 `Kick WebSocket disconnected unexpectedly (scope=chat, protocol=centrifugo,
 close_code=1001); reconnecting: ...`. `scope` is `chat` for the chatroom
 connection or `global` for the channel-event connection. `protocol` is the
 negotiated `centrifugo` or `pusher` transport. `close_code` is the numeric
-status from the server's WebSocket close frame. It is `unavailable` when the
-socket failed without a close frame, the frame had no valid peer status, or a
-protocol timeout or command error ended the connection. Fields the transport
-cannot attribute are `unknown`. The close reason text, URLs, and tokens are
-never logged. Deadline and user shutdown stop the receive loop without this
-line or a reconnect. A recoverable provider error allows one reconnect
+status from the server's WebSocket close frame. Without a valid peer
+status, `close_code` is `unavailable`. That includes reconnects triggered
+by a push, a protocol timeout or a temporary command error. Missing scope
+or protocol appears as `unknown`. The exception message follows these
+fields. Built-in WebSocket close handling omits the peer's reason text.
+
+A recoverable provider error allows one reconnect within the retry budget
 until another socket event parses into a message. The legacy Pusher transport
-requests fresh key discovery on that reconnect. Production transports
-renegotiate both descriptors. Reopening the transport does not establish that
-a cached key caused the error. Recovery waits for the primary chat feed
+requests fresh key discovery on that reconnect. The public transport
+renegotiates the primary chat connection. It also renegotiates the global
+connection if the filter accepts any non-text event type, including when
+all types are selected. Reopening the transport does not establish that a
+cached key caused the error. Recovery waits for the primary chat feed
 acknowledgement or a primary text message.
 
 Both startup and reconnect use the later of local confirmation time and

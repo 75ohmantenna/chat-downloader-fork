@@ -131,7 +131,7 @@ class KickCentrifugoTransport(KickPusherTransport):
                 self._pending_error = error
 
     def has_buffered_input(self) -> bool:
-        """Report decoded frames or a terminal error from the current batch."""
+        """Report queued frames or a deferred error, whether transient or terminal."""
         return bool(self._frames or self._pending_error is not None)
 
     def _lease(self, result: JSONDict) -> None:
