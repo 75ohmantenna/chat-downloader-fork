@@ -208,14 +208,18 @@ Live chat uses Twitch IRC over TLS. The transport:
 - requests Twitch IRC tags and commands capabilities
 - connects anonymously with a `justinfan`-style nick
 - joins the channel
-- reads and parses IRC messages continuously
+- reads IRC traffic and parses matching messages
 - responds to Twitch `PING` frames and sends periodic pings
 
-The low-level `TwitchChatIRC` class lives in `irc_transport.py`. The live
-service constructs it and passes complete IRC lines through
+The live service opens a `TwitchChatIRC` connection. In `irc_transport.py`
+the receive loop passes complete lines matching `MESSAGE_REGEX` to
 `parsing/messages.py`. The framer finds CRLF in the socket bytes before
 decoding UTF-8. It discards any line that exceeds 1 MiB before its delimiter
 and resumes with the following line, independent of socket read boundaries.
+
+Each processed chunk resets the idle timer, even a partial line. A receive
+timeout after at least 180 seconds without a processed chunk triggers the
+idle watchdog. Sending a client `PING` does not reset that timer.
 
 An IRC `RECONNECT` command opens a new connection after delivering any
 complete chat frames already read in the same socket batch. The command
@@ -306,23 +310,34 @@ not counted as benign controls; any remaining received-versus-benign-versus-
 parsed gap warrants review of the drift log and captured samples. Oversized
 lines produce a warning with the byte limit and are omitted from samples.
 
-Unmatched frames other than benign controls go through `debug_log()`. The
-bounded drift sample is saved first, then `--exit_on_debug` ends the run, and
-`--pause_on_debug` or `--testing` pauses before frames from the same read are
-delivered. Without those modes, chat delivery continues normally.
+Unmatched lines that are all benign controls or empty lines trigger no
+sample or debug controls. If any other unmatched line completes in a read,
+the loop offers all unmatched lines from that read to bounded sample
+capture as one payload, then calls `debug_log()`. Even if no file is written,
+`--exit_on_debug` ends the run and `--pause_on_debug` or `--testing` pauses
+before chat from that read is delivered. Without those modes, chat delivery
+continues normally.
 
 With `--logging debug`, the receive loop also logs a `Twitch IRC live
-snapshot` line about once per 60 seconds of monotonic time. It reports
+snapshot` line at most once per 60 seconds of monotonic time. It reports
 `elapsed_s` since the first receive loop, plus the current
 `received_irc_frame_count`, `parsed_irc_message_count`, `live_emitted_count`,
 `receive_timeout_count`, keepalive `PING`/`PONG` sent and received counts, and
-`reconnect_count`. The check runs after every socket read and every receive
-timeout, so it works for quiet and busy channels without a background worker.
-The interval spans reconnects. No snapshot is logged during a reconnect wait.
-On a quiet channel, a `--message_receive_timeout` above 60 seconds can stretch
-the interval to the receive timeout. Snapshots contain only integer counters, are plain debug logs that
-never trigger debug pause or exit modes, and do not change the output, the
-diagnostics mapping, or the manifest.
+`reconnect_count`. These ten fields contain only integer values. The
+snapshot omits chat text and channel names. These debug lines never trigger
+pause or exit modes and do not change the output, diagnostics mapping or
+manifest.
+
+The loop checks for a due snapshot after processing a chunk or handling a
+receive timeout, following any due client `PING`. It waits for the caller to
+consume the chunk's messages. If the connection or iterator ends first, the
+check can be skipped. The interval spans reconnects, but no snapshot is
+logged during a reconnect wait. While no traffic arrives, the loop checks
+on receive timeouts. Even a timeout below 60 seconds can delay a snapshot.
+For example, suppose a JOIN reply arrives one second after the first
+receive loop starts and no more data arrives. With
+`--message_receive_timeout 50`, the first two timeout checks fall around
+51 and 101 seconds. The second logs the first snapshot.
 
 Live records remain in IRC arrival order. Timestamp-bearing Twitch records can
 arrive non-monotonically even when their frames arrive in that order, and some
@@ -608,15 +623,25 @@ fallback.
 
 ### Drift samples and fixture promotion
 
-When a live IRC message or GraphQL response contains an unknown type, tag, or
-shape, the runtime emits a drift diagnostic and saves a sanitized snapshot when
-debug-sample capture is enabled. Unknown IRC actions, message types, tags, and
-unmatched IRC shapes retain the original IRC line, including its `\r\n` line
-terminator, so the snapshot can be promoted directly into a drift fixture.
-Unexpected replay shapes retain the complete original GraphQL edge, including
-fields that normalized remapping would otherwise discard. Each Twitch drift
-label captures at most ten unique payloads per process and output directory, so
-a newly ubiquitous provider field cannot create one file per message.
+With debug logging, the parser collects unknown IRC tags for sampling.
+A new tag alone does not trigger debug pause or exit. Unknown IRC actions
+and unknown message types passed to `_set_message_type` go through
+`debug_log()` after the sample attempt. Both live and replay parsers use
+this type check when remapping supplies a type. The built-in replay mapping
+leaves it unset, so comments default to `text_message`.
+
+Replay checks for unexpected paths in GraphQL comment edges require debug
+logging. Unexpected keys in a parsed comment can trigger debug controls
+even without debug logging.
+
+Writing a file requires both debug logging and capture opt-in. Each Twitch
+drift label allows up to ten distinct sanitized payloads per process and
+output directory. Saved IRC samples preserve the CRLF terminators of
+the sanitized lines. An unmatched sample can contain several lines,
+including benign controls. Replay shape samples include the GraphQL edge
+with fields that normalization can discard.
+Review the contents for public chat data and other sensitive details before
+promoting a sample.
 See [Debug sample capture](development-workflow-guide.md#debug-sample-capture)
 for capture configuration. Promote reviewed samples into
 `tests/fixtures/twitch/`.
