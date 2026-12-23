@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
+from contextlib import closing
 from typing import TYPE_CHECKING
 
 import pytest
@@ -12,9 +12,11 @@ from chat_downloader.errors import FormatFileNotFound, FormatNotFound
 from chat_downloader.formatting.format import ItemFormatter
 from chat_downloader.models import ChatRequest
 from chat_downloader.runtime.chat_pipeline import configure_chat
+from chat_downloader.sites.base import BaseChatDownloader
 from chat_downloader.sites.models import Chat
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 
@@ -323,7 +325,15 @@ def test_format_fallback_selects_a_rule_from_custom_default(tmp_path: Path) -> N
         formatter.format({"message_type": "other"}, "special")
 
 
-def test_capture_formatter_reuses_only_the_matching_preset(tmp_path, monkeypatch):
+@pytest.fixture
+def site() -> Iterator[BaseChatDownloader]:
+    with closing(BaseChatDownloader()) as downloader:
+        yield downloader
+
+
+def test_capture_formatter_reuses_only_the_matching_preset(
+    tmp_path, monkeypatch, site: BaseChatDownloader
+):
     formats = tmp_path / "formats.json"
     formats.write_text(
         json.dumps(
@@ -338,10 +348,8 @@ def test_capture_formatter_reuses_only_the_matching_preset(tmp_path, monkeypatch
         encoding="utf-8",
     )
     chat = Chat(iter(()))
-    site = SimpleNamespace(
-        is_live_status=lambda status: status == "live",
-        resolve_live_format=lambda _name: "alternate",
-    )
+    monkeypatch.setattr(site, "_LIVE_STATUSES", frozenset({"live"}))
+    monkeypatch.setattr(site, "resolve_live_format", lambda _name: "alternate")
     resolve = ItemFormatter._resolve_format
     resolutions = []
 
@@ -383,10 +391,11 @@ def test_capture_formatter_reuses_only_the_matching_preset(tmp_path, monkeypatch
     assert resolutions.count("text_message") == 3
 
 
-def test_capture_format_resolution_is_local_to_each_chat(tmp_path):
+def test_capture_format_resolution_is_local_to_each_chat(
+    tmp_path, site: BaseChatDownloader
+):
     path = tmp_path / "formats.json"
     request = ChatRequest(format_file=str(path), format="custom")
-    site = SimpleNamespace(is_live_status=lambda _: False)
     message = {"message_type": "text_message"}
     first = Chat(iter(()))
     second = Chat(iter(()))

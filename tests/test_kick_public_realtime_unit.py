@@ -783,9 +783,13 @@ def test_public_state_rejects_wrong_json_shapes(method, payload):
 
 def test_deadline_interrupts_blocked_live_receive_without_late_reconnect():
     entered, released = Event(), Event()
+
+    class Transport:
+        def request_stop(self) -> None:
+            released.set()
+
     source = KickLiveIterator()
-    transport = SimpleNamespace(request_stop=released.set)
-    source.transport = transport
+    source.transport = Transport()
 
     def blocked():
         entered.set()

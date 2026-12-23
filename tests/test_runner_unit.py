@@ -47,6 +47,8 @@ from chat_downloader.utils.timed_generator import TimedGenerator
 
 
 class _FakeChat:
+    write_error_count: int
+
     def __init__(self, items=(), *, error=None, close_error=None) -> None:
         self.items = iter(items)
         self.error = error
@@ -632,6 +634,7 @@ def test_provider_inspector_cannot_change_shutdown_counts_or_nested_diagnostics(
     assert chat.diagnostics == observed
     summary = _summary(logged)
     manifest = json.loads(manifest_path.read_text())
+    assert result.provider_inspection is not None
     for report in (result.provider_inspection, manifest, summary):
         assert report["prefetched_after_deadline_count"] == 3
         assert report["deadline_prefetch_count_complete"] is False

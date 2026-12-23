@@ -881,6 +881,7 @@ def test_broken_pipe_checks_and_saves_only_cleanly_closed_outputs(
         assert result.parity_status == "not_run"
         assert not checkpoint.exists()
     else:
+        assert result.provider_inspection is not None
         assert result.provider_inspection["status"] == "ok"
         assert result.parity_status == "passed"
         assert load_json(checkpoint)["total"] == len(Replay.records)

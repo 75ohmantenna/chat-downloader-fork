@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import closing
 from types import SimpleNamespace
 
 import pytest
@@ -16,6 +17,7 @@ from chat_downloader.output.capture_parity import audit_capture
 from chat_downloader.output.continuous_write import ContinuousWriter
 from chat_downloader.runtime.capture_verification import capture_paths
 from chat_downloader.runtime.chat_pipeline import configure_chat
+from chat_downloader.sites.base import BaseChatDownloader
 from chat_downloader.sites.models import Chat
 from chat_downloader.sites.youtube.extractor import YouTubeChatDownloader
 
@@ -385,15 +387,19 @@ def test_path_observation_does_not_freeze_provisional_metadata(tmp_path):
 
 def test_final_selection_merges_equal_names_even_with_metadata_pending(tmp_path):
     message = {"message": "once"}
-    with Chat(iter([message]), title="same", id="same") as chat:
+    with (
+        closing(BaseChatDownloader()) as site,
+        Chat(iter([message]), title="same", id="same") as chat,
+    ):
         chat._metadata_pending = True
         configure_chat(
             chat,
             ChatRequest(
                 output=[str(tmp_path / "{title}.jsonl"), str(tmp_path / "{id}.jsonl")]
             ),
-            SimpleNamespace(is_live_status=lambda _: False),
+            site,
         )
+        assert chat._output_dispatcher is not None
         assert len(chat._output_dispatcher.writers) == 2
         assert list(chat) == [message]
         assert len(chat._output_dispatcher.writers) == 1
