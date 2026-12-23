@@ -12,12 +12,13 @@ import re
 import stat
 from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import chain
 from typing import TYPE_CHECKING, Literal, cast
 
 from chat_downloader.utils._bounded_records import iter_bounded_records
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Iterable
     from pathlib import Path
     from typing import BinaryIO
 
@@ -113,6 +114,31 @@ def _validate_json(value: object) -> None:
             _validate_json(item)
 
 
+def decode_capture_line(line_number: int, line: bytes) -> CaptureLine:
+    """Decode one size-bounded physical line into an object or a finding.
+
+    Callers that already hold a verified, positioned file use this directly.
+    They must bound the line before calling.
+    """
+    try:
+        record: object = json.loads(
+            line.decode("utf-8"), object_pairs_hook=_json_object
+        )
+        # Validate the root here. Another stack frame would lower the nesting
+        # depth that file readers accept.
+        if isinstance(record, dict):
+            children: Iterable[object] = chain(record, record.values())
+        else:
+            children = record if isinstance(record, list) else (record,)
+        for child in children:
+            _validate_json(child)
+    except (UnicodeError, ValueError, RecursionError):
+        return CaptureLine(line_number, None, "invalid_jsonl")
+    if not isinstance(record, dict):
+        return CaptureLine(line_number, None, "non_object_record")
+    return CaptureLine(line_number, cast("JSONDict", record), None)
+
+
 def read_capture_lines(path: Path) -> Generator[CaptureLine, None, None]:
     """Read strict UTF-8 objects, continuing after invalid physical lines.
 
@@ -122,15 +148,4 @@ def read_capture_lines(path: Path) -> Generator[CaptureLine, None, None]:
     """
     with open_capture_input(path) as source:
         for line_number, line in enumerate(iter_bounded_records(source), 1):
-            try:
-                record: object = json.loads(
-                    line.decode("utf-8"), object_pairs_hook=_json_object
-                )
-                _validate_json(record)
-            except (UnicodeError, ValueError, RecursionError):
-                yield CaptureLine(line_number, None, "invalid_jsonl")
-                continue
-            if not isinstance(record, dict):
-                yield CaptureLine(line_number, None, "non_object_record")
-                continue
-            yield CaptureLine(line_number, cast("JSONDict", record), None)
+            yield decode_capture_line(line_number, line)

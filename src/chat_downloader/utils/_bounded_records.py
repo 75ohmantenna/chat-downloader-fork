@@ -23,6 +23,13 @@ class CaptureRecordLimitError(OSError):
         )
 
 
+def record_payload_size(line: bytes) -> int:
+    """Return the length of one physical line without its final LF or CRLF."""
+    if line.endswith(b"\r\n"):
+        return len(line) - 2
+    return len(line) - int(line.endswith(b"\n"))
+
+
 def read_bounded_record(stream: IO[bytes]) -> bytes:
     """Read at most one record plus two LF/CRLF sentinel bytes before decoding.
 
@@ -30,12 +37,7 @@ def read_bounded_record(stream: IO[bytes]) -> bytes:
     callers must not treat the bounded prefix as a complete or malformed record.
     """
     line = stream.readline(MAX_CAPTURE_RECORD_BYTES + 2)
-    size = len(line)
-    if line.endswith(b"\r\n"):
-        size -= 2
-    elif line.endswith(b"\n"):
-        size -= 1
-    if size > MAX_CAPTURE_RECORD_BYTES:
+    if record_payload_size(line) > MAX_CAPTURE_RECORD_BYTES:
         raise CaptureRecordLimitError
     return line
 

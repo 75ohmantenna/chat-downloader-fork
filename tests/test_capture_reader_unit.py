@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import tempfile
@@ -9,9 +10,13 @@ from importlib import import_module
 import pytest
 
 from chat_downloader.utils import _bounded_records, capture_reader
-from chat_downloader.utils._bounded_records import CaptureRecordLimitError
+from chat_downloader.utils._bounded_records import (
+    CaptureRecordLimitError,
+    record_payload_size,
+)
 from chat_downloader.utils.capture_reader import (
     CaptureLine,
+    decode_capture_line,
     open_capture_input,
     read_capture_lines,
 )
@@ -65,6 +70,66 @@ def test_valid_objects_preserve_unicode_nested_values_and_physical_lines(tmp_pat
         CaptureLine(1, {"values": [1, 1.5, True, None, {"text": "猫"}]}, None),
         CaptureLine(2, {}, None),
     ]
+
+
+@pytest.mark.parametrize(
+    ("line", "record", "issue"),
+    [
+        (b'{"a":1}', {"a": 1}, None),
+        (b'{"a":1}\n', {"a": 1}, None),
+        (b'{"a":1}\r\n', {"a": 1}, None),
+        (b'{"a":1,"a":2}\n', None, "invalid_jsonl"),
+        (b'{"a":\n', None, "invalid_jsonl"),
+        (rb'{"a":"\ud800"}', None, "invalid_jsonl"),
+        (b"[1]\n", None, "non_object_record"),
+    ],
+)
+def test_one_line_decodes_without_opening_a_file(line, record, issue):
+    assert decode_capture_line(7, line) == CaptureLine(7, record, issue)
+
+
+@pytest.mark.parametrize("opening", [b"[", b'{"a":'])
+def test_line_decoder_keeps_the_nesting_depth_of_direct_validation(tmp_path, opening):
+    closing = b"]" if opening == b"[" else b"}"
+    path = tmp_path / "nested.jsonl"
+
+    def direct(line):
+        # The stack depth at which read_capture_lines validated before the
+        # line decoder became a separate function.
+        try:
+            capture_reader._validate_json(json.loads(line))
+        except RecursionError:
+            yield "invalid_jsonl"
+        else:
+            yield None
+
+    expected, actual = [], []
+    for depth in range(850, 1010):
+        line = b'{"root":' + opening * depth + b"0" + closing * depth + b"}"
+        path.write_bytes(line)
+        expected.append(next(direct(line)))
+        actual.append(next(read_capture_lines(path)).issue)
+
+    assert actual == expected
+    assert set(expected) == {None, "invalid_jsonl"}
+
+
+@pytest.mark.parametrize(
+    ("line", "size"),
+    [
+        (b"", 0),
+        (b"\n", 0),
+        (b"\r\n", 0),
+        (b"\r", 1),
+        (b"ab", 2),
+        (b"ab\n", 2),
+        (b"ab\r\n", 2),
+        (b"ab\r", 3),
+        (b"ab\r\r\n", 3),
+    ],
+)
+def test_payload_size_excludes_one_complete_terminator(line, size):
+    assert record_payload_size(line) == size
 
 
 def test_empty_capture_has_no_physical_lines(tmp_path):
