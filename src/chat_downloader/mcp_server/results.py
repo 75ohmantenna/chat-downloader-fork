@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -106,6 +106,16 @@ class RawArchive(RawResult):
     issues: RawIssues
 
 
+class Header(TypedDict):
+    """The fields of ``Outcome``, which every result starts with."""
+
+    untrusted_content: Literal[True]
+    stop_reason: StopReason
+    partial: bool
+    record_loss: bool
+    truncation: list[str]
+
+
 def parse_raw[R: RawResult](model: type[R], raw: Mapping[str, object]) -> R:
     """Check a child's result, because the child handled untrusted data."""
     try:
@@ -127,17 +137,22 @@ def _fits(result: Mapping[str, object]) -> bool:
     return size <= MAX_FRAME_BYTES - _ENVELOPE_BYTES
 
 
-def shape(
-    raw: RawResult, assemble: Callable[[list[str]], Outcome]
-) -> dict[str, object]:
+def shape(raw: RawResult, assemble: Callable[[Header], Outcome]) -> dict[str, object]:
     """Build a result, and shrink one part after another until it fits.
 
-    ``assemble`` receives the names of the parts that were shortened.
+    ``assemble`` adds the fields of one tool to the header that all tools share.
     """
     truncation: list[str] = []
 
     def render() -> dict[str, object]:
-        return assemble(truncation).model_dump(mode="json", exclude_unset=True)
+        header: Header = {
+            "untrusted_content": True,
+            "stop_reason": raw.stop_reason,
+            "partial": raw.partial,
+            "record_loss": raw.record_loss,
+            "truncation": truncation,
+        }
+        return assemble(header).model_dump(mode="json", exclude_unset=True)
 
     result = render()
     if _fits(result):

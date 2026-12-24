@@ -18,6 +18,7 @@ from . import inputs, limits, outputs
 from .cursors import CursorSigner, Position
 from .errors import Failure, ToolFailure
 from .results import (
+    Header,
     RawArchive,
     RawRetrieval,
     parse_raw,
@@ -210,12 +211,8 @@ class Toolbox:
         target, raw = await self._replay(tool, arguments, criteria, started)
         return shape(
             raw,
-            lambda truncation: outputs.ChatResult(
-                untrusted_content=True,
-                stop_reason=raw.stop_reason,
-                partial=raw.partial,
-                record_loss=raw.record_loss,
-                truncation=truncation,
+            lambda header: outputs.ChatResult(
+                **header,
                 scope=target.scope,
                 window=raw.window,
                 stream=raw.stream,
@@ -235,12 +232,8 @@ class Toolbox:
             raise ToolFailure(Failure.WORKER_FAILED)
         return shape(
             raw,
-            lambda truncation: outputs.ChatStatsResult(
-                untrusted_content=True,
-                stop_reason=raw.stop_reason,
-                partial=raw.partial,
-                record_loss=raw.record_loss,
-                truncation=truncation,
+            lambda header: outputs.ChatStatsResult(
+                **header,
                 scope=target.scope,
                 window=raw.window,
                 stream=raw.stream,
@@ -262,12 +255,8 @@ class Toolbox:
         ]
         return shape(
             raw,
-            lambda truncation: outputs.StreamInfoResult(
-                untrusted_content=True,
-                stop_reason=raw.stop_reason,
-                partial=raw.partial,
-                record_loss=raw.record_loss,
-                truncation=truncation,
+            lambda header: outputs.StreamInfoResult(
+                **header,
                 scope=target.scope,
                 stream=raw.stream,
                 unknown=unknown,
@@ -295,12 +284,8 @@ class Toolbox:
         raw = await self._retrieve(target, job, started, timeout)
         return shape(
             raw,
-            lambda truncation: outputs.MonitorResult(
-                untrusted_content=True,
-                stop_reason=raw.stop_reason,
-                partial=raw.partial,
-                record_loss=raw.record_loss,
-                truncation=truncation,
+            lambda header: outputs.MonitorResult(
+                **header,
                 scope=target.scope,
                 stream=raw.stream,
                 counts=_url_counts(raw),
@@ -348,15 +333,11 @@ class Toolbox:
         if raw.size is not None and raw.size < first.offset:
             raise ToolFailure(Failure.ARCHIVE_CHANGED)
 
-        def assemble(truncation: list[str]) -> outputs.ArchiveResult:
+        def assemble(header: Header) -> outputs.ArchiveResult:
             shown = public_statistics(statistics)
             shown.peaks = public_activity(statistics.time_basis, statistics.peaks)
             return outputs.ArchiveResult(
-                untrusted_content=True,
-                stop_reason=raw.stop_reason,
-                partial=raw.partial,
-                record_loss=raw.record_loss,
-                truncation=truncation,
+                **header,
                 scope=outputs.ArchiveScope(
                     archive=archive.name,
                     size_bytes=raw.size,
