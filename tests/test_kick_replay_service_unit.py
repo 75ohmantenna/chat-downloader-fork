@@ -43,13 +43,8 @@ def _client(*pages):
     return client
 
 
-def _iterate(client, *, end=END, request=None, reverse=False, **kwargs):
-    iterator = (
-        replay_service._iter_reverse_vod_messages
-        if reverse
-        else replay_service._iter_vod_messages
-    )
-    return iterator(
+def _iterate(client, *, end=END, request=None, **kwargs):
+    return replay_service._iter_vod_messages(
         "123", START, end, request or ChatRequest(), api_client=client, **kwargs
     )
 
@@ -294,7 +289,7 @@ def test_cursor_after_treats_naive_timestamp_as_utc():
 @pytest.mark.parametrize("end", [START, datetime(2025, 12, 31, tzinfo=UTC)])
 def test_reverse_vod_messages_does_not_fetch_empty_or_reversed_window(end):
     client = Mock()
-    assert list(_iterate(client, end=end, reverse=True)) == []
+    assert list(_iterate(client, end=end)) == []
     client.fetch_message_page.assert_not_called()
 
 
@@ -392,9 +387,9 @@ def test_empty_replay_window_still_rejects_unknown_message_types():
 
 
 @pytest.mark.parametrize(
-    ("records", "reverse", "options", "expected"),
+    ("records", "options", "expected"),
     [
-        ([], True, {}, []),
+        ([], {}, []),
         (
             [
                 _at("newest", 3000),
@@ -402,11 +397,10 @@ def test_empty_replay_window_still_rejects_unknown_message_types():
                 "not-a-dict",
                 _at("before", -3600),
             ],
-            True,
             {},
             ["oldest", "newest"],
         ),
-        ([_at("msg-2", 1200), _at("msg-1", 600)], True, {"max_messages": 1}, ["msg-1"]),
+        ([_at("msg-2", 1200), _at("msg-1", 600)], {"max_messages": 1}, ["msg-1"]),
         (
             [
                 {
@@ -416,19 +410,16 @@ def test_empty_replay_window_still_rejects_unknown_message_types():
                 },
                 _at("valid", 1),
             ],
-            False,
             {},
             ["valid"],
         ),
         (
             [_at("excluded", type="subscription"), _at("included", 1)],
-            False,
             {"message_groups": ["messages"], "max_messages": 1},
             ["included"],
         ),
         (
             [_at("newer", 2), _at("excluded", 1, type="subscription"), _at("oldest")],
-            False,
             {"message_groups": ["messages"], "max_messages": 1},
             ["oldest"],
         ),
@@ -442,12 +433,11 @@ def test_empty_replay_window_still_rejects_unknown_message_types():
         "reverse-filter",
     ],
 )
-def test_vod_single_page_selection(records, reverse, options, expected):
+def test_vod_single_page_selection(records, options, expected):
     client = _client(message_page(records, cursor=None))
     messages = _iterate(
         client,
-        reverse=reverse,
-        end=START + timedelta(hours=1) if reverse and records else END,
+        end=START + timedelta(hours=1),
         request=ChatRequest(**options),
     )
     assert [row["message_id"] for row in messages] == expected

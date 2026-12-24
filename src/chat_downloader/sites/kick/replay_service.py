@@ -163,6 +163,7 @@ def _iter_vod_messages(
     cancelled: Event | None = None,
 ) -> Generator[dict[str, Any], None, None]:
     """Yield buffered messages with offsets from the VOD or clip origin."""
+    cancelled = cancelled or Event()
     state = diagnostics if diagnostics is not None else {}
     state.update(
         protocol="reverse",
@@ -182,7 +183,7 @@ def _iter_vod_messages(
             end_dt,
             request,
             api_client=api_client,
-            diagnostics=state,
+            state=state,
             cancelled=cancelled,
         ):
             timestamp = parsed.get("timestamp")
@@ -199,12 +200,11 @@ def _iter_vod_messages(
         state["history_complete"] = False
         raise
     finally:
-        if (
-            cancelled is not None
-            and cancelled.is_set()
-            and state.get("termination_reason")
-            not in {"message_limit", "completed", "empty_window"}
-        ):
+        if cancelled.is_set() and state.get("termination_reason") not in {
+            "message_limit",
+            "completed",
+            "empty_window",
+        }:
             state["history_complete"] = False
 
 
@@ -215,15 +215,12 @@ def _iter_reverse_vod_messages(  # noqa: C901 — compatibility protocol guards 
     request: ChatRequest,
     *,
     api_client: KickApiClient,
-    msg_filter: MessageFilter | None = None,
-    diagnostics: dict[str, object] | None = None,
-    cancelled: Event | None = None,
+    state: dict[str, object],
+    cancelled: Event,
 ) -> Generator[JSONDict, None, None]:
     """Fetch newest-first cursor pages and yield the replay chronologically."""
-    state = diagnostics if diagnostics is not None else {}
     state["history_complete"] = False
-    if msg_filter is None:
-        msg_filter = MessageFilter.from_request(MESSAGE_GROUPS, request)
+    msg_filter = MessageFilter.from_request(MESSAGE_GROUPS, request)
     if end_dt <= start_dt:
         state["termination_reason"] = "empty_window"
         state["history_complete"] = True
@@ -246,7 +243,7 @@ def _iter_reverse_vod_messages(  # noqa: C901 — compatibility protocol guards 
         else io.BytesIO()
     ) as spool:
         while not done:
-            if cancelled is not None and cancelled.is_set():
+            if cancelled.is_set():
                 return
             budget.reserve_page(cursor)
             if cursor is not None:
@@ -258,7 +255,7 @@ def _iter_reverse_vod_messages(  # noqa: C901 — compatibility protocol guards 
             raw_messages, cursor = fetch_reverse_page(
                 api_client, channel_id, request, cursor=cursor, cancelled=cancelled
             )
-            if cancelled is not None and cancelled.is_set():
+            if cancelled.is_set():
                 return
             check_replay_cursor(cursor)
             budget.reserve_records(len(raw_messages))
@@ -278,7 +275,7 @@ def _iter_reverse_vod_messages(  # noqa: C901 — compatibility protocol guards 
             if now - last_progress >= 5:
                 earliest = None
                 for raw in raw_messages:
-                    if cancelled is not None and cancelled.is_set():
+                    if cancelled.is_set():
                         return
                     if isinstance(raw, dict):
                         stamp = _message_timestamp(raw)
@@ -318,7 +315,7 @@ def _iter_reverse_vod_messages(  # noqa: C901 — compatibility protocol guards 
             _bump(state, "skipped_records", malformed)
             _bump(state, "malformed_object", malformed)
             for raw in ordered:
-                if cancelled is not None and cancelled.is_set():
+                if cancelled.is_set():
                     return
                 parsed, msg_done = _classify_message(raw, start_dt, end_dt, state)
                 if msg_done:
@@ -341,7 +338,7 @@ def _iter_reverse_vod_messages(  # noqa: C901 — compatibility protocol guards 
             if not cursor or done:
                 break
 
-        if cancelled is not None and cancelled.is_set():
+        if cancelled.is_set():
             return
         state["history_complete"] = True
         log(
@@ -352,14 +349,14 @@ def _iter_reverse_vod_messages(  # noqa: C901 — compatibility protocol guards 
         emitted = 0
         last_timestamp: int | None = None
         for page_offset, record_count in reversed(page_offsets):
-            if cancelled is not None and cancelled.is_set():
+            if cancelled.is_set():
                 return
             spool.seek(page_offset)
             for _ in range(record_count):
-                if cancelled is not None and cancelled.is_set():
+                if cancelled.is_set():
                     return
                 message = read_replay_record(spool)
-                if cancelled is not None and cancelled.is_set():
+                if cancelled.is_set():
                     return
                 if request.max_messages is not None and emitted >= request.max_messages:
                     state["termination_reason"] = "message_limit"
@@ -381,18 +378,18 @@ def _iter_reverse_vod_messages(  # noqa: C901 — compatibility protocol guards 
 
 
 def _ordered_replay_messages(
-    raw_messages: JSONList, cancelled: Event | None
+    raw_messages: JSONList, cancelled: Event
 ) -> list[JSONDict] | None:
     """Prepare sort keys with a cancellation checkpoint for every record."""
     timestamped: list[tuple[datetime, JSONDict]] = []
     for raw in raw_messages:
-        if cancelled is not None and cancelled.is_set():
+        if cancelled.is_set():
             return None
         if isinstance(raw, dict):
             timestamped.append(
                 (_message_timestamp(raw) or datetime.min.replace(tzinfo=UTC), raw)
             )
     timestamped.sort(key=lambda item: item[0], reverse=True)
-    if cancelled is not None and cancelled.is_set():
+    if cancelled.is_set():
         return None
     return [raw for _timestamp, raw in timestamped]

@@ -363,7 +363,7 @@ def test_spool_readback_rejects_oversized_record_before_decoding(monkeypatch):
 def test_incremental_hash_preserves_canonical_json_contract():
     page = [{"z": [None, True, 1, 2.5, "\N{SNOWMAN}"], "a": {"empty": ""}}]
     expected = hashlib.sha256(json.dumps(page, sort_keys=True).encode()).digest()
-    assert limits.replay_page_digest(page, None) == expected
+    assert limits.replay_page_digest(page, Event()) == expected
 
 
 def test_history_callback_overflow_is_latched_before_further_growth():

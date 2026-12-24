@@ -761,7 +761,7 @@ def test_kick_history_is_counted_before_deduplication():
             "1",
             ChatRequest(url="https://kick.com/x"),
             cursor="5",
-            cancelled=None,
+            cancelled=threading.Event(),
         )
         assert bounded.policy.records == 6
 

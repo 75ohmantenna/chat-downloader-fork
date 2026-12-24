@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from itertools import islice
-from threading import Lock
+from threading import Event, Lock
 from time import time, time_ns
 from typing import TYPE_CHECKING, Any
 
@@ -72,7 +72,6 @@ from .websocket_transport import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
-    from threading import Event
 
     from chat_downloader.models import ChatRequest
     from chat_downloader.utils.json_types import JSONDict
@@ -315,20 +314,20 @@ def _open_subscribed_transport(  # noqa: C901 — retry, cancellation, and clean
             The public transport always negotiates fresh connection descriptors.
         control: Optional owner for interrupting an active receive on cancellation.
     """
+    control = control or KickLiveIterator()
     for attempt_number in _attempt_numbers(request.max_attempts):
         transport = transport_factory()
-        if control is not None:
-            control.transport = transport
-            if control.close_if_stopped(transport):
-                return transport
+        control.transport = transport
+        if control.close_if_stopped(transport):
+            return transport
         try:
             transport.connect(
                 downloader._http_timeout[0], force_discover=force_discover
             )
-            if control is not None and control.close_if_stopped(transport):
+            if control.close_if_stopped(transport):
                 return transport
             transport.subscribe(chatroom_id)
-            if control is not None and control.close_if_stopped(transport):
+            if control.close_if_stopped(transport):
                 return transport
             effective_receive_timeout = max(
                 request.message_receive_timeout,
@@ -345,7 +344,7 @@ def _open_subscribed_transport(  # noqa: C901 — retry, cancellation, and clean
             )
         except ConnectionError as error:
             transport.close()
-            if control is not None and control.stopped.is_set():
+            if control.stopped.is_set():
                 return transport
             try:
                 downloader.retry(attempt_number, error=error, request=request)
@@ -476,6 +475,7 @@ def _iter_reconnect_backfill(
     cancelled: Event | None = None,
 ) -> Generator[JSONDict, None, None]:
     """Yield recovered history in time order, then any refreshed current pin."""
+    cancelled = cancelled or Event()
     start_dt = _datetime_from_microseconds(window.start_timestamp)
     end_dt = _datetime_from_microseconds(window.end_timestamp)
     log(
@@ -519,11 +519,11 @@ def _iter_reconnect_backfill(
             record_diagnostic("history_recovery_failure_count")
         logger.warning("Kick history recovery is incomplete: %s", error)
 
-    if cancelled is not None and cancelled.is_set():
+    if cancelled.is_set():
         return
 
     preloaded = _fetch_preloaded_state(downloader, channel_id, username)
-    if cancelled is not None and cancelled.is_set():
+    if cancelled.is_set():
         return
     pinned_message = _parse_current_pin(preloaded) if preloaded is not None else None
     if preloaded is not None:
@@ -570,6 +570,7 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
     control: KickLiveIterator | None = None,
 ) -> Generator[dict[str, Any], None, None]:
     """Yield normalized live chat messages for a channel."""
+    control = control or KickLiveIterator()
     msg_filter = MessageFilter.from_request(MESSAGE_GROUPS, request)
     recovery = LiveHistoryRecovery(
         chatroom_id, allow_untagged=transport_factory is not None
@@ -635,7 +636,7 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
         diagnostics.summary["history_complete"] = False
         raise
 
-    if control is not None and control.stopped.is_set():
+    if control.stopped.is_set():
         return
 
     recovery.prepare_startup(started_timestamp)
@@ -654,11 +655,11 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
     pusher_error_recoveries = 0
     try:
         while True:
-            if control is not None and control.stopped.is_set():
+            if control.stopped.is_set():
                 return
             try:
                 for frame in frame_iterator(transport):
-                    if control is not None and control.stopped.is_set():
+                    if control.stopped.is_set():
                         return
                     rest_snapshot = frame.get("source") == "public_rest"
                     # A decoded application frame proves this connection made
@@ -705,7 +706,7 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                             window,
                             request,
                             record_diagnostic=diagnostics.increment,
-                            cancelled=control.stopped if control is not None else None,
+                            cancelled=control.stopped,
                         ):
                             if emit(backfilled_message, source=source):
                                 yield backfilled_message
@@ -732,7 +733,7 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
             except (ConnectionError, KickError) as error:
                 observe_live(active=False, source=transport)
                 transport.close()
-                if control is not None and control.stopped.is_set():
+                if control.stopped.is_set():
                     return
                 if isinstance(error, (KickRealtimeRejected, KickResourceLimit)):
                     diagnostics.summary["history_complete"] = False

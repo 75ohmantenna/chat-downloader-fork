@@ -8,6 +8,7 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from functools import partial
+from threading import Event
 from typing import TYPE_CHECKING
 
 from chat_downloader.sites._seen_cache import _SeenMessageCache
@@ -18,7 +19,6 @@ from .request_retry import fetch_with_retry
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
-    from threading import Event
 
     from chat_downloader.models import ChatRequest
 
@@ -109,7 +109,7 @@ def fetch_reverse_page(
     request: ChatRequest,
     *,
     cursor: str | None,
-    cancelled: Event | None,
+    cancelled: Event,
 ) -> tuple[JSONList, str | None]:
     """Fetch and validate the same reverse cursor page on each retry attempt."""
     return fetch_with_retry(
@@ -137,6 +137,7 @@ def iter_reverse_history(  # noqa: C901 — bounded pagination, cancellation and
     Empty reverse pages with continuation are followed. Exhausted budgets and
     broken pagination raise rather than silently certifying partial recovery.
     """
+    cancelled = cancelled or Event()
     start_dt, end_dt = _as_utc(start_dt), _as_utc(end_dt)
     if end_dt < start_dt:
         return
@@ -146,7 +147,7 @@ def iter_reverse_history(  # noqa: C901 — bounded pagination, cancellation and
     seen_messages = _SeenMessageCache(limit=_HISTORY_SEEN_MESSAGE_LIMIT)
     page_count = raw_record_count = 0
     while cursor:
-        if cancelled is not None and cancelled.is_set():
+        if cancelled.is_set():
             return
         if page_count >= max_pages or raw_record_count >= max_records:
             msg = "Kick live history reached its bounded limit; recovery is incomplete."
@@ -160,7 +161,7 @@ def iter_reverse_history(  # noqa: C901 — bounded pagination, cancellation and
         raw_messages, cursor = fetch_reverse_page(
             api_client, channel_id, request, cursor=cursor, cancelled=cancelled
         )
-        if cancelled is not None and cancelled.is_set():
+        if cancelled.is_set():
             return
         if cursor is not None and cursor.isascii() and cursor.isdigit():
             # Compare decimal strings without accepting arbitrarily large ints.

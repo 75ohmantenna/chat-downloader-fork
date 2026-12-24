@@ -71,10 +71,10 @@ def check_replay_cursor(cursor: str | None) -> None:
         raise resource_limit(msg)
 
 
-def _string_parts(value: str, cancelled: Event | None) -> Iterator[str]:
+def _string_parts(value: str, cancelled: Event) -> Iterator[str]:
     yield '"'
     for start in range(0, len(value), _JSON_STRING_CHARS):
-        if cancelled is not None and cancelled.is_set():
+        if cancelled.is_set():
             return
         # Escape only a bounded slice, never the complete provider string.
         yield json.dumps(value[start : start + _JSON_STRING_CHARS])[1:-1]
@@ -82,10 +82,10 @@ def _string_parts(value: str, cancelled: Event | None) -> Iterator[str]:
 
 
 def _json_parts(
-    value: JSONAny, cancelled: Event | None, *, sort_keys: bool = False
+    value: JSONAny, cancelled: Event, *, sort_keys: bool = False
 ) -> Iterator[str]:
     """Encode JSON with bounded string allocations and cancellation checkpoints."""
-    if cancelled is not None and cancelled.is_set():
+    if cancelled.is_set():
         return
     if isinstance(value, str):
         yield from _string_parts(value, cancelled)
@@ -102,9 +102,7 @@ def _json_parts(
         yield json.dumps(value)
 
 
-def _dict_parts(
-    value: JSONDict, cancelled: Event | None, *, sort_keys: bool
-) -> Iterator[str]:
+def _dict_parts(value: JSONDict, cancelled: Event, *, sort_keys: bool) -> Iterator[str]:
     yield "{"
     keys = sorted(value) if sort_keys else value
     for index, key in enumerate(keys):
@@ -116,14 +114,14 @@ def _dict_parts(
     yield "}"
 
 
-def replay_page_digest(messages: JSONList, cancelled: Event | None) -> bytes | None:
+def replay_page_digest(messages: JSONList, cancelled: Event) -> bytes | None:
     """Hash canonical JSON incrementally without a whole-page serialization."""
     digest = hashlib.sha256()
     for chunk in _json_parts(messages, cancelled, sort_keys=True):
-        if cancelled is not None and cancelled.is_set():
+        if cancelled.is_set():
             return None
         digest.update(chunk.encode("ascii"))
-    if cancelled is not None and cancelled.is_set():
+    if cancelled.is_set():
         return None
     return digest.digest()
 
@@ -174,17 +172,17 @@ class ReplayBudget:
         self,
         spool: IO[bytes],
         messages: list[JSONDict],
-        cancelled: Event | None = None,
+        cancelled: Event,
     ) -> bool:
         """Spool oldest-first records with finite record/page expansion limits."""
         page_start = self.spool_bytes
         for message in reversed(messages):
             record_start = self.spool_bytes
             for chunk in _json_parts(message, cancelled):
-                if cancelled is not None and cancelled.is_set():
+                if cancelled.is_set():
                     return False
                 self._write_record_chunk(spool, chunk, record_start, page_start)
-            if cancelled is not None and cancelled.is_set():
+            if cancelled.is_set():
                 return False
             self._write_record_chunk(spool, "\n", record_start, page_start)
         return True
