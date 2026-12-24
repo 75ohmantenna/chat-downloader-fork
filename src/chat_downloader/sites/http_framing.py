@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
 
 from chat_downloader.errors import ParsingError
+from chat_downloader.utils.retrieval_policy import BodyMeter
 
 from .http_deadline import DeadlineReader
 
@@ -195,7 +196,9 @@ class _ResponseReader(io.BufferedReader):
     """Check each line before http.client can normalize or discard malformed data."""
 
     def __init__(self, sock: socket.socket) -> None:
-        self._source = DeadlineReader(sock)
+        # What arrives counts even if a header is refused or nothing reads the body.
+        self.meter = BodyMeter()
+        self._source = DeadlineReader(sock, meter=self.meter)
         super().__init__(self._source)
         self._head_bytes = 0
         self._status: int | None = None
@@ -268,6 +271,8 @@ class FramedResponse(http.client.HTTPResponse):
         super().__init__(
             cast("socket.socket", _ResponseSocket(sock)), debuglevel, method, url
         )
+        # The reader is gone once the body has ended.
+        self.meter = cast("_ResponseReader", self.fp).meter
 
     def _get_chunk_left(self) -> int | None:
         """Validate the delimiter and size before read1 uses a peer-supplied count."""

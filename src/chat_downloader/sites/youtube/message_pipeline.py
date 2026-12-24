@@ -15,6 +15,7 @@ from math import isfinite
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from chat_downloader.debugging import log
+from chat_downloader.utils.retrieval_policy import report_loss
 
 from .live_timing import apply_live_timing, begin_live_batch
 from .parsing.actions_handlers_validation import (
@@ -237,6 +238,7 @@ def _record_action_diagnostics(
             NonEmissionReason.UNPARSED_ACTION,
             NonEmissionReason.INVALID_MESSAGE,
         }:
+            report_loss()
             diagnostics["parse_error"] = (
                 cast("int", diagnostics.get("parse_error", 0)) + 1
             )

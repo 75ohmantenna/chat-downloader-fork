@@ -13,6 +13,11 @@ from requests.exceptions import RequestException
 
 from chat_downloader.debugging import logger
 from chat_downloader.utils.json_types import get_dict, get_int, get_list
+from chat_downloader.utils.retrieval_policy import (
+    active_policy,
+    hold_delivery,
+    observe_live,
+)
 
 from .api_client import _classify_response, _decode_json
 from .errors import KickError, KickServerError
@@ -176,6 +181,7 @@ class KickPublicState:
         }
         if metadata == self._last_metadata:
             return None
+        hold_delivery()
         self._last_metadata = metadata
         return {
             "event": "kick:public_state",
@@ -189,6 +195,7 @@ class KickPublicState:
         viewer_state = (viewers, offline)
         if viewer_state == self._last_viewers:
             return None
+        hold_delivery()
         self._last_viewers = viewer_state
         return {
             "event": "kick:viewer_count",
@@ -204,20 +211,29 @@ class KickPublicState:
         record_diagnostic: Callable[[str], None],
         *,
         initial_channel: JSONDict | None = None,
+        source: object = None,
     ) -> Iterator[JSONDict]:
-        """Emit changed observations, seeding the first cycle from setup metadata."""
+        """Emit changed observations, seeding the first cycle from setup metadata.
+
+        Under a policy, a change that was already received is emitted after a stop
+        too. It is outstanding from here on, and the caller settles it. ``source``
+        is the connection, which other category feeds make obsolete.
+        """
         channel = (
             initial_channel
             if initial_channel is not None
             else self._poll_metadata(username, record_diagnostic)
         )
-        if stopped.is_set():
+        if stopped.is_set() and active_policy() is None:
             return
         category_changed = (
             channel is not None
             and initial_channel is None
             and category_feeds(channel) != category_feeds(self._channel)
         )
+        if category_changed:
+            # The viewer request below can block before the reconnect.
+            observe_live(active=False, source=source)
         if channel is not None:
             self._channel = channel
             if (metadata := self._metadata_snapshot(channel)) is not None:
@@ -240,7 +256,7 @@ class KickPublicState:
             return None
         try:
             viewers = self._viewer_snapshot()
-            return None if stopped.is_set() else viewers
+            return None if stopped.is_set() and active_policy() is None else viewers
         except (RequestException, OSError, KickError, ValueError, TypeError) as error:
             self._snapshot_retry.defer_viewers(self._retry_at(error))
             record_diagnostic("public_state_poll_failure_count")

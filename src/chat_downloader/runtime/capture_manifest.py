@@ -80,7 +80,7 @@ def _time_window(parameters: Mapping[str, object]) -> dict[str, float | None]:
     }
 
 
-def _effective_window(
+def effective_window(
     chat: Chat | None, parameters: Mapping[str, object]
 ) -> dict[str, object] | None:
     """Report only fixed, normalized retrieval metadata after successful setup."""
@@ -168,7 +168,7 @@ class RunManifest:
             "termination_reason": result.termination_reason,
             "failure_stage": result.failure_stage,
             "selected_window": self.selected_window,
-            "effective_window": _effective_window(chat, self._parameters),
+            "effective_window": effective_window(chat, self._parameters),
             "parity_status": result.parity_status,
             # A sanitized preset name would not be usable by the parity auditor.
             "format_names": sorted(

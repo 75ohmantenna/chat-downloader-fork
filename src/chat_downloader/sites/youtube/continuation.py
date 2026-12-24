@@ -26,6 +26,12 @@ from chat_downloader.request_profiles import get_next_request_profile
 from chat_downloader.sites.base import CaptureDiagnostics, get_request_diagnostics
 from chat_downloader.utils.dict_utils import multi_get
 from chat_downloader.utils.json_types import get_dict, get_int, get_str
+from chat_downloader.utils.retrieval_policy import (
+    active_policy,
+    observe_live,
+    outstanding_delivery,
+    stream_resolved,
+)
 from chat_downloader.utils.time_utils import ensure_seconds
 from chat_downloader.utils.timed_generator import polling_sleep
 
@@ -606,6 +612,7 @@ class _ContinuationLoop:
             self.capture_diagnostics,
         )
         status = details.get("status")
+        stream_resolved(status)
         if status in REPLAY_STATUSES | {"live", "upcoming"} and (
             (status in REPLAY_STATUSES) != self.ctx.is_replay
         ):
@@ -654,7 +661,59 @@ class _ContinuationLoop:
         )
         return True
 
+    def _record_poll(
+        self,
+        cont_result: ContinuationParseResult,
+        request_token: str,
+        *,
+        repeated_page: bool,
+    ) -> None:
+        """Count a poll without progress, and end a source that has stalled."""
+        self.progress.record_poll(
+            cont_result.actions,
+            token_changed=cont_result.next_continuation not in {None, request_token},
+            is_replay=self.ctx.is_replay,
+            repeated_page=repeated_page,
+        )
+
     # -- main loop ----------------------------------------------------------
+
+    def _next_page(self) -> tuple[JSONDict, ContinuationParseResult]:
+        """Request the current continuation until a response is accepted."""
+        # Nothing keeps a rejected response while the next one is decoded.
+        while (page := self._request_page()) is None:
+            pass
+        return page
+
+    def _request_page(self) -> tuple[JSONDict, ContinuationParseResult] | None:
+        """Request one page; None means that the request must be made again."""
+        ctx = self.ctx
+        continuation_params = build_continuation_params(
+            ctx.innertube_context,
+            ctx.loop_state,
+            is_replay=ctx.is_replay,
+        )
+        self._refresh_continuation_auth()
+        try:
+            yt_info = _get_continuation_info(
+                ctx.continuation_url,
+                self.downloader._session_post,
+                self.params,
+                diagnostics=self.diagnostics,
+                json=continuation_params,
+            )
+            if self._retry_rejected_initial_request(yt_info):
+                return None
+            self._handle_continuation_response(
+                yt_info,
+                continuation_params,
+                continuation_has_tracking=bool(ctx.loop_state.click_tracking_params),
+            )
+            return yt_info, self._parse_continuation(yt_info)
+        except IncompleteContinuationError:
+            if not self._recover_incomplete_continuation():
+                raise
+            return None
 
     def run(
         self,
@@ -666,73 +725,55 @@ class _ContinuationLoop:
                 self.diagnostics, self.ctx.live_start_time_ms
             )
         while True:
-            ctx = self.ctx
-            continuation_params = build_continuation_params(
-                ctx.innertube_context,
-                ctx.loop_state,
-                is_replay=ctx.is_replay,
-            )
-            token_before_request = ctx.loop_state.continuation
-
-            self._refresh_continuation_auth()
-            try:
-                yt_info = _get_continuation_info(
-                    ctx.continuation_url,
-                    self.downloader._session_post,
-                    self.params,
-                    diagnostics=self.diagnostics,
-                    json=continuation_params,
+            # YouTube may have collected messages for a request that is under way.
+            with outstanding_delivery(accepted=False):
+                yt_info, cont_result = self._next_page()
+                ctx = self.ctx
+                token_before_request = ctx.loop_state.continuation
+                info = get_dict(
+                    get_dict(yt_info, "continuationContents"), "liveChatContinuation"
                 )
-                if self._retry_rejected_initial_request(yt_info):
-                    continue
-                self._handle_continuation_response(
-                    yt_info,
-                    continuation_params,
-                    continuation_has_tracking=bool(
-                        ctx.loop_state.click_tracking_params
-                    ),
-                )
-                cont_result = self._parse_continuation(yt_info)
-            except IncompleteContinuationError:
-                if not self._recover_incomplete_continuation():
-                    raise
-                continue
-
-            self._record_accepted_response()
-            self._capture.capture("youtube-continuation-response", yt_info)
-
-            info = get_dict(
-                get_dict(yt_info, "continuationContents"), "liveChatContinuation"
-            )
-            actions = cont_result.actions
-            repeated_page = self._repeated_replay_page(
-                token_before_request, cont_result, info
-            )
-            stop_requested: bool = yield from _process_actions(
-                [] if repeated_page else actions,
-                ctx.offset,
-                ctx.msg_filter,
-                ctx.time_filter,
-                ctx.loop_state,
-                ctx.live_start_time_ms,
-                diagnostics=self.diagnostics,
-                is_replay=ctx.is_replay,
-                paid_events=self.paid_events,
-                live_timing=self.live_timing,
-            )
-            if stop_requested:
-                return
+                with outstanding_delivery():
+                    self._record_accepted_response()
+                    self._capture.capture("youtube-continuation-response", yt_info)
+                    repeated_page = self._repeated_replay_page(
+                        token_before_request, cont_result, info
+                    )
+                    stop_requested: bool = yield from _process_actions(
+                        [] if repeated_page else cont_result.actions,
+                        ctx.offset,
+                        ctx.msg_filter,
+                        ctx.time_filter,
+                        ctx.loop_state,
+                        ctx.live_start_time_ms,
+                        diagnostics=self.diagnostics,
+                        is_replay=ctx.is_replay,
+                        paid_events=self.paid_events,
+                        live_timing=self.live_timing,
+                    )
+                if stop_requested:
+                    return
+                bounded = active_policy() is not None
+                if bounded and not cont_result.is_end:
+                    # A stalled source ends before the delay, not behind it.
+                    self._record_poll(
+                        cont_result, token_before_request, repeated_page=repeated_page
+                    )
+                if not ctx.is_replay:
+                    # The first live response carries messages from before this call.
+                    # One without a continuation is the end of the source.
+                    observe_live(active=not cont_result.is_end)
 
             _report_unknown_continuations(yt_info, self._reported_unknown_continuations)
             if _advance_continuation_loop(ctx, yt_info, cont_result):
                 break
 
-            self.progress.record_poll(
-                actions,
-                token_changed=(ctx.loop_state.continuation != token_before_request),
-                is_replay=ctx.is_replay,
-                repeated_page=repeated_page,
-            )
+            if not bounded:
+                self._record_poll(
+                    cont_result, token_before_request, repeated_page=repeated_page
+                )
+            # Free this page before the next one arrives.
+            del yt_info, cont_result, info
 
         end_msg: JSONDict = {
             "message_type": "chat_ended",

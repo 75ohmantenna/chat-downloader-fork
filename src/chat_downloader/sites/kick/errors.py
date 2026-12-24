@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from chat_downloader.errors import SiteError
+from chat_downloader.utils.retrieval_policy import stop_at_limit
 
 
 class _AttributedConnection(Protocol):
@@ -35,6 +36,12 @@ class KickRealtimeRejected(KickError):
 
 class KickResourceLimit(KickError):
     """A resource limit prevented the operation from completing."""
+
+
+def resource_limit(message: str) -> KickResourceLimit:
+    """Build the error of a resource limit, unless it ends a bounded retrieval."""
+    stop_at_limit()
+    return KickResourceLimit(message)
 
 
 class KickServerError(KickError):

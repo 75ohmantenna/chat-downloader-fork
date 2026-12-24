@@ -9,6 +9,7 @@ continuation token and using it silently loses replay records.
 
 from __future__ import annotations
 
+import io
 import tempfile
 from datetime import UTC, datetime
 from threading import Event
@@ -19,6 +20,7 @@ from chat_downloader.debugging import log
 from chat_downloader.sites._seen_cache import _SeenMessageCache
 from chat_downloader.sites.filters import MessageFilter
 from chat_downloader.sites.models import Chat
+from chat_downloader.utils.retrieval_policy import active_policy
 from chat_downloader.utils.time_utils import seconds_to_time
 
 from .constants import MESSAGE_GROUPS
@@ -236,7 +238,12 @@ def _iter_reverse_vod_messages(  # noqa: C901 — compatibility protocol guards 
     budget = ReplayBudget()
 
     seen_messages = _SeenMessageCache(limit=10_000)
-    with tempfile.SpooledTemporaryFile(max_size=_VOD_SPOOL_MEMORY_BYTES) as spool:
+    # Bounded retrieval must not write provider data to disk.
+    with (
+        tempfile.SpooledTemporaryFile(max_size=_VOD_SPOOL_MEMORY_BYTES)
+        if active_policy() is None
+        else io.BytesIO()
+    ) as spool:
         while not done:
             if cancelled is not None and cancelled.is_set():
                 return

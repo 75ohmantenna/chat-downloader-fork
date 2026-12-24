@@ -186,6 +186,77 @@ exposes collection before emission, and skip
 reasons distinguish replay boundaries from malformed records. Optional replay
 completion enforcement remains independent of file parity; known record loss
 persists across shutdown checkpoints.
+
+### Bounded retrieval
+
+`utils/retrieval_policy.py` lets one process put ceilings on a whole retrieval.
+It is an internal seam. The CLI and the Python API never install a policy, and
+every hook is then inactive. The policy applies to the whole process, because
+Kick reads from threads that do not inherit context variables.
+
+With a policy installed:
+
+- HTTP responses, Twitch IRC bytes and all bytes from Kick WebSockets, including
+  the upgrade handshake, count towards one byte ceiling. They count as soon as
+  they are read, so a request that fails or times out counts as well. A response
+  counts at the larger of its received and its decoded size. For YouTube and
+  Twitch it counts from its first byte on, with headers and chunk framing, even
+  if it is refused or nothing reads its body. For Kick only the body counts,
+  because libcurl takes the headers and the framing off first. One response also
+  has a ceiling of its own, and so has the answer to a WebSocket upgrade.
+  History records, YouTube actions, IRC lines and realtime frames count towards
+  one record ceiling, before filtering and deduplication. Passing a ceiling
+  calls the owner's stop function and unwinds the provider like a cancelled
+  wait.
+- Three parts of the report are final from the owner's stop or a ceiling on:
+  whether a live source is observed, whether input is outstanding, and whether
+  input was lost. The record and byte counts can still grow during cleanup.
+  Provider threads learn of a stop at different times, and nothing that they
+  still drop changes the report. Input that was outstanding at that moment stays
+  outstanding, and later arrivals do not change the report.
+- A resource limit of Kick, such as the size of one message or one response, is
+  a ceiling too, whatever the HTTP status of the response. Without a policy it
+  is an error that retrieval can handle, for example with other clip metadata or
+  by skipping a state poll.
+- Kick replay pages and Twitch replay cursors stay in memory.
+- No session keeps or sends cookies, and no response keeps the ones it brought,
+  not even one that comes with a failed transfer. The list that libcurl fills by
+  itself is emptied after each request. YouTube skips its two preference
+  cookies, and Kick uses only curl-cffi, without a fallback client.
+- `live_only` keeps Kick history, setup snapshots and pins from before the
+  confirmed subscription out of the output. They still update recovery state,
+  and diagnostics count them as filtered. Chat recovered after a reconnect must
+  be newer than the second in which the first live message was sent.
+- Providers report when they start and stop receiving a live source, whether
+  accepted input still waits for delivery, and when input was lost. For Kick,
+  the live source starts with the acknowledgement on the socket that subscribed
+  to the chat. For Twitch, it starts after the last line of the read that
+  confirmed the join, and for YouTube after the first response that names a
+  continuation. Input is outstanding from its first byte on, so an unfinished
+  IRC line or WebSocket message counts as well. A WebSocket frame that the
+  client library refuses counts like an unfinished message. For YouTube, a
+  request that is under way already counts. A Kick state poll counts once it is
+  known to bring a change.
+- A source that ends reports so before it releases its input. A Twitch source
+  also ends when the server removes the client from the channel. A Kick source
+  ends when the poll of the channel finds another category, because its
+  connection lacks the new category feeds and must be replaced. What tells the
+  provider of the end, such as a WebSocket close frame or an expired idle
+  deadline, is outstanding input too. An owner that reads the state at any
+  moment therefore never finds a source both observed and caught up after its
+  provider has learned of the end.
+- Malformed input is lost, including an IRC line that is not valid UTF-8 and a
+  WebSocket frame that the client library refuses. So are publications left
+  behind by a reconnect, a message or close frame that the lost connection cut
+  off, input whose processing failed, and with `live_only` a later Kick snapshot
+  that nobody read, because the next connection takes its first ones as setup
+  state.
+
+`sites/public_access.py` describes which public URLs such a caller may use.
+Each provider declares its routes and live statuses in its own
+`public_access.py`. `runtime.site_dispatch.public_access_policies()` collects
+them, so callers need no import of a concrete provider.
+
 ---
 
 ## Package inventory
@@ -274,6 +345,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `interrupts.py` | Cooperative CLI interrupt deferral across record persistence and accounting, with immediately interruptible provider reads |
 | `json_types.py` | JSON aliases plus typed accessors (`get_str`, `get_int`, `get_dict`, `get_list`, `dig`) |
 | `json_utils.py` | JSON parsing, flattening, and nested update helpers |
+| `retrieval_policy.py` | Optional process-wide input ceilings and live observations for one bounded retrieval; inactive in the CLI and the API |
 | `retry_utils.py` | Immutable retry policy model |
 | `string_utils.py` | Regex, wrapping, prefix/suffix, and name-normalization helpers |
 | `time_utils.py` | Timestamp, duration, timezone, and ISO-8601 conversion |
@@ -298,6 +370,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `proxy.py` | Shared proxy validation, resolution, and TLS tunneling for HTTP and live transports |
 | `retry.py` | Shared retry and debug-only bounded reconnect back-off orchestration |
 | `filters.py` | Canonical message-type/group validation, wildcard selection, and per-message time filtering |
+| `public_access.py` | Public URL routes, canonical URLs and live statuses that providers declare for bounded callers |
 | `_capture_records.py` | Single-pass [capture inspection](../GLOSSARY.md#capture-inspection) for Kick and Twitch, including exact ID membership, source time bounds and backsteps, emote ranges, record counts, and findings by physical line |
 | `_manifest_fields.py` | Provider schemas that validate content-free counters and labels for run manifests |
 | `models.py` | `Chat` (result model: metadata, iteration, close facade), `Image`; compatibility re-export of `models.SiteDefault`. Output and deduplication are delegated to `_ChatOutputDispatcher` |
@@ -356,6 +429,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `paid_events.py` | Bounded per-run enrichment of sparse paid tickers before filtering |
 | `parsing/` | Action routing and message content parsers |
 | `playability.py` | YouTube playability status classification |
+| `public_access.py` | YouTube routes and statuses for bounded public retrieval |
 | `video_initialization.py`, `video_metadata.py`, `video_status.py`, `video_status_helpers.py`, `video_status_models.py` | Video bootstrap metadata and status models |
 
 ### `sites/twitch/`
@@ -374,6 +448,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `irc_transport.py` | Low-level IRC socket connection and message stream |
 | `live_service.py` | Live IRC chat orchestration |
 | `parsing/` | Live IRC and replay message parsing, including IRC tags, badges and emotes |
+| `public_access.py` | Twitch routes and statuses for bounded public retrieval |
 | `remappings.py` | Twitch field remapping tables |
 | `replay_service.py`, `_replay_vod_loop.py`, `replay_transport.py` | VOD/clip replay pagination and transport |
 | `types.py` | Typed Twitch support containers |
@@ -405,6 +480,8 @@ parsing subpackages. The Kick table lists individual parsers.
 | `realtime_connection.py` | Origin-isolated anonymous website negotiation and connection token ownership |
 | `centrifugo_transport.py` | Centrifugo acknowledgements, publications, heartbeat deadlines, and anonymous token renewal |
 | `public_transport.py` | Independent chat/channel connections with complete protocol construction, cancellation-aware setup, bounded event multiplexing, public feed confirmations, and REST polling |
+| `negotiated_pusher_transport.py` | Pusher connection that must confirm every public subscription before a deadline |
+| `public_access.py` | Kick routes and statuses for bounded public retrieval |
 | `public_state.py` | Anonymous channel and viewer snapshots plus category drop feed discovery |
 | `live_iterator.py` | Kick setup cancellation and cleanup on top of the shared live iterator |
 | `constants.py` | URL patterns, Pusher config, event names, message types, emote patterns, Cloudflare markers |

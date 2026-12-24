@@ -12,9 +12,10 @@ import requests
 from urllib3.exceptions import HTTPError
 
 from chat_downloader.errors import ParsingError
+from chat_downloader.utils.retrieval_policy import BodyMeter
 
 from .http_deadline import current_budget
-from .http_framing import MalformedResponse
+from .http_framing import FramedResponse, MalformedResponse
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -100,6 +101,16 @@ def _raw_chunks(
 
 
 def decoded_chunks(response: requests.Response, limit: int) -> Iterator[bytes]:
+    """Read a verified body, charging it to an installed retrieval policy."""
+    # The framed response charges what arrives, and this adds what it decodes to.
+    framed = getattr(response.raw, "_original_response", None)
+    meter = framed.meter if isinstance(framed, FramedResponse) else BodyMeter()
+    for chunk in _decoded_chunks(response, limit):
+        meter.add(decoded=len(chunk))
+        yield chunk
+
+
+def _decoded_chunks(response: requests.Response, limit: int) -> Iterator[bytes]:
     """Read transfer-decoded bytes and verify any compression before success."""
     encoding = response.headers.get("Content-Encoding", "").strip().lower()
     if encoding not in {"", "identity", "gzip", "x-gzip", "deflate"}:

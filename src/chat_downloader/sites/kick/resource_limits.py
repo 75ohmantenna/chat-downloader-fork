@@ -18,15 +18,27 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import deque
+from contextlib import suppress
 from queue import Empty
 from threading import Condition
 from typing import TYPE_CHECKING, cast
 
-from .errors import KickResourceLimit
+from chat_downloader.utils.json_types import get_str
+from chat_downloader.utils.retrieval_policy import (
+    active_policy,
+    hold_delivery,
+    live_only,
+    release_delivery,
+    replay_byte_limit,
+    report_loss,
+)
+
+from .errors import resource_limit
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from threading import Event
+    from collections.abc import Iterable, Iterator
+    from queue import Queue
+    from threading import Event, Lock
     from typing import IO
 
     from chat_downloader.utils.json_types import JSONAny, JSONDict, JSONList
@@ -56,7 +68,7 @@ def check_replay_cursor(cursor: str | None) -> None:
     """Reject oversized cursors before retaining, parsing or reusing them."""
     if cursor is not None and len(cursor) > MAX_REPLAY_CURSOR_CHARS:
         msg = "Kick replay cursor resource limit exceeded; capture is incomplete."
-        raise KickResourceLimit(msg)
+        raise resource_limit(msg)
 
 
 def _string_parts(value: str, cancelled: Event | None) -> Iterator[str]:
@@ -121,7 +133,7 @@ def read_replay_record(spool: IO[bytes]) -> JSONDict:
     line = spool.readline(MAX_REPLAY_RECORD_BYTES + 1)
     if len(line) > MAX_REPLAY_RECORD_BYTES:
         msg = "Kick replay record byte resource limit exceeded; capture is incomplete."
-        raise KickResourceLimit(msg)
+        raise resource_limit(msg)
     return cast("JSONDict", json.loads(line))
 
 
@@ -147,7 +159,7 @@ class ReplayBudget:
                 "Kick replay page/metadata resource limit exceeded; "
                 "capture is incomplete."
             )
-            raise KickResourceLimit(msg)
+            raise resource_limit(msg)
         self.pages += 1
         self.cursor_bytes += cursor_bytes
 
@@ -155,7 +167,7 @@ class ReplayBudget:
         """Reject excess raw records before sorting or retaining page metadata."""
         if self.records + count > MAX_REPLAY_RECORDS:
             msg = "Kick replay record resource limit exceeded; capture is incomplete."
-            raise KickResourceLimit(msg)
+            raise resource_limit(msg)
         self.records += count
 
     def write_page(
@@ -189,20 +201,44 @@ class ReplayBudget:
                 "Kick replay serialization resource limit exceeded; "
                 "capture is incomplete."
             )
-            raise KickResourceLimit(msg)
+            raise resource_limit(msg)
         self._write(spool, chunk)
 
     def _write(self, spool: IO[bytes], chunk: str) -> None:
         # All strings are escaped as ASCII before reaching this byte reservation.
-        if self.spool_bytes + len(chunk) > MAX_REPLAY_SPOOL_BYTES:
+        if self.spool_bytes + len(chunk) > replay_byte_limit(MAX_REPLAY_SPOOL_BYTES):
             msg = "Kick replay spool resource limit exceeded; capture is incomplete."
-            raise KickResourceLimit(msg)
+            raise resource_limit(msg)
         spool.write(chunk.encode("ascii"))
         self.spool_bytes += len(chunk)
 
 
+def drop_snapshot(frame: JSONDict) -> None:
+    """Release a state snapshot of a connection that retrieval leaves behind.
+
+    The next connection takes the state again. A live-only retrieval treats that
+    as setup state and leaves it out, so for it a later snapshot is lost.
+    """
+    if live_only() and "before_live" not in frame:
+        report_loss()
+    release_delivery()
+
+
+def drop_pending_snapshots(pending: Queue[JSONDict], lock: Lock) -> None:
+    """Under a policy, take what a closed connection left in its queue, once."""
+    if active_policy() is not None:
+        with lock, suppress(Empty):
+            while True:
+                drop_snapshot(pending.get_nowait())
+
+
 class PublicationBuffer:
-    """Bound a negotiated transport's FIFO by item count and wire bytes."""
+    """Bound a negotiated transport's FIFO by item count and wire bytes.
+
+    A retrieval policy counts each publication as outstanding from ``put`` until
+    its consumer is done with it. Publications that are left when the connection
+    closes are lost.
+    """
 
     def __init__(self, max_items: int = MAX_PUBLICATION_QUEUE_FRAMES) -> None:
         """Start with no retained publications."""
@@ -214,6 +250,7 @@ class PublicationBuffer:
 
     def put(self, frame: JSONDict, wire_bytes: int) -> None:
         """Wait for both bounds, or retire the publication on cancellation."""
+        hold_delivery()
         with self._changed:
             self._changed.wait_for(
                 lambda: (
@@ -224,10 +261,13 @@ class PublicationBuffer:
                     )
                 )
             )
-            if not self._stopped:
-                self._items.append((frame, wire_bytes))
-                self._wire_bytes += wire_bytes
-                self._changed.notify_all()
+            if self._stopped:
+                self.lose([frame])
+                release_delivery()
+                return
+            self._items.append((frame, wire_bytes))
+            self._wire_bytes += wire_bytes
+            self._changed.notify_all()
 
     def get(self, timeout: float) -> JSONDict:
         """Pop a publication, releasing its byte charge and waking producers."""
@@ -245,10 +285,20 @@ class PublicationBuffer:
             self._changed.notify_all()
             return frame
 
+    @staticmethod
+    def lose(frames: Iterable[JSONDict]) -> None:
+        """Report frames that no consumer will take. Controls carry no messages."""
+        if active_policy() is not None and any(
+            not get_str(frame, "event").startswith("pusher") for frame in frames
+        ):
+            report_loss()
+
     def stop(self) -> None:
         """Release retained frames and wake blocked producers and consumers."""
         with self._changed:
             self._stopped = True
+            self.lose(frame for frame, _wire_bytes in self._items)
+            release_delivery(len(self._items))
             self._items.clear()
             self._wire_bytes = 0
             self._changed.notify_all()

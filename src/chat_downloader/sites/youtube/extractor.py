@@ -11,6 +11,7 @@ from urllib.parse import unquote
 
 from chat_downloader.sites.base import BaseChatDownloader
 from chat_downloader.utils.json_types import get_str
+from chat_downloader.utils.retrieval_policy import active_policy
 
 from .capture_inspection import MANIFEST_FIELDS
 from .chat_streams import YouTubeChatStreamsMixin
@@ -25,6 +26,7 @@ from .client_auth import (
 from .constants_patterns import _VALID_URLS
 from .discovery import YouTubeDiscoveryMixin
 from .discovery_playlists import YouTubePlaylistDiscoveryMixin
+from .public_access import PUBLIC_ACCESS
 from .video_initialization import YouTubeVideoInitializationMixin
 from .video_metadata import YouTubeVideoMetadataCoreMixin
 from .video_status_models import COMPLETED_REPLAY_STATUSES
@@ -63,8 +65,9 @@ class YouTubeChatDownloader(
     def __init__(self, **kwargs: Any) -> None:
         """Initialize YouTube preferences and consent cookies."""
         super().__init__(**kwargs)
-        _initialize_pref(self)
-        _initialize_consent(self)
+        if active_policy() is None:
+            _initialize_pref(self)
+            _initialize_consent(self)
 
     @property
     def _has_auth_cookies(self) -> bool:
@@ -79,6 +82,7 @@ class YouTubeChatDownloader(
 
     _NAME = "youtube.com"
     _MANIFEST_FIELDS = MANIFEST_FIELDS
+    _PUBLIC_ACCESS = PUBLIC_ACCESS
 
     # Ongoing and post-live states from video_status_helpers._determine_status.
     _LIVE_STATUSES: ClassVar[frozenset[str]] = frozenset({"live", "post_live"})

@@ -37,6 +37,7 @@ from .constants_patterns import (
     _YT_INITIAL_DATA_RE,
     _YT_INITIAL_PLAYER_RESPONSE_RE,
 )
+from .parsing.actions_router import charge_actions
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -71,7 +72,11 @@ _JS_STRING_OR_COMMENT = (
 
 
 class _BootstrapScriptParser(HTMLParser):
-    """Read YouTube bootstrap scripts and their JSON assignments."""
+    """Read YouTube bootstrap scripts and their JSON assignments.
+
+    A chat page brings chat along with its tokens. The actions of every object
+    count as soon as it is decoded, whether or not it is the one to return.
+    """
 
     def __init__(self, html: str) -> None:
         super().__init__()
@@ -104,6 +109,7 @@ class _BootstrapScriptParser(HTMLParser):
             script = "".join(self.parts)
             if self.dedicated:
                 value = try_parse_json(script)
+                charge_actions(value)
                 if isinstance(value, dict) and value and not self.initial_data:
                     self.initial_data = value
             else:
@@ -121,6 +127,7 @@ class _BootstrapScriptParser(HTMLParser):
                     value, end = decoder.raw_decode(script, match.end())
                 except JSONDecodeError:
                     continue
+                charge_actions(value)
                 # The assignment patterns match only values starting with an object.
                 if value and _ASSIGNMENT_END.match(script, end):
                     return cast("JSONDict", value)
@@ -222,6 +229,7 @@ def _get_initial_info(  # noqa: C901 — HTTP status-code dispatch + retry loop 
 
             cfg = regex_search(html, _YT_CFG_RE)
             ytcfg = cast("JSONDict", try_parse_json(cfg, {}))
+            charge_actions(ytcfg)
             player_response_info = script_parser.assignment(
                 _YT_INITIAL_PLAYER_RESPONSE_RE
             )

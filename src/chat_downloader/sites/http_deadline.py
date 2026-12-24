@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 
     from _typeshed import WriteableBuffer
 
+    from chat_downloader.utils.retrieval_policy import BodyMeter
+
 READ_QUANTUM = 0.1
 MAX_WIRE_BYTES = 32 * 1024 * 1024
 _UNBOUNDED_TIMEOUT_BUDGET = 120.0
@@ -101,7 +103,13 @@ def request_budget(timeout: object) -> Generator[None]:
 class DeadlineReader(io.RawIOBase):
     """Check quotas and deadlines inside headers, framing and decompressor reads."""
 
-    def __init__(self, sock: socket.socket, *, owner: BinaryIO | None = None) -> None:
+    def __init__(
+        self,
+        sock: socket.socket,
+        *,
+        owner: BinaryIO | None = None,
+        meter: BodyMeter | None = None,
+    ) -> None:
         """Retain socket ownership and bind this read stream to its request."""
         super().__init__()
         self._socket = sock
@@ -111,6 +119,7 @@ class DeadlineReader(io.RawIOBase):
         self._budget = current_budget()
         self._timeout = sock.gettimeout()
         self._received = 0
+        self._meter = meter
 
     @property
     def received(self) -> int:
@@ -141,6 +150,8 @@ class DeadlineReader(io.RawIOBase):
                 except TimeoutError:
                     continue
                 self._received += size
+                if self._meter is not None:
+                    self._meter.add(received=size)
                 if self._received > MAX_WIRE_BYTES:
                     msg = "Provider HTTP response exceeds the 32 MiB wire limit."
                     raise ParsingError(msg)

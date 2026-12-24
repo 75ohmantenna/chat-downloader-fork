@@ -7,12 +7,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from chat_downloader.utils.retrieval_policy import report_loss
+
 from .constants import CHATROOM_CHANNEL_TEMPLATE, PUSHER_SUBSCRIPTION_SUCCEEDED
+from .websocket_transport import SubscriptionAck
 
 if TYPE_CHECKING:
     from chat_downloader.utils.json_types import JSONDict
 
-_RECOVERY_MICROSECONDS = 10_000_000
+_SECOND_MICROSECONDS = 1_000_000
+_RECOVERY_MICROSECONDS = 10 * _SECOND_MICROSECONDS
 
 
 def provider_timestamp(message: JSONDict) -> int | None:
@@ -46,6 +50,8 @@ class LiveHistoryRecovery:
         self._clock_offset = 0
         self._startup_checkpoint: int | None = None
         self._reconnect_pending = False
+        self._sampling = False
+        self._first_live_timestamp: int | None = None
 
     def _observe_provider_time(self, timestamp: int | None) -> None:
         if timestamp is not None and (
@@ -73,6 +79,41 @@ class LiveHistoryRecovery:
     def expect_reconnect(self) -> None:
         """Wait for the replacement primary feed before requesting history."""
         self._reconnect_pending = True
+        # Only a confirmed connection may set the boundary, if none did before.
+        self._sampling = False
+
+    def confirms_chat(self, frame: JSONDict) -> bool:
+        """Whether a socket acknowledged its own subscription to this chatroom."""
+        return (
+            isinstance(frame, SubscriptionAck)
+            and frame.get("channel") == self._primary_channel
+        )
+
+    def begin_sample(self) -> None:
+        """Let the next live message set the boundary of a live-only sample.
+
+        Call this only for a confirmation that the retrieval accepted. One that
+        was queued before its connection broke must not set a boundary.
+        """
+        self._sampling = True
+
+    def precedes_sample(self, message: JSONDict, source: str) -> bool:
+        """Whether recovered chat may be older than the confirmed subscription.
+
+        Only the provider's own clock can order recovered chat. Until the first
+        live message sets that boundary, recovered chat counts as unknown. Kick
+        rounds most times to seconds, so the whole boundary second is ambiguous.
+        """
+        if source != "reconnect_backfill":
+            return source in {"preloaded", "startup_backfill"}
+        if message.get("message_type") == "pinned_message":
+            return True
+        boundary = self._first_live_timestamp
+        timestamp = provider_timestamp(message)
+        if boundary is None or timestamp is None:
+            report_loss()
+            return True
+        return timestamp // _SECOND_MICROSECONDS <= boundary // _SECOND_MICROSECONDS
 
     def observe_frame(
         self,
@@ -98,6 +139,8 @@ class LiveHistoryRecovery:
         )
         window = self._confirm(received_timestamp) if confirms_chat else None
         if message is not None:
+            if confirms_chat and self._sampling and not self._first_live_timestamp:
+                self._first_live_timestamp = timestamp
             self._received_timestamp = received_timestamp
             self._observe_provider_time(timestamp)
         return window
@@ -128,7 +171,7 @@ class LiveHistoryRecovery:
         self._reconnect_pending = False
         # The inclusive query recovers the entire boundary second. Measure any
         # gap from the checkpoint to the start we actually request.
-        start -= start % 1_000_000
+        start -= start % _SECOND_MICROSECONDS
         gap = max(0, start - checkpoint) if checkpoint is not None else 0
         return HistoryWindow(
             start_timestamp=start,

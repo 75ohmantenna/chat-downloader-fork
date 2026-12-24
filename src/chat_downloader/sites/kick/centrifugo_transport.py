@@ -16,18 +16,29 @@ from chat_downloader.utils.json_types import (
     get_int,
     get_str,
 )
+from chat_downloader.utils.retrieval_policy import (
+    active_policy,
+    charge,
+    report_loss,
+)
 
 from .constants import (
     PUSHER_CONNECTION_ESTABLISHED,
+    PUSHER_ERROR,
     PUSHER_PING,
     PUSHER_SUBSCRIPTION_SUCCEEDED,
 )
-from .errors import KickRealtimeRejected, KickResourceLimit, KickServerError
+from .errors import (
+    KickRealtimeRejected,
+    KickResourceLimit,
+    KickServerError,
+    resource_limit,
+)
 from .resource_limits import (
     MAX_CENTRIFUGO_BATCH_ENTRIES,
     MAX_CENTRIFUGO_QUEUED_FRAMES,
 )
-from .websocket_transport import KickPusherTransport, _wire_size
+from .websocket_transport import KickPusherTransport, SubscriptionAck, _wire_size
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -46,8 +57,15 @@ def _batch_lines(raw: str | bytes) -> Iterator[str | bytes]:
     for count, line in enumerate(stream, 1):
         if count > MAX_CENTRIFUGO_BATCH_ENTRIES:
             msg = "Kick realtime batch resource limit exceeded; capture is incomplete."
-            raise KickResourceLimit(msg)
+            raise resource_limit(msg)
         yield line
+
+
+def _batch_size(raw: str | bytes) -> int:
+    """Count all entries of a batch, also beyond the limit of the iterator."""
+    if isinstance(raw, str):
+        return raw.count("\n") + (not raw.endswith("\n"))
+    return raw.count(b"\n") + (not raw.endswith(b"\n"))
 
 
 class KickCentrifugoTransport(KickPusherTransport):
@@ -76,6 +94,7 @@ class KickCentrifugoTransport(KickPusherTransport):
         self._next_id = 0
         self._frames: deque[tuple[JSONDict, int]] = deque()
         self._pending_error: ConnectionError | KickRealtimeRejected | None = None
+        self._error_received = False
         self._resource_error: KickResourceLimit | None = None
         self._refresh_at = float("inf")
         self._heartbeat_at = float("inf")
@@ -97,6 +116,7 @@ class KickCentrifugoTransport(KickPusherTransport):
         self._commands.clear()
         self._frames.clear()
         self._pending_error = None
+        self._error_received = False
         self._resource_error = None
         self._next_id = 0
         self._refresh_at = float("inf")
@@ -134,6 +154,15 @@ class KickCentrifugoTransport(KickPusherTransport):
         """Report queued frames or a deferred error, whether transient or terminal."""
         return bool(self._frames or self._pending_error is not None)
 
+    def buffered_frames(self) -> Iterator[JSONDict]:
+        """Iterate over the decoded rest of a batch."""
+        return (frame for frame, _wire_bytes in self._frames)
+
+    def ends_with(self, frame: JSONDict) -> bool:
+        """Include an error that waits in or behind the decoded rest of a batch."""
+        known = self._error_received or self._pending_error is not None
+        return known or super().ends_with(frame)
+
     def _lease(self, result: JSONDict) -> None:
         if get_bool(result, "expires"):
             ttl = get_int(result, "ttl")
@@ -167,11 +196,13 @@ class KickCentrifugoTransport(KickPusherTransport):
             self._heartbeat_at = time.monotonic() + self._heartbeat_seconds
             return {"event": PUSHER_CONNECTION_ESTABLISHED, "data": {}}
         if kind == "subscribe":
-            return {
+            frame: JSONDict = {
                 "event": PUSHER_SUBSCRIPTION_SUCCEEDED,
                 "channel": channel,
                 "data": {},
             }
+            # Only a policy tells replies to own commands from other frames.
+            return frame if active_policy() is None else SubscriptionAck(frame)
         self._lease(result)
         return None
 
@@ -203,11 +234,18 @@ class KickCentrifugoTransport(KickPusherTransport):
     def _queue_frame(self, frame: JSONDict, wire_bytes: int) -> None:
         if len(self._frames) >= MAX_CENTRIFUGO_QUEUED_FRAMES:
             msg = "Kick realtime queue resource limit exceeded; capture is incomplete."
-            raise KickResourceLimit(msg)
+            raise resource_limit(msg)
         self._frames.append((frame, wire_bytes))
+        if frame["event"] == PUSHER_ERROR:
+            self._error_received = True
 
     def _decode(self, raw: str | bytes) -> None:
-        for line in _batch_lines(raw):
+        entries = 0
+        if active_policy() is not None:
+            # Count first: an entry of the batch can end its decoding.
+            entries = _batch_size(raw)
+            charge(records=entries)
+        for position, line in enumerate(_batch_lines(raw), 1):
             try:
                 item = json.loads(line)
                 if not isinstance(item, dict):
@@ -223,6 +261,8 @@ class KickCentrifugoTransport(KickPusherTransport):
                     self._queue_frame(frame, _wire_size(line))
             except (ConnectionError, KickRealtimeRejected) as error:
                 self._pending_error = error
+                if position < entries:
+                    report_loss()
                 return
             except (ValueError, TypeError):
                 # Do not sample wire frames: connect/refresh replies can contain tokens.
@@ -246,6 +286,18 @@ class KickCentrifugoTransport(KickPusherTransport):
             raise self._resource_error
         if self.has_buffered_input():
             return self._next_frame()
+        # The reader has passed on the whole batch. Renewal below can block.
+        self.settle_input()
+        try:
+            self._keep_alive()
+        except Exception:
+            self.delivery.take_end()
+            raise
+        self._receive_batch()
+        return self._next_frame()
+
+    def _keep_alive(self) -> None:
+        """Fail if the server missed a deadline, and renew an expiring lease."""
         now = time.monotonic()
         if now >= self._heartbeat_at or any(
             now >= deadline for _kind, _channel, deadline in self._commands.values()
@@ -260,8 +312,6 @@ class KickCentrifugoTransport(KickPusherTransport):
                 msg = "Kick anonymous token renewal failed temporarily."
                 raise ConnectionError(msg) from error
             self._command("refresh", {"token": token})
-        self._receive_batch()
-        return self._next_frame()
 
     def _next_frame(self) -> JSONDict | None:
         if self._frames:

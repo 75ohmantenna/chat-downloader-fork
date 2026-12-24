@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from http.cookiejar import Cookie, MozillaCookieJar
+from http.cookiejar import Cookie, DefaultCookiePolicy, MozillaCookieJar
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
@@ -30,6 +30,7 @@ from chat_downloader.sites.http_policy import (
     redirect_destination,
 )
 from chat_downloader.sites.proxy import effective_proxy_error, validate_proxy_url
+from chat_downloader.utils.retrieval_policy import active_policy
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -229,6 +230,9 @@ class ChatDownloaderSession:
         cookie_jar = MozillaCookieJar(cookies) if cookies else MozillaCookieJar()
         if cookies:
             load_cookie_file(cookie_jar, cookies)
+        if active_policy() is not None:
+            # A bounded retrieval neither stores nor returns provider cookies.
+            cookie_jar.set_policy(DefaultCookiePolicy(allowed_domains=()))
         cast("Any", self.session).cookies = cookie_jar
 
     def get_header(self, key: str) -> str | None:

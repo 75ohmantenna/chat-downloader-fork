@@ -31,6 +31,12 @@ from chat_downloader.sites.filters import MessageFilter
 from chat_downloader.sites.models import Chat
 from chat_downloader.sites.retry import _attempt_numbers, wait_for_reconnect
 from chat_downloader.utils.json_types import get_dict, get_list
+from chat_downloader.utils.retrieval_policy import (
+    live_only,
+    loss_reporter,
+    observe_live,
+    report_loss,
+)
 
 from .capture_inspection import inspect_capture
 from .constants import (
@@ -376,9 +382,12 @@ def _fetch_preloaded_state(
         return None
 
 
-def _parse_current_pin(pinned_message: JSONDict | None) -> JSONDict | None:
+def _parse_current_pin(preloaded: PreloadedChatState) -> JSONDict | None:
     """Parse current pin state while preserving best-effort diagnostics."""
+    pinned_message = preloaded.pinned_message
     if pinned_message is None:
+        if preloaded.malformed_pin and not live_only():
+            report_loss()
         return None
     try:
         pin = parse_pinned_message_created_event(pinned_message)
@@ -389,10 +398,31 @@ def _parse_current_pin(pinned_message: JSONDict | None) -> JSONDict | None:
             sample_limit=KICK_DEBUG_SAMPLE_LIMIT,
         )
         logger.debug("Skipping malformed Kick current pin: %s", error)
+        if not live_only():
+            report_loss()
         return None
     if "timestamp" not in pin:
         pin["received_timestamp"] = time_ns() // 1_000
     return pin
+
+
+def _recent_messages(
+    preloaded: PreloadedChatState,
+    on_malformed: Callable[[], None] | None,
+    *,
+    timed: bool = False,
+) -> list[JSONDict]:
+    """Normalize the refreshed messages and report any that are unusable.
+
+    ``timed`` means that the caller cannot use messages without a timestamp.
+    """
+    messages = list(iter_preloaded_messages(preloaded.messages, on_malformed))
+    if on_malformed is not None and (
+        preloaded.malformed_messages
+        or (timed and any(provider_timestamp(message) is None for message in messages))
+    ):
+        on_malformed()
+    return messages
 
 
 def _iter_preloaded_chat(
@@ -404,8 +434,10 @@ def _iter_preloaded_chat(
     preloaded = _fetch_preloaded_state(downloader, channel_id, username)
     if preloaded is None:
         return
-    pinned_message = _parse_current_pin(preloaded.pinned_message)
-    yield from reversed(list(iter_preloaded_messages(preloaded.messages)))
+    pinned_message = _parse_current_pin(preloaded)
+    # A live-only retrieval leaves this history out, so none of it can be lost.
+    on_malformed = None if live_only() else loss_reporter()
+    yield from reversed(_recent_messages(preloaded, on_malformed))
     if pinned_message is not None:
         yield pinned_message
 
@@ -451,6 +483,7 @@ def _iter_reconnect_backfill(
         f"(provider clock offset={window.clock_offset / 1_000_000:.3f}s, "
         f"at most {_RECONNECT_BACKFILL_PAGE_LIMIT} history pages).",
     )
+    on_loss = None if window.startup and live_only() else loss_reporter()
     recovered_messages: list[JSONDict] = []
     raw_history = iter_reverse_history(
         downloader._kick_client,
@@ -461,11 +494,14 @@ def _iter_reconnect_backfill(
         max_pages=_RECONNECT_BACKFILL_PAGE_LIMIT,
         max_records=_RECONNECT_BACKFILL_RECORD_LIMIT,
         cancelled=cancelled,
+        on_malformed=on_loss,
     )
     try:
         try:
             for raw_message in raw_history:
-                recovered_messages.extend(iter_preloaded_messages((raw_message,)))
+                recovered_messages.extend(
+                    iter_preloaded_messages((raw_message,), on_loss)
+                )
         finally:
             raw_history.close()
     except KickResourceLimit:
@@ -487,9 +523,7 @@ def _iter_reconnect_backfill(
     preloaded = _fetch_preloaded_state(downloader, channel_id, username)
     if cancelled is not None and cancelled.is_set():
         return
-    pinned_message = (
-        _parse_current_pin(preloaded.pinned_message) if preloaded is not None else None
-    )
+    pinned_message = _parse_current_pin(preloaded) if preloaded is not None else None
     if preloaded is not None:
         recovered_ids = {
             message_id
@@ -498,7 +532,7 @@ def _iter_reconnect_backfill(
         }
         fallback_messages = (
             message
-            for message in reversed(list(iter_preloaded_messages(preloaded.messages)))
+            for message in reversed(_recent_messages(preloaded, on_loss, timed=True))
             if _is_in_timestamp_window(
                 message,
                 window.start_timestamp,
@@ -511,6 +545,8 @@ def _iter_reconnect_backfill(
             _RECONNECT_BACKFILL_RECORD_LIMIT - len(recovered_messages),
         )
         recovered_messages.extend(islice(fallback_messages, remaining_capacity))
+        if on_loss is not None and next(fallback_messages, None) is not None:
+            on_loss()
     recovered_messages.sort(key=_timestamp_sort_key)
     yield from recovered_messages
 
@@ -565,11 +601,17 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
     )
     started_timestamp = int(time() * 1_000_000)
 
-    def emit(message: JSONDict, *, source: str) -> bool:
+    def emit(message: JSONDict, *, source: str, before_live: bool = False) -> bool:
         # Live progress belongs to observe_frame. History advances even for
         # duplicates and filtered messages.
         if source != "live":
             recovery.observe_history(message)
+        if live_only() and (before_live or recovery.precedes_sample(message, source)):
+            # A live-only retrieval learns from history that it must not deliver.
+            # Its ID stays unseen: the same message may still arrive live.
+            deleted_message_cache.observe(message)
+            diagnostics.increment(f"{source}_filtered_count")
+            return False
         if seen_message_cache.is_duplicate_live_id(message.get("message_id")):
             diagnostics.increment(f"{source}_duplicate_count")
             return False
@@ -632,6 +674,10 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                         record_diagnostic=diagnostics.increment,
                         received_timestamp=received_timestamp,
                     )
+                    if recovery.confirms_chat(frame) and observe_live(
+                        active=True, source=transport
+                    ):
+                        recovery.begin_sample()
                     window = recovery.observe_frame(
                         frame, live_message, received_timestamp
                     )
@@ -677,9 +723,12 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                                 successful_frame_capture.capture(prefix + label, frame)
                         if not rest_snapshot:
                             pusher_error_recoveries = 0
-                        if emit(live_message, source="live"):
+                        # A bounded live-only retrieval marks setup snapshots.
+                        before_live = rest_snapshot and "before_live" in frame
+                        if emit(live_message, source="live", before_live=before_live):
                             yield live_message
             except (ConnectionError, KickError) as error:
+                observe_live(active=False, source=transport)
                 transport.close()
                 if control is not None and control.stopped.is_set():
                     return
@@ -720,4 +769,5 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
             else:
                 break
     finally:
+        observe_live(active=False, source=transport)
         transport.close()

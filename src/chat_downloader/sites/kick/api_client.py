@@ -21,6 +21,7 @@ from chat_downloader.utils.json_types import (
     get_list,
     get_str,
 )
+from chat_downloader.utils.retrieval_policy import charge
 from chat_downloader.utils.retry_utils import parse_retry_after
 
 from .constants import (
@@ -70,6 +71,8 @@ class PreloadedChatState:
 
     messages: JSONList
     pinned_message: JSONDict | None
+    malformed_messages: bool = False
+    malformed_pin: bool = False
 
 
 class KickApiClient:
@@ -136,11 +139,19 @@ class KickApiClient:
             resource="messages",
         )
         data = get_dict(payload, "data")
+        # A container of another type could have held messages or a pin.
+        unusable = not isinstance(payload.get("data"), dict | None)
+        container = data.get("messages")
         messages = get_list(data, "messages")
-        pinned_message = get_dict(data, "pinned_message") or None
+        objects: JSONList = [item for item in messages if isinstance(item, dict)]
+        pin = data.get("pinned_message")
         return PreloadedChatState(
-            messages=[item for item in messages if isinstance(item, dict)],
-            pinned_message=pinned_message,
+            messages=objects,
+            pinned_message=get_dict(data, "pinned_message") or None,
+            malformed_messages=unusable
+            or not isinstance(container, list | None)
+            or len(objects) < len(messages),
+            malformed_pin=unusable or not isinstance(pin, dict | None),
         )
 
     def fetch_video_metadata(self, video_id: str) -> JSONDict:
@@ -348,12 +359,23 @@ def _interpret_response(
         body_error=body_error,
     )
     data = _decode_json(response, context=context, resource=resource)
+    if resource == "messages":
+        _charge_history(data)
     if not isinstance(data, dict):
         msg = f"Kick {resource} response for {context!r} was not a JSON object."
         raise KickServerError(
             msg, retry_after=parse_retry_after(getattr(response, "headers", None))
         )
     return data
+
+
+def _charge_history(payload: object) -> None:
+    """Count the messages and the pin of one decoded page, whatever its status."""
+    if isinstance(payload, dict):
+        data = get_dict(payload, "data")
+        # An empty object says that there is no pin. Anything else is one record.
+        pins = int(data.get("pinned_message") not in (None, {}))
+        charge(records=len(get_list(data, "messages")) + pins)
 
 
 def _response_rejects_start_time(response: requests.Response) -> bool:
@@ -367,6 +389,7 @@ def _response_rejects_start_time(response: requests.Response) -> bool:
         payload = response.json()
     except (JSONDecodeError, ValueError):
         return False
+    _charge_history(payload)
     if not isinstance(payload, dict):
         return False
     return "start_time" in get_dict(payload, "errors")

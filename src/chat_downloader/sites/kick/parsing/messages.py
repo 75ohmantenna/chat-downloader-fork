@@ -27,7 +27,7 @@ from chat_downloader.sites.kick.parsing.emotes import parse_emotes
 from chat_downloader.utils.json_types import get_dict, get_int, get_str
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
     from chat_downloader.utils.json_types import JSONDict
 
@@ -183,11 +183,14 @@ def parse_preloaded_messages(raw_messages: Iterable[object]) -> list[dict[str, A
     return list(iter_preloaded_messages(raw_messages))
 
 
-def iter_preloaded_messages(raw_messages: Iterable[object]) -> Iterator[dict[str, Any]]:
+def iter_preloaded_messages(
+    raw_messages: Iterable[object], on_malformed: Callable[[], None] | None = None
+) -> Iterator[dict[str, Any]]:
     """Yield normalized preloaded history messages, skipping bad entries.
 
     Args:
         raw_messages: Raw preloaded message objects.
+        on_malformed: Called for each skipped entry.
 
     Yields:
         Normalized message dictionaries; entries that fail to parse are
@@ -202,4 +205,6 @@ def iter_preloaded_messages(raw_messages: Iterable[object]) -> Iterator[dict[str
                 {"raw": raw, "error": str(error)},
                 sample_limit=KICK_DEBUG_SAMPLE_LIMIT,
             )
+            if on_malformed is not None:
+                on_malformed()
             continue

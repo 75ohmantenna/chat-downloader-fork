@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import Mock
@@ -15,6 +16,8 @@ from chat_downloader.errors import ChatDownloaderError, NoChatReplay, NoContinua
 from chat_downloader.models import ChatRequest
 from chat_downloader.sites.youtube.continuation import _ContinuationLoop
 from chat_downloader.sites.youtube.extractor import YouTubeChatDownloader
+from chat_downloader.utils.timed_generator import _PollingCancelled
+from tests.policy_helpers import bounded_retrieval
 from tests.youtube_third_helpers import http_response
 
 FIXTURES = Path(__file__).parent / "fixtures/youtube"
@@ -352,13 +355,27 @@ def test_initial_recovery_never_substitutes_another_chat_view(
     assert post.call_count == 1
 
 
+@pytest.mark.parametrize("bounded_call", [False, True])
 @pytest.mark.parametrize(
     ("status", "replacement_status"),
-    [("live", "was_live"), ("upcoming", "past"), ("was_live", "live")],
+    [
+        ("live", "was_live"),
+        ("live", "post_live"),
+        ("upcoming", "past"),
+        ("was_live", "live"),
+    ],
 )
 def test_initial_recovery_rejects_live_replay_mode_changes(
-    monkeypatch, status, replacement_status
+    monkeypatch, status, replacement_status, bounded_call
 ):
+    """A policy for live chat stops, so that a channel is not searched again."""
+    monitored = frozenset({"live", "upcoming"})
+    stops = bounded_call and replacement_status not in monitored
+    rejected = (
+        pytest.raises(_PollingCancelled)
+        if stops
+        else pytest.raises(ChatDownloaderError, match="broadcast changed")
+    )
     provider = YouTubeChatDownloader(request_profile="youtube_web")
     post = Mock(return_value=http_response(status_code=400, payload=_error()))
     monkeypatch.setattr(provider, "_session_post", post)
@@ -374,10 +391,43 @@ def test_initial_recovery_rejects_live_replay_mode_changes(
         ),
     )
     try:
-        with pytest.raises(ChatDownloaderError, match="broadcast changed"):
+        with (
+            bounded_retrieval(monitor_statuses=monitored)
+            if bounded_call
+            else nullcontext() as bounded,
+            rejected,
+        ):
             list(_loop(provider, status=status).run())
     finally:
         provider.close()
+    assert post.call_count == 1
+    if bounded_call:
+        assert bounded.reasons == ["not_live"] * stops
+
+
+def test_initial_recovery_stops_at_a_stream_that_is_not_live(monkeypatch):
+    """This status is neither live nor replay, so it changes no mode."""
+    provider = YouTubeChatDownloader(request_profile="youtube_web")
+    post = Mock(return_value=http_response(status_code=400, payload=_error()))
+    monkeypatch.setattr(provider, "_session_post", post)
+    details = {
+        "status": "not_live",
+        "continuation_info": {"Live chat": "replacement"},
+    }
+    monkeypatch.setattr(
+        provider,
+        "_get_initial_video_info",
+        lambda *_: (details, {"INNERTUBE_API_KEY": "fixture"}),
+    )
+    try:
+        with (
+            bounded_retrieval(monitor_statuses=frozenset({"live"})) as bounded,
+            pytest.raises(_PollingCancelled),
+        ):
+            list(_loop(provider, status="live").run())
+    finally:
+        provider.close()
+    assert bounded.reasons == ["not_live"]
     assert post.call_count == 1
 
 

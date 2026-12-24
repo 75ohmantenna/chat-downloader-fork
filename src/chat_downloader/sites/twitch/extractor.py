@@ -23,6 +23,7 @@ from .graphql_client import (
 )
 from .irc_diagnostics import MANIFEST_FIELDS as IRC_MANIFEST_FIELDS
 from .live_service import get_chat_by_stream_id as build_stream_chat
+from .public_access import PUBLIC_ACCESS
 from .replay_service import get_chat_by_clip_id as build_clip_chat
 from .replay_service import get_chat_by_vod_id as build_vod_chat
 from .types import _BADGE_CHANNEL_LIMIT, BadgeCache
@@ -46,6 +47,7 @@ class TwitchChatDownloader(BaseChatDownloader):
 
     _NAME = "twitch.tv"
     _REORDER_INITIAL_PREROLL = False
+    _PUBLIC_ACCESS = PUBLIC_ACCESS
     _MANIFEST_FIELDS = replace(
         IRC_MANIFEST_FIELDS,
         counters=(*IRC_MANIFEST_FIELDS.counters, "parse_error", "malformed_timestamp"),

@@ -9,6 +9,9 @@ from typing import Any, Protocol, cast
 import requests
 
 from chat_downloader.debugging import logger
+from chat_downloader.utils.retrieval_policy import active_policy
+
+from .errors import KickError
 
 
 class _KickSession(Protocol):
@@ -31,6 +34,10 @@ def create_kick_session(
 ) -> _KickSession:
     """Create a dedicated Kick API session with the first available backend."""
     session = _try_curl_cffi()
+    if session is None and active_policy() is not None:
+        # The fallbacks follow their own redirects and keep provider cookies.
+        msg = "Bounded Kick retrieval requires curl-cffi."
+        raise KickError(msg)
     if session is None:
         session = _try_cloudscraper()
     if session is None:
@@ -50,13 +57,33 @@ def _try_curl_cffi() -> Any | None:
     try:
         from curl_cffi import requests as curl_requests
 
-        session: Any = curl_requests.Session(impersonate="chrome")
+        session: Any = curl_requests.Session(
+            impersonate="chrome", discard_cookies=active_policy() is not None
+        )
         session.headers.update(_api_headers())
     except ImportError:
         logger.debug("curl-cffi unavailable; skipping impersonated Kick session.")
         return None
     else:
         return session
+
+
+def forget_cookies(response: requests.Response | None) -> None:
+    """Under a policy, drop the cookies that the client copies to a response."""
+    if response is not None and active_policy() is not None:
+        response.cookies.clear()
+        response.headers.pop("Set-Cookie", None)
+
+
+def clear_native_cookies(session: _KickSession) -> None:
+    """Under a policy, empty the list that libcurl keeps besides the session's."""
+    if active_policy() is None:
+        return
+    from curl_cffi import CurlOpt
+    from curl_cffi.requests import Session
+
+    if isinstance(session, Session):
+        session.curl.setopt(CurlOpt.COOKIELIST, b"ALL")
 
 
 def _try_cloudscraper() -> Any | None:

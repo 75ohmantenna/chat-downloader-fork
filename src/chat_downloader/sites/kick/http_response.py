@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import zlib
 from enum import Enum, auto
+from threading import Event
 from typing import TYPE_CHECKING, cast
 
 import requests
@@ -28,8 +29,11 @@ from chat_downloader.sites.http_framing import (
     validate_text,
 )
 from chat_downloader.sites.http_policy import bounded_consumer
+from chat_downloader.utils.retrieval_policy import BodyMeter, stop_at_limit
+from chat_downloader.utils.timed_generator import _PollingCancelled
 
 from .errors import KickError, KickResourceLimit, KickServerError
+from .http_session import clear_native_cookies, forget_cookies
 from .resource_limits import (
     HTTP_ENCODING_OVERHEAD_BYTES,
     MAX_HISTORY_RESPONSE_BYTES,
@@ -37,7 +41,7 @@ from .resource_limits import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
     from typing import Literal
 
     from curl_cffi.requests import Response as CurlResponse
@@ -75,8 +79,11 @@ class BodyFailure(Enum):
 class _ResponseBody:
     """Bound one stage of a response and defer failures to status classification."""
 
-    def __init__(self, limit: int, *, history: bool) -> None:
+    def __init__(
+        self, limit: int, *, history: bool, meter: BodyMeter | None = None
+    ) -> None:
         """Initialize one bounded collection, independent of backend buffering."""
+        self.meter = meter or BodyMeter()
         self.limit = limit
         self.history = history
         self.content = bytearray()
@@ -95,9 +102,17 @@ class _ResponseBody:
         if len(chunk) > remaining:
             self.content.extend(chunk[:remaining])
             self.error = BodyFailure.LIMIT
+            stop_at_limit()
             return 0
         self.content.extend(chunk)
         return len(chunk)
+
+    def collect_charged(self, chunks: Iterable[bytes | bytearray]) -> None:
+        """Buffer decoded chunks and charge them, until a limit stops them."""
+        for chunk in chunks:
+            self.meter.add(decoded=len(chunk))
+            if not self.collect(chunk):
+                break
 
     def check_text(self, encoding: str | None, *, partial: bool = False) -> None:
         """Validate the backend charset and the UTF-8 used for history JSON."""
@@ -249,11 +264,19 @@ def _native_request(
             session.curl_infos.append(CurlInfo.COOKIECHANGES)
         kwargs["discard_cookies"] = True
     encoded = _ResponseBody(
-        body.limit + HTTP_ENCODING_OVERHEAD_BYTES, history=body.history
+        body.limit + HTTP_ENCODING_OVERHEAD_BYTES,
+        history=body.history,
+        meter=body.meter,
     )
     with request_budget(kwargs.get("timeout")):
-        response = _fetch_curl_response(request, url, kwargs, encoded)
-        _verify_native_body(cast("CurlResponse", response), encoded, body)
+        response = None
+        try:
+            response = _fetch_curl_response(request, url, kwargs, encoded)
+            _verify_native_body(cast("CurlResponse", response), encoded, body)
+        finally:
+            # The header limits apply to cookies too, so drop them only now.
+            forget_cookies(response)
+            clear_native_cookies(session)
     if rotate and body.error is None and not _skip_body(response.status_code):
         # curl-cffi indexes its info map with CurlInfo keys at runtime.
         info = cast("dict[CurlInfo, list[bytes]]", cast("CurlResponse", response).infos)
@@ -271,18 +294,27 @@ def _fetch_curl_response(
     from curl_cffi.curl import CURL_WRITEFUNC_ERROR
     from curl_cffi.requests.exceptions import RequestException as CurlRequestError
 
+    cancelled = Event()
+
     def write_chunk(chunk: bytes) -> int:
-        written = body.collect(chunk)
+        try:
+            body.meter.add(received=len(chunk))
+            written = body.collect(chunk)
+        except _PollingCancelled:
+            cancelled.set()  # No exception can pass through libcurl.
+            return CURL_WRITEFUNC_ERROR
         return CURL_WRITEFUNC_ERROR if body.exceeded else written
 
     # Keep the callback local so the caller's options do not retain the
     # encoded buffer when it copies the verified response. stream=True would
     # enqueue arbitrary data before iter_content consumes it.
     kwargs = {**kwargs, "stream": False, "content_callback": write_chunk}
+    response = None
     try:
         response = request(url, **kwargs)
     except Exception as error:
         wrapped_response = getattr(error, "response", None)
+        forget_cookies(wrapped_response)
         if not body.exceeded:
             if isinstance(error, CurlRequestError) and error.code in {
                 CurlECode.WEIRD_SERVER_REPLY,
@@ -297,6 +329,10 @@ def _fetch_curl_response(
         if wrapped_response is None or not 200 <= wrapped_response.status_code <= 599:
             raise BodyFailure.LIMIT.exception(history=body.history) from None
         response = wrapped_response
+    finally:
+        if cancelled.is_set():
+            forget_cookies(response)
+            raise _PollingCancelled from None
     return response
 
 
@@ -328,7 +364,7 @@ def _verify_native_body(
         if coding == b"gzip":
             _decode_gzip(encoded, body)
         elif coding == b"identity":
-            body.collect(encoded.content)
+            body.collect_charged((encoded.content,))
         else:
             body.error = BodyFailure.UNSUPPORTED
         body.check_text(native.encoding, partial=encoded.exceeded)
@@ -346,8 +382,12 @@ def _decode_gzip(encoded: _ResponseBody, body: _ResponseBody) -> None:
         bytes(encoded.content[offset : offset + _HTTP_CHUNK_BYTES])
         for offset in range(0, len(encoded.content), _HTTP_CHUNK_BYTES)
     )
-    for decoded in inflate(
-        chunks, body.limit, gzip=True, single_member=True, truncated=encoded.exceeded
-    ):
-        if not body.collect(decoded):
-            break
+    body.collect_charged(
+        inflate(
+            chunks,
+            body.limit,
+            gzip=True,
+            single_member=True,
+            truncated=encoded.exceeded,
+        )
+    )

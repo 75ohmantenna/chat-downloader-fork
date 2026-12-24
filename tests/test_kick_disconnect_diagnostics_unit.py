@@ -143,6 +143,9 @@ class _ReaderTransport:
     def send_pong(self) -> None:
         pass
 
+    def settle_input(self, _error=None, *, ended: bool = False) -> None:
+        pass
+
     def request_stop(self) -> None:
         self.stopped.set()
 

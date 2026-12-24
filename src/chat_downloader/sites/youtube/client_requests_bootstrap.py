@@ -42,6 +42,7 @@ from .client_challenges import raise_if_initial_challenge_response
 from .client_context import apply_request_profile_to_innertube_context
 from .constants_patterns import _YT_HOME
 from .helpers import extract_chat_submenu_continuations
+from .parsing.actions_router import charge_actions
 
 # YouTube's public web InnerTube key — used only when no ytcfg is available yet.
 _DEFAULT_INNERTUBE_API_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8"
@@ -131,6 +132,7 @@ def _post_innertube_json(
 ) -> JSONDict:
     def parse_response(response: requests.Response) -> JSONDict:
         data = response.json()
+        charge_actions(data)
         if not isinstance(data, dict) or not data:
             msg = f"Incomplete YouTube {endpoint} bootstrap"
             raise ParsingError(msg)

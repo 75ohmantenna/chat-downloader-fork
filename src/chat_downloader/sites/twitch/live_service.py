@@ -21,6 +21,7 @@ from chat_downloader.sites.proxy import resolve_session_proxy, tls_socket_diagno
 from chat_downloader.sites.retry import _attempt_numbers, wait_for_reconnect
 from chat_downloader.utils.dict_utils import multi_get
 from chat_downloader.utils.json_types import get_str
+from chat_downloader.utils.retrieval_policy import DeliveryHold, observe_live
 from chat_downloader.utils.timed_generator import _PollingCancelled
 
 from .capture_inspection import inspect_capture
@@ -104,6 +105,7 @@ def iter_stream_chat_messages(  # noqa: C901 — live IRC reconnect loop is intr
     message_generator = message_generator or get_chat_messages_by_stream_id
     diagnostics = diagnostics or _TwitchLiveDiagnostics()
     control = control or _TwitchLiveIterator()
+    delivery = DeliveryHold()
     if message_generator is get_chat_messages_by_stream_id:
         message_generator = cast(
             "_MessageGenerator",
@@ -114,6 +116,7 @@ def iter_stream_chat_messages(  # noqa: C901 — live IRC reconnect loop is intr
                 ),
                 event_frame_capture=_EventDiverseIrcFrameCapture(),
                 diagnostics=diagnostics,
+                delivery=delivery,
             ),
         )
     msg_filter = MessageFilter.from_request(MESSAGE_GROUPS, request)
@@ -236,6 +239,8 @@ def iter_stream_chat_messages(  # noqa: C901 — live IRC reconnect loop is intr
 
             except ConnectionError as error:
                 control.check_stopped()
+                observe_live(active=False)
+                delivery.abandon()
                 diagnostics.start_outage()
                 twitch_chat_irc.close_connection()
                 control.check_stopped()
@@ -258,12 +263,17 @@ def iter_stream_chat_messages(  # noqa: C901 — live IRC reconnect loop is intr
                 else:
                     downloader._update_badge_info(stream_id)
                 badge_set = badge_set.refreshed(downloader.badge_cache, channel_id)
+            except Exception:
+                observe_live(active=False)
+                delivery.abandon(failed=True)
+                raise
             else:
                 # The production IRC generator is open-ended. This branch
                 # keeps injected finite generators testable and supports
                 # future finite live transports.
                 break
     finally:
+        observe_live(active=False)
         diagnostics.finish_outage()
         twitch_chat_irc.close_connection()
 

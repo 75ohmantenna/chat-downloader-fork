@@ -19,6 +19,11 @@ from chat_downloader.sites.base import (
 from chat_downloader.sites.models import Chat
 from chat_downloader.utils.dict_utils import try_get_first_value
 from chat_downloader.utils.json_types import get_int
+from chat_downloader.utils.retrieval_policy import (
+    active_policy,
+    observe_live,
+    stream_resolved,
+)
 
 from .capture_inspection import inspect_capture
 from .chat_streams import ignore_live_time_bounds
@@ -38,6 +43,23 @@ def _copy_chat_metadata(chat_item: Chat, chat: Any) -> None:
         if key not in {"chat", "site", "diagnostics"} and not key.startswith("_"):
             setattr(chat_item, key, value)
     chat_item._metadata_pending = False
+
+
+def _forget_stream(chat_item: Chat, title: str | None) -> None:
+    """Stop describing a finished stream while a bounded call looks for the next.
+
+    Ordinary retrieval keeps the last stream's metadata, as before.
+    """
+    if active_policy() is None:
+        return
+    # Readers ignore the other fields while metadata is pending.
+    chat_item._metadata_pending = True
+    observe_live(active=False)
+    chat_item.title = chat_item.id = title
+    chat_item.duration = None
+    chat_item.status = None
+    chat_item.video_type = None
+    chat_item.start_time = None
 
 
 class YouTubeChatUsersRetrievalMixin:
@@ -82,6 +104,7 @@ class YouTubeChatUsersRetrievalMixin:
         sleep_amount = 30
         # Bound each discovery pass before refreshing live/upcoming results.
         max_vids_to_try = 5
+        channel_title = chat_item.title
         deliveries = ChannelDeliveryHistory()
 
         while True:
@@ -118,15 +141,15 @@ class YouTubeChatUsersRetrievalMixin:
                     ):
                         chat = proto.get_chat_by_video_id(video_id, params)
 
-                    log(
-                        "info",
-                        f'Found a livestream: "{video["title"]}" ({video_id}).',
-                    )
-
-                    _copy_chat_metadata(chat_item, chat)
-                    overlap = deliveries.begin(video_id)
-                    diagnostics.update(chat.diagnostics)
                     try:
+                        log(
+                            "info",
+                            f'Found a livestream: "{video["title"]}" ({video_id}).',
+                        )
+                        _copy_chat_metadata(chat_item, chat)
+                        stream_resolved(chat.status)
+                        overlap = deliveries.begin(video_id)
+                        diagnostics.update(chat.diagnostics)
                         for item in chat:
                             diagnostics.update(chat.diagnostics)
                             if overlap.accept(item):
@@ -141,9 +164,11 @@ class YouTubeChatUsersRetrievalMixin:
                             chat.close()
                         finally:
                             diagnostics.update(chat.diagnostics)
+                    _forget_stream(chat_item, channel_title)
                     break
 
                 except ChatDownloaderError as e:
+                    _forget_stream(chat_item, channel_title)
                     log(
                         "warning",
                         f'Unable to get chat for "{video["title"]}" '

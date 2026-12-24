@@ -61,12 +61,13 @@ class ScriptedLiveIRC(ScriptedIRC):
         self.closed = True
 
 
-def stream_messages(irc, diagnostics=None):
+def stream_messages(irc, diagnostics=None, **options):
     return irc_transport.get_chat_messages_by_stream_id(
         cast("Any", irc),
         "example",
         ChatRequest(url="https://www.twitch.tv/example"),
         diagnostics=diagnostics,
+        **options,
     )
 
 

@@ -26,6 +26,7 @@ from .constants import (
     MESSAGE_GROUPS,
     MESSAGE_TYPE_REMAPPING,
 )
+from .irc_framing import DamagedLine
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
@@ -221,13 +222,19 @@ class _TwitchLiveDiagnostics:
         reply = f"tmi.twitch.tv 366 {nick} #{channel.lower()} :"
         self._join_replies = (f":{nick}.{reply}", f":{reply}")
 
+    @property
+    def join_confirmed(self) -> bool:
+        """Whether the server has answered this connection's JOIN."""
+        return not self._join_replies
+
     def record_received_frame(self, frame: str | None) -> bool:
         """Count one completed physical line and identify server PINGs."""
         self.increment("received_irc_frame_count")
         if frame is None or "\r" in frame or "\n" in frame:
             return False
         prefix = frame[:_CONTROL_FRAME_PREFIX_LIMIT]
-        if self._join_replies and prefix.lower().startswith(self._join_replies):
+        confirms = self._join_replies and prefix.lower().startswith(self._join_replies)
+        if confirms and not isinstance(frame, DamagedLine):
             self._join_replies = ()
             self.increment("join_confirmation_count")
             log("debug", "Received Twitch IRC end-of-names reply (366) after JOIN.")

@@ -18,27 +18,41 @@ from urllib.parse import urlparse
 
 from websocket import (
     ABNF,
+    STATUS_NORMAL,
     WebSocket,
     WebSocketBadStatusException,
     WebSocketConnectionClosedException,
     WebSocketException,
+    WebSocketPayloadException,
+    WebSocketProtocolException,
     WebSocketTimeoutException,
+    _handshake,
     create_connection,
 )
 from websocket._abnf import frame_buffer
+from websocket._cookiejar import SimpleCookieJar
 
 from chat_downloader.debugging import logger
 from chat_downloader.redaction import capture_debug_sample
 from chat_downloader.sites.proxy import open_proxied_tls_socket
+from chat_downloader.utils.json_types import get_str
+from chat_downloader.utils.retrieval_policy import (
+    BodyMeter,
+    DeliveryHold,
+    active_policy,
+    charge,
+    report_loss,
+)
 
 from .constants import (
     CHATROOM_CHANNEL_TEMPLATE,
     KICK_DEBUG_SAMPLE_LIMIT,
+    PUSHER_ERROR,
     PUSHER_PING,
     PUSHER_PONG,
     PUSHER_SUBSCRIBE,
 )
-from .errors import KickRealtimeDisconnect, KickResourceLimit
+from .errors import KickError, KickRealtimeDisconnect, resource_limit
 from .pusher_discovery import _HttpClient, get_pusher_ws_url
 from .resource_limits import (
     MAX_WEBSOCKET_MESSAGE_BYTES,
@@ -46,12 +60,12 @@ from .resource_limits import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Iterator
 
     from websocket._dispatcher import DispatcherBase, WrappedDispatcher
 
     from chat_downloader.sites.proxy import _ProxySocket
-    from chat_downloader.utils.json_types import JSONDict
+    from chat_downloader.utils.json_types import JSONAny, JSONDict
 
 
 class _ConnectionOptions(TypedDict, total=False):
@@ -97,6 +111,9 @@ class _PusherConnector(Protocol):
 class _KickTransport(Protocol):
     """Live feed lifecycle shared by legacy and negotiated transports."""
 
+    # Input, or the end of the feed, that a retrieval policy counts as outstanding.
+    delivery: DeliveryHold
+
     def connect(
         self, timeout: float | None, *, force_discover: bool = False
     ) -> None: ...
@@ -110,6 +127,20 @@ class _KickTransport(Protocol):
 
 _IDLE_WATCHDOG_SECONDS = 180.0
 _MIN_RECEIVE_TIMEOUT_SECONDS = 1.0
+
+
+_DATA_OPCODES = (ABNF.OPCODE_TEXT, ABNF.OPCODE_BINARY, ABNF.OPCODE_CONT)
+
+
+def _is_control(first: int) -> bool:
+    """Whether the first byte of a frame starts a PING or PONG for the library.
+
+    It refuses reserved bits, and a PING that is fragmented or above 125 bytes.
+    """
+    opcode = first & 0x0F
+    return not first & 0x70 and (
+        opcode == ABNF.OPCODE_PONG or (opcode == ABNF.OPCODE_PING and first >= 0x80)
+    )
 
 
 class _BoundedFrameBuffer(frame_buffer):
@@ -128,6 +159,36 @@ class _BoundedFrameBuffer(frame_buffer):
         self._message_bytes = 0
         self._message_frames = 0
         self._failed = False
+        # The transport replaces this hold by its own.
+        self.delivery = DeliveryHold()
+
+    def arriving(self, data: bytes) -> None:
+        """Hold a message, or the end of the connection, from its first byte on.
+
+        The library never reads beyond one frame, so data without a header before
+        it starts a frame. One that the library must refuse counts as a message.
+        """
+        if not data:
+            self.delivery.take_end()
+        elif self.header is None:
+            first = b"".join((*self.recv_buffer, data))[0]
+            if first & 0x0F == ABNF.OPCODE_CLOSE:
+                self.delivery.take_end()
+            elif not _is_control(first):
+                self.delivery.take(unfinished=True)
+        elif self.length is None and self.header[4] == ABNF.OPCODE_PING:
+            # These bytes are the length. Zeros stand for the ones to come.
+            size = 2 if self.header[6] == 126 else 8
+            part = b"".join((*self.recv_buffer, data))
+            if int.from_bytes(part.ljust(size, b"\0")) > 125:
+                self.delivery.take(unfinished=True)
+
+    def inside_close_frame(self) -> bool:
+        """Whether the input so far ends before the end of a close frame."""
+        if self.header is not None:
+            return self.header[4] == ABNF.OPCODE_CLOSE
+        part = b"".join(self.recv_buffer)
+        return bool(part) and part[0] & 0x0F == ABNF.OPCODE_CLOSE
 
     def recv_frame(self) -> ABNF:
         """Keep a rejected socket terminal even if another receive is attempted."""
@@ -138,9 +199,9 @@ class _BoundedFrameBuffer(frame_buffer):
     def recv_length(self) -> None:
         """Reject excess declared length/fragments before reading any payload."""
         super().recv_length()
-        # The base method guarantees both fields after decoding a wire header.
-        length = cast("int", self.length)
+        # The base method guarantees these fields after decoding a wire header.
         header = cast("tuple[int, ...]", self.header)
+        length = cast("int", self.length)
         self._message_bytes += length
         self._message_frames += 1
         if (
@@ -149,18 +210,14 @@ class _BoundedFrameBuffer(frame_buffer):
         ):
             self._failed = True
             self._limit()
-        if header[0] and header[4] in (
-            ABNF.OPCODE_TEXT,
-            ABNF.OPCODE_BINARY,
-            ABNF.OPCODE_CONT,
-        ):
+        if header[0] and header[4] in _DATA_OPCODES:
             self._message_bytes = 0
             self._message_frames = 0
 
     @staticmethod
     def _limit() -> None:
         msg = "Kick WebSocket resource limit exceeded; capture is incomplete."
-        raise KickResourceLimit(msg)
+        raise resource_limit(msg)
 
 
 def _close_code(payload: object) -> int | None:
@@ -188,11 +245,98 @@ class _BoundedWebSocket(WebSocket):
         """Retain the peer's close status, which ``recv()`` reports as empty.
 
         Record it before websocket-client sends its close reply, which can fail.
+        Under a policy the connection ends here, because the reply can also block
+        or time out like an idle read. ``close()`` then sends it.
         """
         frame = super().recv_frame()
         if frame.opcode == ABNF.OPCODE_CLOSE:
             self.close_code = _close_code(frame.data)
+            if active_policy() is not None:
+                msg = "The peer closed the connection."
+                raise WebSocketConnectionClosedException(msg)
         return frame
+
+    def pong(self, payload: str | bytes = "") -> None:
+        """Under a policy, a reply that times out ends the connection.
+
+        ``recv()`` sends it, so the timeout would look like an idle read, although
+        it can leave an incomplete frame behind.
+        """
+        try:
+            super().pong(payload)
+        except (TimeoutError, WebSocketTimeoutException) as error:
+            if active_policy() is None:
+                raise
+            msg = "Unable to answer a WebSocket ping in time."
+            raise WebSocketConnectionClosedException(msg) from error
+
+    def close(
+        self,
+        status: int = STATUS_NORMAL,
+        reason: str | bytes = b"",
+        timeout: float | None = 3,
+    ) -> None:
+        """Under a policy, do not wait for a reply: no reader is left for its input."""
+        wait = timeout if active_policy() is None else 0
+        super().close(status, reason, wait)
+
+
+class _PolicyCookieJar(SimpleCookieJar):
+    """Neither store nor send cookies while a retrieval policy is installed.
+
+    websocket-client keeps one jar for the whole process. This one shares the
+    content of the jar it replaces, so ordinary use continues with it unchanged.
+    """
+
+    def __init__(self, replaced: SimpleCookieJar) -> None:
+        super().__init__()
+        self.jar = replaced.jar
+
+    def add(self, set_cookie: str | None) -> None:
+        """Store a cookie from an upgrade response unless a policy forbids it."""
+        if active_policy() is None:
+            super().add(set_cookie)
+
+    def get(self, host: str) -> str:
+        """Return the cookies for an upgrade request, or none under a policy."""
+        return super().get(host) if active_policy() is None else ""
+
+
+class _ChargedSocket:
+    """Charge every byte read from a socket, including the upgrade handshake."""
+
+    def __init__(self, transport: _ProxySocket) -> None:
+        self._transport = transport
+        # The library keeps a refused upgrade with its body in memory.
+        self._handshake = BodyMeter()
+        # Once the handshake is over, the frame buffer holds input here.
+        self.arriving: Callable[[bytes], None] | None = None
+
+    def recv(self, buffer_size: int, /) -> bytes:
+        data = self._transport.recv(buffer_size)
+        if self.arriving is None:
+            self._handshake.add(received=len(data))
+        else:
+            self.arriving(data)
+            charge(received=len(data))
+        return data
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._transport, name)
+
+
+def _forget_cookies(headers: dict[str, str] | None) -> None:
+    """Under a policy, no handshake response keeps the cookies it brought."""
+    if headers is not None and active_policy() is not None:
+        headers.pop("set-cookie", None)
+
+
+def _forget_rejection(error: BaseException) -> None:
+    """Under a policy, keep only the status of a rejected handshake."""
+    if isinstance(error, WebSocketBadStatusException) and active_policy() is not None:
+        # The library formats all response headers into its message.
+        error.args = (f"Handshake status {error.status_code}",)
+        error.status_message = error.resp_headers = error.resp_body = None
 
 
 def _connect_error_message(error: WebSocketException | OSError) -> str:
@@ -232,6 +376,11 @@ def _default_connector(
         timeout=socket_timeout,
         proxy_url=proxy_url,
     )
+    charged = None if active_policy() is None else _ChargedSocket(proxy_socket)
+    if charged is not None:
+        proxy_socket = cast("_ProxySocket", charged)
+        if not isinstance(_handshake.CookieJar, _PolicyCookieJar):
+            _handshake.CookieJar = _PolicyCookieJar(_handshake.CookieJar)
     try:
         connection_options: _ConnectionOptions = {"socket": proxy_socket}
         if origin is not None:
@@ -243,20 +392,32 @@ def _default_connector(
             redirect_limit=0,
             **connection_options,
         )
-    except BaseException:
+    except BaseException as error:
+        _forget_rejection(error)
         with suppress(OSError):
             proxy_socket.close()
         raise
+    _forget_cookies(connection.getheaders())
     if connection.getstatus() != 101:
         with suppress(OSError):
             proxy_socket.close()
         msg = "Kick WebSocket handshake did not switch protocols."
         raise WebSocketException(msg)
+    if charged is not None:
+        frames = cast("_BoundedFrameBuffer", connection.frame_buffer)
+        charged.arriving = frames.arriving
     return cast("_WebSocketConnection", connection)
 
 
 def _wire_size(raw: str | bytes) -> int:
     return len(raw.encode("utf-8")) if isinstance(raw, str) else len(raw)
+
+
+class SubscriptionAck(dict[str, "JSONAny"]):
+    """A frame that acknowledges a subscription requested on its own socket.
+
+    The type is assigned locally, so no received frame can claim it.
+    """
 
 
 class KickPusherTransport:
@@ -290,7 +451,11 @@ class KickPusherTransport:
         self._pusher_http_client = pusher_http_client
         self._diagnostic_callback = diagnostic_callback
         self._ws: _WebSocketConnection | None = None
+        # Under a policy, the input of the connection until its reader settles it.
+        # Another thread can close the transport before that.
+        self._frames_read: _BoundedFrameBuffer | None = None
         self.received_wire_bytes = 0
+        self.delivery = DeliveryHold()
 
     def _record_diagnostic(self, name: str) -> None:
         """Record a transport diagnostic when a callback is configured."""
@@ -330,6 +495,10 @@ class KickPusherTransport:
             msg = "Kick WebSocket connector returned no connection."
             raise ConnectionError(msg)
         self._ws = websocket
+        if active_policy() is not None and isinstance(websocket, _BoundedWebSocket):
+            # An unfinished message is outstanding from its first frame on.
+            websocket.frame_buffer.delivery = self.delivery
+            self._frames_read = websocket.frame_buffer
 
     def set_timeout(self, timeout: float | None) -> None:
         """Set the open socket's receive timeout in seconds; ``None`` blocks."""
@@ -373,6 +542,7 @@ class KickPusherTransport:
 
     def recv_raw(self) -> str | bytes | None:
         """Read one wire frame with shared, credential-free IO errors."""
+        self.settle_input()
         if self._ws is None:
             msg = "Kick WebSocket is not connected."
             raise ConnectionError(msg)
@@ -385,17 +555,44 @@ class KickPusherTransport:
             WebSocketException,
             OSError,
         ) as error:
+            if isinstance(
+                error, (WebSocketProtocolException, WebSocketPayloadException)
+            ):
+                report_loss()
             # A received close frame keeps its status if the close reply fails.
             msg = "Kick WebSocket connection closed."
             raise self._disconnect(msg) from error
 
         if not raw:
+            if self._frames_read is not None:
+                # Under a policy a close frame raises an error, so this is an
+                # empty message.
+                charge(records=1)
+                report_loss()
             msg = "Kick WebSocket connection closed."
             raise self._disconnect(msg)
+        # Hold the wire message until its reader has passed on every frame.
+        self.delivery.take()
         return raw
+
+    def settle_input(self, error: Exception | None = None) -> None:
+        """Release the last wire message, but not the beginning of the next one.
+
+        Only the thread that reads calls this, after it passed on every frame or
+        after an error.
+        """
+        if error is None:
+            self.delivery.settle()
+        else:
+            expected = isinstance(error, (ConnectionError, KickError))
+            frames, self._frames_read = self._frames_read, None
+            if frames is not None and frames.inside_close_frame():
+                report_loss()
+            self.delivery.abandon(failed=not expected)
 
     def _disconnect(self, message: str) -> KickRealtimeDisconnect:
         """Attach this connection's metadata and any recorded peer close status."""
+        self.delivery.take_end()
         code = getattr(self._ws, "close_code", None)
         return KickRealtimeDisconnect(
             message,
@@ -409,6 +606,7 @@ class KickPusherTransport:
         raw = self.recv_raw()
         if raw is None:
             return None
+        charge(records=1)
 
         try:
             frame = json.loads(raw)
@@ -433,8 +631,18 @@ class KickPusherTransport:
         # Envelope provenance is assigned locally. A wire field cannot mark
         # this frame as a synthetic REST snapshot.
         frame.pop("source", None)
+        if not get_str(frame, "event"):
+            report_loss()
         self.received_wire_bytes = _wire_size(raw)
         return cast("JSONDict", frame)
+
+    def buffered_frames(self) -> Iterator[JSONDict]:
+        """Iterate over decoded frames that no reader has taken yet."""
+        return iter(())
+
+    def ends_with(self, frame: JSONDict) -> bool:
+        """Report that this frame, or an error behind it, ends the connection."""
+        return frame.get("event") == PUSHER_ERROR
 
     def request_stop(self) -> None:
         """Wake a blocking receive before the owner closes the connection."""
@@ -477,6 +685,7 @@ def read_frames(
         frame = transport.recv()
         if frame is None:
             if time.monotonic() - last_activity >= idle_timeout:
+                transport.delivery.take_end()
                 logger.debug(
                     "Kick WebSocket idle watchdog expired after %ss; reconnecting.",
                     idle_timeout,

@@ -28,6 +28,7 @@ from .constants import VALID_URLS
 from .errors import KickCountryBlocked, KickError, KickVideoNotFound
 from .live_counters import MANIFEST_FIELDS
 from .live_service import get_chat_by_channel as build_channel_chat
+from .public_access import PUBLIC_ACCESS
 from .replay_service import get_vod_chat as build_vod_chat
 
 if TYPE_CHECKING:
@@ -43,6 +44,7 @@ class KickChatDownloader(BaseChatDownloader):
     """Download unauthenticated Kick live, VOD, or clip chat (URLs above)."""
 
     _NAME = "kick.com"
+    _PUBLIC_ACCESS = PUBLIC_ACCESS
     _MANIFEST_FIELDS = MANIFEST_FIELDS
     _REORDER_INITIAL_PREROLL = False
 

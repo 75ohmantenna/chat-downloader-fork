@@ -20,6 +20,7 @@ from chat_downloader.utils.retry_utils import parse_retry_after
 
 from .client_challenges import contains_challenge_text, is_challenge_response
 from .continuations import summarize_continuation_payload
+from .parsing.actions_router import charge_actions
 
 if TYPE_CHECKING:
     from chat_downloader.utils.json_types import JSONDict
@@ -104,6 +105,7 @@ def _handle_http_error(
     error_message = f"HTTP {response.status_code}"
     try:
         payload = response.json()
+        charge_actions(payload)
         yt_error = (
             get_dict(payload, "error").get("message")
             if isinstance(payload, dict)

@@ -7,6 +7,8 @@ from __future__ import annotations
 from threading import Event
 from typing import TYPE_CHECKING
 
+from chat_downloader.utils.retrieval_policy import end_retrieval
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from typing import Protocol, Self
@@ -35,6 +37,7 @@ class LiveIterator:
 
     def request_stop(self) -> None:
         """Signal first so a transport registered during shutdown sees the stop."""
+        end_retrieval()
         self.stopped.set()
         transport = self.transport
         if transport is not None:

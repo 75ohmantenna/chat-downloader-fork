@@ -32,6 +32,7 @@ from chat_downloader.utils.json_types import (
     get_list,
     get_str,
 )
+from chat_downloader.utils.retrieval_policy import active_policy
 from chat_downloader.utils.time_utils import ensure_seconds
 from chat_downloader.utils.timed_generator import _check_polling_cancelled
 
@@ -230,7 +231,8 @@ def iter_vod_chat_messages(  # noqa: C901 — cursor-advance guard, first-iterat
 
     # Exact historical progress belongs on disk, not in replay-sized Python state.
     # TimedGenerator may close a suspended source from its consumer thread.
-    with closing(sqlite3.connect("", check_same_thread=False)) as seen_cursors:
+    database = "" if active_policy() is None else ":memory:"
+    with closing(sqlite3.connect(database, check_same_thread=False)) as seen_cursors:
         seen_cursors.execute("CREATE TABLE cursors (cursor TEXT PRIMARY KEY)")
         seen_cursors.execute("INSERT INTO cursors VALUES ('')")
         while True:

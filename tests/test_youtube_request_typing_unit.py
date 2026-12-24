@@ -10,7 +10,7 @@ import pytest
 
 from chat_downloader.errors import ParsingError
 from chat_downloader.models import ChatRequest
-from chat_downloader.runtime.capture_manifest import RunManifest, _effective_window
+from chat_downloader.runtime.capture_manifest import RunManifest, effective_window
 from chat_downloader.sites.base import BaseChatDownloader
 from chat_downloader.sites.models import Chat
 from chat_downloader.sites.youtube.chat_streams import YouTubeChatStreamsMixin
@@ -69,7 +69,7 @@ def test_youtube_live_manifest_keeps_requested_and_nulls_effective_window(
 
     with _Streams(status="live").get_chat_by_video_id("abc", request) as chat:
         assert manifest.selected_window == {"start_time": -90, "end_time": 30}
-        assert _effective_window(chat, parameters) == {
+        assert effective_window(chat, parameters) == {
             "start_time": None,
             "end_time": None,
             "time_basis": "recording",
@@ -94,7 +94,7 @@ def test_youtube_channel_live_time_bounds_warn_once_and_report_unbounded(
     chat_item = downloader._get_chat_by_user_args({"handle": "example"}, request)
     assert next(chat_item.chat) == {"message_type": "text_message"}
 
-    assert _effective_window(chat_item, parameters) == {
+    assert effective_window(chat_item, parameters) == {
         "start_time": None,
         "end_time": None,
         "time_basis": "recording",
@@ -113,7 +113,7 @@ def test_youtube_replay_time_bounds_stay_in_effect(caplog, status) -> None:
 
     with downloader.get_chat_by_video_id("abc", request) as chat:
         assert chat._request_window is None
-        assert _effective_window(chat, {"start_time": 10, "end_time": 30}) == {
+        assert effective_window(chat, {"start_time": 10, "end_time": 30}) == {
             "start_time": 10,
             "end_time": 30,
             "time_basis": "recording",

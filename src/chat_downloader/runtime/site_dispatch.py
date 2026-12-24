@@ -33,6 +33,17 @@ if TYPE_CHECKING:
     from chat_downloader.models import ChatRequest
     from chat_downloader.sites.base import BaseChatDownloader
     from chat_downloader.sites.models import Chat
+    from chat_downloader.sites.public_access import PublicAccess
+
+
+def public_access_policies() -> dict[str, PublicAccess]:
+    """Return the public routes and live semantics each provider declares."""
+    policies: dict[str, PublicAccess] = {}
+    for site in get_all_sites():
+        access = getattr(site, "_PUBLIC_ACCESS", None)
+        if site._NAME is not None and access is not None:
+            policies[site._NAME] = access
+    return policies
 
 
 def select_manifest_diagnostics(state: Mapping[str, object]) -> dict[str, object]:

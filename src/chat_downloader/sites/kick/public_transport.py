@@ -7,6 +7,7 @@ from __future__ import annotations
 import time
 from contextlib import suppress
 from functools import partial
+from itertools import chain
 from queue import Empty, Full, Queue
 from threading import TIMEOUT_MAX, Event, Lock, Thread
 from types import SimpleNamespace
@@ -16,14 +17,21 @@ from requests.exceptions import RequestException
 
 from chat_downloader.debugging import logger
 from chat_downloader.sites.proxy import resolve_session_proxy
-from chat_downloader.utils.json_types import get_str
+from chat_downloader.utils.retrieval_policy import (
+    DeliveryHold,
+    end_retrieval,
+    live_only,
+    observe_live,
+)
+from chat_downloader.utils.timed_generator import _PollingCancelled
 
 from .centrifugo_transport import KickCentrifugoTransport
-from .constants import PUSHER_SUBSCRIPTION_SUCCEEDED
+from .constants import PUSHER_ERROR, PUSHER_SUBSCRIPTION_SUCCEEDED
 from .errors import KickServerError, attribute_disconnect
+from .negotiated_pusher_transport import _NegotiatedPusherTransport
 from .public_state import KickPublicState, PublicSnapshotRetry, category_feeds
 from .realtime_connection import KickRealtimeClient
-from .resource_limits import PublicationBuffer
+from .resource_limits import PublicationBuffer, drop_pending_snapshots, drop_snapshot
 from .websocket_transport import KickPusherTransport, _default_connector, read_frames
 
 if TYPE_CHECKING:
@@ -31,50 +39,8 @@ if TYPE_CHECKING:
 
     from chat_downloader.utils.json_types import JSONDict
 
-    from .websocket_transport import _PusherConnector
-
 
 _PUBLIC_STATE_POLL_INTERVAL = 60.0
-
-
-class _NegotiatedPusherTransport(KickPusherTransport):
-    """Require confirmation of every public subscription before its deadline."""
-
-    def __init__(
-        self,
-        *,
-        url: str | None = None,
-        proxy_url: str | None = None,
-        connector: _PusherConnector | None = None,
-        diagnostic_callback: Callable[[str], None] | None = None,
-    ) -> None:
-        """Track pending public feed acknowledgements."""
-        super().__init__(
-            url=url,
-            proxy_url=proxy_url,
-            connector=connector,
-            diagnostic_callback=diagnostic_callback,
-        )
-        self._pending_subscriptions: dict[str, float] = {}
-
-    def subscribe_channels(self, channels: list[str]) -> None:
-        """Register deadlines before commands can be acknowledged."""
-        self._pending_subscriptions.update(
-            dict.fromkeys(channels, time.monotonic() + 10.0)
-        )
-        super().subscribe_channels(channels)
-
-    def recv(self) -> JSONDict | None:
-        """Reject a connection that silently fails to subscribe to any feed."""
-        if any(
-            time.monotonic() >= value for value in self._pending_subscriptions.values()
-        ):
-            msg = "Kick public Pusher subscription acknowledgement timed out."
-            raise ConnectionError(msg)
-        frame = super().recv()
-        if frame is not None and frame.get("event") == PUSHER_SUBSCRIPTION_SUCCEEDED:
-            self._pending_subscriptions.pop(get_str(frame, "channel"), None)
-        return frame
 
 
 class KickPublicTransport:
@@ -116,6 +82,8 @@ class KickPublicTransport:
         self._channel: JSONDict = {}
         self._next_poll = 0.0
         self._receive_timeout = 1.0
+        self.delivery = DeliveryHold()
+        self._ends_with_error = False
 
     def _record_diagnostic(self, name: str) -> None:
         if self._diagnostic_callback is not None:
@@ -129,10 +97,12 @@ class KickPublicTransport:
     def _put_state(self, frame: JSONDict) -> None:
         while not self._poll_stopped.is_set():
             with self._poll_lock, suppress(Full):
-                if not self._poll_stopped.is_set():
-                    self._pending.put_nowait(frame)
+                if self._poll_stopped.is_set():
+                    break
+                self._pending.put_nowait(frame)
                 return
             self._poll_stopped.wait(0.1)
+        drop_snapshot(frame)
 
     def _read(
         self, transport: KickPusherTransport, client: KickRealtimeClient | None = None
@@ -140,16 +110,26 @@ class KickPublicTransport:
         try:
             for frame in read_frames(transport):
                 if self._stopped.is_set():
+                    self._queue.lose(chain((frame,), transport.buffered_frames()))
                     break
                 if frame.get("event") == PUSHER_SUBSCRIPTION_SUCCEEDED:
                     self._record_diagnostic("public_subscription_count")
+                if transport.ends_with(frame):
+                    # The queue can hold up the reader before it raises the error.
+                    observe_live(active=False, source=self)
                 self._queue.put(frame, transport.received_wire_bytes)
                 if self._reconnect_requested.is_set() and not (
                     isinstance(transport, KickCentrifugoTransport)
                     and transport.has_buffered_input()
                 ):
                     break
+            transport.settle_input()
+        except _PollingCancelled:
+            # A retrieval ceiling already asked the owner to stop.
+            logger.debug("Kick realtime reader stopped at a retrieval ceiling.")
         except Exception as error:  # noqa: BLE001 — transfer worker failures to the consumer
+            observe_live(active=False, source=self)
+            transport.settle_input(error)
             if not (
                 self._reconnect_requested.is_set()
                 and isinstance(error, ConnectionError)
@@ -162,6 +142,8 @@ class KickPublicTransport:
 
     def _request_reconnect(self, error: Exception) -> None:
         """Stop reads while allowing each accepted publication to finish queuing."""
+        # The consumer may drain queued frames for a while before it learns this.
+        observe_live(active=False, source=self)
         self._reader_errors.put_nowait(error)
         with self._poll_lock:
             self._poll_stopped.set()
@@ -248,11 +230,7 @@ class KickPublicTransport:
     def subscribe(self, chatroom_id: str) -> None:
         """Subscribe to public feeds using the website connection scopes."""
         self._check_stopped()
-        self._transports[0].subscribe_channels(
-            [
-                f"chatrooms.{chatroom_id}.v2",
-            ]
-        )
+        self._transports[0].subscribe_channels([f"chatrooms.{chatroom_id}.v2"])
         self._check_stopped()
         if not self._public_events:
             return
@@ -309,6 +287,8 @@ class KickPublicTransport:
                 min(TIMEOUT_MAX, max(0.0, self._next_poll - time.monotonic()))
             ):
                 self._poll()
+        except _PollingCancelled:
+            logger.debug("Kick snapshot worker stopped at a retrieval ceiling.")
         except Exception as error:  # noqa: BLE001 — transfer construction failures
             if not self._stopped.is_set():
                 self._request_reconnect(error)
@@ -330,7 +310,11 @@ class KickPublicTransport:
                 self._poll_stopped,
                 self._record_diagnostic,
                 initial_channel=self._channel if initial else None,
+                source=self,
             ):
+                if initial and live_only():
+                    # Setup collected this state before the chat was confirmed.
+                    frame["before_live"] = True
                 self._put_state(frame)
             self._next_poll = self._state.next_poll_at(self._next_poll)
         except Exception as error:  # noqa: BLE001 — transfer worker failures to the consumer
@@ -338,6 +322,15 @@ class KickPublicTransport:
                 self._request_reconnect(error)
 
     def recv(self) -> JSONDict | None:
+        """Return one event, releasing the previous one as decided."""
+        self.delivery.settle()
+        frame = self._receive()
+        if frame is not None:
+            self.delivery.adopt()
+            self._ends_with_error = frame.get("event") == PUSHER_ERROR
+        return frame
+
+    def _receive(self) -> JSONDict | None:
         """Return one event or None on timeout, draining before reader errors."""
         self._check_stopped()
         with suppress(Empty):
@@ -371,6 +364,10 @@ class KickPublicTransport:
 
     def request_stop(self) -> None:
         """Wake all socket readers and interrupt queue backpressure."""
+        end_retrieval()
+        self._stop()
+
+    def _stop(self) -> None:
         if self._stopped.is_set():
             return
         self._stopped.set()
@@ -381,7 +378,10 @@ class KickPublicTransport:
 
     def close(self) -> None:
         """Request shutdown and leave started readers to close their own clients."""
-        self.request_stop()
+        self._stop()
+        # Any failure but the provider's own error loses the event in hand.
+        self.delivery.abandon(failed=not self._ends_with_error)
+        drop_pending_snapshots(self._pending, self._poll_lock)
         for worker in self._workers:
             worker.join(timeout=0.2)
         with self._poll_lock:

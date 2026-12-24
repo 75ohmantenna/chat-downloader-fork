@@ -27,10 +27,7 @@ from urllib3.util import Timeout
 from chat_downloader.errors import ParsingError
 from chat_downloader.sites.http_content import decoded_chunks
 from chat_downloader.sites.http_deadline import current_budget, request_budget
-from chat_downloader.sites.http_framing import (
-    FramedResponse,
-    validate_text,
-)
+from chat_downloader.sites.http_framing import FramedResponse, validate_text
 from chat_downloader.sites.http_socks import SOCKSDeadlineMixin
 from chat_downloader.sites.http_tls import HTTPSProxyDeadlineMixin
 from chat_downloader.sites.http_waits import (
@@ -38,6 +35,7 @@ from chat_downloader.sites.http_waits import (
     DeadlinePoolMixin,
     configure_retry,
 )
+from chat_downloader.utils.retrieval_policy import active_policy
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -243,6 +241,8 @@ class _BoundedAdapter(HTTPAdapter):
         self, req: requests.PreparedRequest, resp: HTTPResponse
     ) -> requests.Response:
         """Consume and release the body before requests dispatches user hooks."""
+        if active_policy() is not None:
+            _discard_cookies(resp)
         response = super().build_response(req, resp)
         consumer = _CONSUMER.get()
         if consumer is not None and consumer[0] is self:
@@ -262,6 +262,14 @@ class _BoundedAdapter(HTTPAdapter):
         manager = cast("PoolManager", super().proxy_manager_for(proxy, **proxy_kwargs))
         _configure_manager(manager)
         return manager
+
+
+def _discard_cookies(response: HTTPResponse) -> None:
+    """Remove cookies before requests copies them to a response or a redirect."""
+    original = getattr(response, "_original_response", None)
+    for headers in (response.headers, getattr(original, "msg", None)):
+        if headers is not None and "Set-Cookie" in headers:
+            del headers["Set-Cookie"]
 
 
 def _configure_adapter(adapter: BaseAdapter) -> None:

@@ -36,6 +36,7 @@ from chat_downloader.utils.json_types import (
     get_list,
     get_str,
 )
+from chat_downloader.utils.retrieval_policy import active_policy, charge
 from chat_downloader.utils.string_utils import camel_case_split, remove_suffixes
 
 from .actions_handlers_parser import (
@@ -134,6 +135,23 @@ def iter_action_occurrences(actions: Iterable[JSONAny]) -> Iterator[JSONDict]:
             continue
         for inner in inner_actions:
             yield {"replayChatItemAction": {**replay, "actions": [inner]}}
+
+
+def count_action_occurrences(actions: Iterable[JSONAny]) -> int:
+    """Count what ``iter_action_occurrences`` yields without building the views."""
+    return sum(
+        max(1, len(get_list(get_dict(action, "replayChatItemAction"), "actions")))
+        if isinstance(action, dict)
+        else 1
+        for action in actions
+    )
+
+
+def charge_actions(body: object) -> None:
+    """Count the actions of one received page towards a retrieval policy."""
+    if active_policy() is not None and isinstance(body, dict):
+        info = get_dict(get_dict(body, "continuationContents"), "liveChatContinuation")
+        charge(records=count_action_occurrences(get_list(info, "actions")))
 
 
 def _unwrap_replay_action(action: JSONDict) -> JSONDict:

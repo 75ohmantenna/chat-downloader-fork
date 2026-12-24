@@ -24,6 +24,7 @@ from .client_requests_errors import (
     _handle_http_error,
     _validate_continuation_body,
 )
+from .parsing.actions_router import charge_actions
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -32,6 +33,19 @@ if TYPE_CHECKING:
 
     from chat_downloader.models import ChatRequest
     from chat_downloader.utils.json_types import JSONDict
+
+
+def _decode_body(response: requests.Response) -> object:
+    """Decode a page and count its actions before an error can reject it.
+
+    The caller must not keep a second reference: a rejected page would then stay
+    in memory while the next one is decoded.
+    """
+    body: object = response.json()
+    if response.status_code < 400:
+        # The HTTP error handler has already counted the others.
+        charge_actions(body)
+    return body
 
 
 def _get_continuation_info(
@@ -98,7 +112,7 @@ def _get_continuation_info(
                 continue
 
             json_response = _validate_continuation_body(
-                response.json(),
+                _decode_body(response),
                 require_live_chat_continuation=require_live_chat_continuation,
                 attempt_number=attempt_number,
                 max_attempts=max_attempts,

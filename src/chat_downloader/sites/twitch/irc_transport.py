@@ -15,6 +15,11 @@ from urllib3.util.ssltransport import SSLTransport
 from chat_downloader.debugging import debug_log, log
 from chat_downloader.redaction import IrcDebugFrame, capture_debug_sample
 from chat_downloader.sites.proxy import _ProxySocket, open_proxied_tls_socket
+from chat_downloader.utils.retrieval_policy import (
+    DeliveryHold,
+    charge,
+    report_loss,
+)
 
 from .constants import (
     IRC_ANONYMOUS_NICK,
@@ -27,7 +32,7 @@ from .constants import (
     TWITCH_DEBUG_SAMPLE_LIMIT,
 )
 from .irc_diagnostics import _is_benign_unmatched_irc_frame
-from .irc_framing import _IrcFramer
+from .irc_framing import _IrcFramer, _ObservationStart, is_reconnect
 from .parsing.messages import _parse_irc_item
 
 if TYPE_CHECKING:
@@ -73,6 +78,7 @@ def _match_irc_frames(
     unmatched = []
     completed_ping_count = 0
     for frame in frames:
+        charge(records=1)
         completed_ping_count += diagnostics.record_received_frame(frame)
         if frame is None:
             continue
@@ -82,6 +88,7 @@ def _match_irc_frames(
             unmatched.append(frame)
 
     if any(not _is_benign_unmatched_irc_frame(frame) for frame in unmatched):
+        report_loss()
         raw = "\r\n".join(unmatched) + "\r\n"
         capture_debug_sample(
             "twitch-unknown-irc-shape",
@@ -228,23 +235,37 @@ def _handle_ping(
             diagnostics.increment("keepalive_pong_sent_count")
 
 
-def _recv_irc(irc: TwitchChatIRC, buffer_size: int) -> bytes | None:
+def _recv_irc(
+    irc: TwitchChatIRC, buffer_size: int, delivery: DeliveryHold
+) -> bytes | None:
     """Receive one chunk, mapping socket failures into reconnect errors."""
     try:
-        return irc.recv(buffer_size)
+        data = irc.recv(buffer_size)
     except TimeoutError:
         raise
     except OSError as error:
+        delivery.take_end()
         msg = "Twitch IRC receive failed; reconnecting."
         raise ConnectionError(msg) from error
+    if data is None:
+        delivery.take_end()
+    else:
+        delivery.take()
+    return data
 
 
 class _IrcConnectionHealth:
     """Track idle time and outgoing PINGs for one connection."""
 
-    def __init__(self, irc: TwitchChatIRC, diagnostics: _TwitchLiveDiagnostics) -> None:
+    def __init__(
+        self,
+        irc: TwitchChatIRC,
+        diagnostics: _TwitchLiveDiagnostics,
+        delivery: DeliveryHold,
+    ) -> None:
         self._irc = irc
         self._diagnostics = diagnostics
+        self._delivery = delivery
         self._last_receive = time.monotonic()
         self._last_ping = self._last_receive
         self._ping_interval = _PING_INTERVAL_SECONDS
@@ -259,8 +280,12 @@ class _IrcConnectionHealth:
         """Service the connection before checking the idle deadline."""
         self._diagnostics.increment("receive_timeout_count")
         now = time.monotonic()
+        expired = now - self._last_receive >= _IDLE_WATCHDOG_SECONDS
+        if expired:
+            # The service below can block, but the connection is already lost.
+            self._delivery.take_end()
         self._tick(now)
-        if now - self._last_receive >= _IDLE_WATCHDOG_SECONDS:
+        if expired:
             self._diagnostics.increment("idle_watchdog_expiration_count")
             log(
                 "debug",
@@ -275,6 +300,7 @@ class _IrcConnectionHealth:
             try:
                 self._irc.send_raw("PING")
             except OSError as error:
+                self._delivery.take_end()
                 msg = "Lost connection while sending PING."
                 raise ConnectionError(msg) from error
             self._diagnostics.increment("keepalive_ping_sent_count")
@@ -294,8 +320,13 @@ def get_chat_messages_by_stream_id(
     successful_frame_capture: BoundedSampleCapture | None = None,
     event_frame_capture: _EventDiverseIrcFrameCapture | None = None,
     diagnostics: _TwitchLiveDiagnostics | None = None,
+    delivery: DeliveryHold | None = None,
 ) -> Generator[dict[str, Any], None, None]:
-    """Yield live chat messages for a stream via IRC."""
+    """Yield live chat messages for a stream via IRC.
+
+    ``delivery`` holds input until the consumer comes back for more. The caller
+    abandons it together with a lost connection.
+    """
     from chat_downloader.models import ChatRequest
 
     request = (
@@ -307,26 +338,30 @@ def get_chat_messages_by_stream_id(
         diagnostics = _TwitchLiveDiagnostics()
     buffer_size = request.buffer_size
 
-    health = _IrcConnectionHealth(irc, diagnostics)
+    delivery = delivery or DeliveryHold()
+    health = _IrcConnectionHealth(irc, diagnostics, delivery)
     diagnostics.expect_join_reply(channel)
 
     framer = _IrcFramer(_MAX_IRC_FRAME_BYTES)
+    observation = _ObservationStart(framer, channel)
     message_count = 0
     while True:
         try:
-            new_info = _recv_irc(irc, buffer_size)
+            new_info = _recv_irc(irc, buffer_size, delivery)
 
             if new_info is None:
                 msg = "Lost connection, reconnecting."
                 raise ConnectionError(msg)
+            charge(received=len(new_info))
             diagnostics.increment("received_irc_chunk_count")
             matches, completed_ping_count = _match_irc_frames(
-                framer.feed(new_info), diagnostics
+                observation.lines(framer.feed(new_info)), diagnostics
             )
+            delivery.take(unfinished=framer.inside_line())
 
             pong_error = None
             if completed_ping_count and not any(
-                match["reconnect"] or match[2] == "RECONNECT" for match in matches
+                is_reconnect(match) for match in matches
             ):
                 try:
                     _handle_ping(irc, completed_ping_count, diagnostics)
@@ -343,11 +378,14 @@ def get_chat_messages_by_stream_id(
                     event_frame_capture,
                     diagnostics,
                 )
-                yield from items
-
+                yield from observation.deliver(items, matches)
             if pong_error is not None:
+                # The caller reports the lost connection before it releases this.
                 raise pong_error
+            observation.require_channel()
+            delivery.settle()
 
+            observation.read_delivered(confirmed=diagnostics.join_confirmed)
             health.received_chunk()
         except TimeoutError:
             health.receive_timed_out()

@@ -18,7 +18,8 @@ from chat_downloader.errors import (
 )
 from chat_downloader.metadata import __version__
 from chat_downloader.sites.session import reject_redirect
-from chat_downloader.utils.json_types import get_list, get_str
+from chat_downloader.utils.json_types import get_dict, get_list, get_str
+from chat_downloader.utils.retrieval_policy import active_policy, charge
 from chat_downloader.utils.retry_utils import parse_retry_after
 from chat_downloader.utils.string_utils import contains_any_hint
 from chat_downloader.utils.timed_generator import _check_polling_cancelled
@@ -107,6 +108,16 @@ def _decode_metadata_resource(raw: JSONAny, resource_key: str) -> JSONDict | Non
     return resource
 
 
+def _charge_replay_comments(result: JSONAny) -> None:
+    """Count received comments before an error can reject or repeat the page."""
+    if active_policy() is None:
+        return
+    for item in result if isinstance(result, list) else (result,):
+        if isinstance(item, dict):
+            video = get_dict(get_dict(item, "data"), "video")
+            charge(records=len(get_list(get_dict(video, "comments"), "edges")))
+
+
 def _download_base_gql(
     session_post: _SessionPost,
     ops: JSONDict | JSONList,
@@ -151,6 +162,7 @@ def _download_base_gql(
             getattr(response, "headers", None)
         )
         raise
+    _charge_replay_comments(result)
     _check_polling_cancelled()
     return result
 

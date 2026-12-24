@@ -17,7 +17,7 @@ from .errors import KickError, KickServerError
 from .request_retry import fetch_with_retry
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
     from threading import Event
 
     from chat_downloader.models import ChatRequest
@@ -63,7 +63,7 @@ def _message_identity(raw: JSONDict) -> str | None:
 
 
 def _ordered_page_messages(
-    raw_messages: JSONList,
+    raw_messages: JSONList, on_malformed: Callable[[], None] | None = None
 ) -> list[tuple[datetime, int, JSONDict]]:
     """Return timestamped page messages in stable chronological order."""
     timestamped: list[tuple[datetime, int, JSONDict]] = []
@@ -73,6 +73,8 @@ def _ordered_page_messages(
         timestamp = _message_timestamp(raw)
         if timestamp is not None:
             timestamped.append((timestamp, index, raw))
+    if on_malformed is not None and len(timestamped) < len(raw_messages):
+        on_malformed()
     timestamped.sort(key=lambda item: (item[0], item[1]))
     return timestamped
 
@@ -127,6 +129,7 @@ def iter_reverse_history(  # noqa: C901 — bounded pagination, cancellation and
     max_pages: int = 100,
     max_records: int = _HISTORY_SEEN_MESSAGE_LIMIT,
     cancelled: Event | None = None,
+    on_malformed: Callable[[], None] | None = None,
 ) -> Generator[JSONDict, None, None]:
     """Yield newest pages first; the owner buffers and sorts before emission.
 
@@ -183,7 +186,10 @@ def iter_reverse_history(  # noqa: C901 — bounded pagination, cancellation and
         raw_messages = raw_messages[: max_records - raw_record_count]
         raw_record_count += len(raw_messages)
         before_start = False
-        for timestamp, _index, raw in _ordered_page_messages(raw_messages):
+        # A local would keep this page in memory while the next one is prepared.
+        for timestamp, _index, raw in _ordered_page_messages(
+            raw_messages, on_malformed
+        ):
             if timestamp < start_dt:
                 before_start = True
                 continue
