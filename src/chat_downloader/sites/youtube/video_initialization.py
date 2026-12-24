@@ -13,11 +13,7 @@ from chat_downloader.sites.base import request_diagnostics_scope
 from chat_downloader.utils.dict_utils import multi_get
 from chat_downloader.utils.json_types import get_dict, get_str
 
-from .bootstrap_diagnostics import (
-    BootstrapRequests,
-    merge_bootstrap_diagnostics,
-    publish_bootstrap_snapshot,
-)
+from .bootstrap_diagnostics import BootstrapRequests
 from .client_requests_bootstrap import request_bootstrap_json
 from .client_requests_initial import _BootstrapScriptParser
 from .constants_patterns import (
@@ -144,19 +140,11 @@ def bootstrap_video(
     *,
     video_type: str = "video",
 ) -> tuple[_VideoDetails, JSONDict]:
-    """Bootstrap with eager counters and fold in any untracked snapshot data."""
-    before = capture.data.copy()
+    """Bootstrap while each attempt is counted in ``capture``."""
     with request_diagnostics_scope(site, request, capture):
         if video_type == "clip":
-            details, config = site._get_initial_video_info(
-                video_id, request, video_type="clip"
-            )
-        else:
-            details, config = site._get_initial_video_info(video_id, request)
-    publish_bootstrap_snapshot(
-        capture, before, get_dict(config, "_chat_downloader_bootstrap_diagnostics")
-    )
-    return details, config
+            return site._get_initial_video_info(video_id, request, video_type="clip")
+        return site._get_initial_video_info(video_id, request)
 
 
 class YouTubeVideoInitializationMixin:
@@ -179,19 +167,6 @@ class YouTubeVideoInitializationMixin:
             details, player_response_info, yt_initial_data, ytcfg = (
                 proto._parse_video_data(video_id, params, video_type)
             )
-            merge_bootstrap_diagnostics(
-                bootstrap.diagnostics,
-                get_dict(ytcfg, "_chat_downloader_bootstrap_diagnostics"),
-            )
-            bootstrap.diagnostics["active_request_profile"] = (
-                getattr(proto, "_request_profile", None) or "youtube_web"
-            )
-            ytcfg = {
-                **ytcfg,
-                "_chat_downloader_bootstrap_diagnostics": cast(
-                    "JSONDict", bootstrap.diagnostics
-                ),
-            }
 
             playability = get_dict(player_response_info, "playabilityStatus")
             player_captcha = (

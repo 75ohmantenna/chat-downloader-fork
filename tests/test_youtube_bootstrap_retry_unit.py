@@ -216,16 +216,14 @@ def test_enrichment_retries_before_returning_the_semantic_view(failure):
         "incomplete": http_response(text="var ytInitialData = {};"),
     }[failure]
     site = _Enrichment([bad, _enrichment_response()])
-    details, config = site._get_initial_video_info(_VIDEO, _request())
+    details, _ = site._get_initial_video_info(_VIDEO, _request())
     assert details["continuation_info"] == {"Live chat": "retry-live"}
     assert site._session_get.call_count == 2
     assert all(
         "continuation=client-token" in c.args[0]
         for c in site._session_get.call_args_list
     )
-    assert (
-        config["_chat_downloader_bootstrap_diagnostics"]["bootstrap_request_count"] == 2
-    )
+    assert site._request_diagnostics["bootstrap_request_count"] == 2
 
 
 @pytest.mark.parametrize("failure", ["503", "timeout", "incomplete"])

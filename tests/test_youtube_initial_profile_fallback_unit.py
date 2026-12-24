@@ -30,6 +30,7 @@ class _Downloader(YouTubeVideoInitializationMixin):
         self.apply_result = apply_result
         self.applied_profiles: list[str] = []
         self.parse_calls = 0
+        self._request_diagnostics: dict[str, object] = {}
 
     def _parse_video_data(self, *_args):
         response = self.responses[self.parse_calls]
@@ -144,12 +145,7 @@ def test_initial_profile_fallback_can_recover_chat_continuation(reason) -> None:
 
     assert details["continuation_info"] == {"Live chat": "token"}
     assert ytcfg["profile"] == ""
-    assert (
-        ytcfg["_chat_downloader_bootstrap_diagnostics"][
-            "bootstrap_profile_switch_count"
-        ]
-        == 1
-    )
+    assert downloader._request_diagnostics["bootstrap_profile_switch_count"] == 1
     assert downloader.applied_profiles == ["youtube_android"]
 
 

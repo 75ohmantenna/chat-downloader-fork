@@ -29,6 +29,7 @@ class _MobileMetadata(YouTubeVideoMetadataCoreMixin):
         self.next = _fixture("youtube-IzopCEgh2G8-next-web.json")
         self.error = None
         self.status = 200
+        self._request_diagnostics = {}
 
     def _session_post(self, url, **kwargs):
         self.calls.append(("POST", url, kwargs["json"]))
@@ -55,7 +56,7 @@ class _MobileMetadata(YouTubeVideoMetadataCoreMixin):
 def test_mobile_bootstrap_starts_with_profiled_player_and_next(profile, caplog):
     site = _MobileMetadata(profile)
 
-    details, _, _, config = site._parse_video_data(_VIDEO)
+    details, *_ = site._parse_video_data(_VIDEO)
 
     assert details["original_video_id"] == _VIDEO
     assert [method for method, _, _ in site.calls] == ["POST", "POST"]
@@ -63,13 +64,8 @@ def test_mobile_bootstrap_starts_with_profiled_player_and_next(profile, caplog):
     assert all(
         call[2]["context"]["client"]["clientName"] == expected for call in site.calls
     )
-    assert (
-        config["_chat_downloader_bootstrap_diagnostics"]["bootstrap_request_count"] == 2
-    )
-    assert (
-        config["_chat_downloader_bootstrap_diagnostics"]["bootstrap_fallback_count"]
-        == 0
-    )
+    assert site._request_diagnostics["bootstrap_request_count"] == 2
+    assert site._request_diagnostics["bootstrap_fallback_count"] == 0
     assert not caplog.records
 
 
@@ -105,11 +101,11 @@ def test_mobile_bootstrap_recovers_through_watch_page(failure, caplog):
     else:
         site.next = []
 
-    details, _, _, config = site._parse_video_data(_VIDEO)
+    details, *_ = site._parse_video_data(_VIDEO)
 
     assert details["original_video_id"] == _VIDEO
     assert site.calls[-1][0] == "GET"
-    diagnostics = config["_chat_downloader_bootstrap_diagnostics"]
+    diagnostics = site._request_diagnostics
     assert diagnostics["bootstrap_fallback_count"] == 1
     assert diagnostics["bootstrap_request_count"] == (
         2 if site.error or failure in {"http", "player", "missing-id-ok"} else 3

@@ -30,6 +30,9 @@ class _Metadata(YouTubeVideoMetadataCoreMixin):
     _coerce_chat_request = staticmethod(BaseChatDownloader._coerce_chat_request)
     _session_get = Mock(return_value=http_response(text=""))
 
+    def __init__(self):
+        self._request_diagnostics = {}
+
 
 class _Initialization(YouTubeVideoInitializationMixin):
     _coerce_chat_request = staticmethod(BaseChatDownloader._coerce_chat_request)
@@ -37,6 +40,7 @@ class _Initialization(YouTubeVideoInitializationMixin):
     def __init__(self, result):
         self._parse_video_data = Mock(return_value=result)
         self._session_get = Mock(return_value=http_response(text="<html></html>"))
+        self._request_diagnostics = {}
 
 
 @pytest.mark.parametrize("clip", [False, True])
@@ -54,7 +58,8 @@ def test_video_data_selects_url_and_serializes_details(monkeypatch, clip):
     monkeypatch.setattr(video_metadata, "_get_initial_info", fetch)
     logs = Mock()
     monkeypatch.setattr(video_metadata, "log", logs)
-    details, response, data, config = _Metadata()._parse_video_data(
+    owner = _Metadata()
+    details, response, data, config = owner._parse_video_data(
         "abc",
         None if clip else ChatRequest(url=URL),
         video_type="clip" if clip else "video",
@@ -63,10 +68,8 @@ def test_video_data_selects_url_and_serializes_details(monkeypatch, clip):
     assert fetch.call_args.args[0] == f"https://www.youtube.com/{route}"
     assert details["title"] == (None if clip else "Example")
     assert (response, data) == (player, initial)
-    assert config["cfg"] is True
-    assert (
-        config["_chat_downloader_bootstrap_diagnostics"]["bootstrap_request_count"] == 0
-    )
+    assert config == {"cfg": True}
+    assert owner._request_diagnostics["bootstrap_request_count"] == 0
     if clip:
         assert [c.args[0] for c in logs.call_args_list] == ["debug", "warning"]
 
@@ -144,10 +147,8 @@ def test_initial_info_enriches_chat_submenus(status, items, expected):
         f"https://www.youtube.com/{route}?continuation={token}"
     )
     assert details["continuation_info"] == expected
-    assert all(ytcfg[key] == value for key, value in config.items())
-    assert (
-        ytcfg["_chat_downloader_bootstrap_diagnostics"]["bootstrap_request_count"] == 1
-    )
+    assert ytcfg == config
+    assert owner._request_diagnostics["bootstrap_request_count"] == 1
 
 
 @pytest.mark.parametrize(
@@ -177,10 +178,8 @@ def test_initial_info_without_bootstrap(
     returned, config = owner._get_initial_video_info("abc", None)
     assert returned is details
     assert returned["continuation_info"] == continuations
-    assert config["cfg"] is True
-    assert (
-        config["_chat_downloader_bootstrap_diagnostics"]["bootstrap_request_count"] == 0
-    )
+    assert config == {"cfg": True}
+    assert owner._request_diagnostics["bootstrap_request_count"] == 0
     owner._session_get.assert_not_called()
     if warn:
         assert logs.call_args_list[0].args[0] == "warning"

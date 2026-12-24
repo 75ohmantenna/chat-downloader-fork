@@ -148,15 +148,10 @@ def test_unknown_status_recovers_with_new_profile_without_chat_page_guessing():
         {},
     )
     downloader = _Downloader([unknown, recovered])
-    details, config = downloader._get_initial_video_info("abcdefghijk")
+    details, _ = downloader._get_initial_video_info("abcdefghijk")
     assert details["continuation_info"] == {"Live chat": "fresh"}
     assert downloader.applied_profiles == ["youtube_android"]
-    assert (
-        config["_chat_downloader_bootstrap_diagnostics"][
-            "bootstrap_profile_switch_count"
-        ]
-        == 1
-    )
+    assert downloader._request_diagnostics["bootstrap_profile_switch_count"] == 1
 
 
 def test_missing_metadata_does_not_rotate_a_login_restriction():

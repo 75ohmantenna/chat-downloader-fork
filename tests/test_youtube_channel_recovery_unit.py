@@ -17,6 +17,7 @@ from chat_downloader.output.capture_parity import audit_capture
 from chat_downloader.runtime.chat_pipeline import configure_chat
 from chat_downloader.runtime.runner import execute_run
 from chat_downloader.sites.models import Chat
+from chat_downloader.sites.youtube.bootstrap_diagnostics import BootstrapRequests
 from chat_downloader.sites.youtube.delivery_recovery import (
     ChannelDeliveryHistory,
     ChildDiagnostics,
@@ -91,19 +92,17 @@ def test_two_pass_same_video_failure_backlog_keeps_outputs_and_accounting(
                     ]
                 )
 
-            def bootstrap(video_id, _request):
+            def bootstrap(video_id, request):
                 bootstrapped.append(video_id)
+                requests = BootstrapRequests.for_request(self.provider, request)
+                requests.profile("youtube_web")
+                for _ in range(2):
+                    requests.increment("bootstrap_request_count")
                 token = f"child-{len(bootstrapped)}"
                 return {
                     "status": "live",
                     "continuation_info": {"Live chat": token},
-                }, {
-                    "INNERTUBE_API_KEY": "fixture",
-                    "_chat_downloader_bootstrap_diagnostics": {
-                        "bootstrap_request_count": 2,
-                        "initial_request_profile": "youtube_web",
-                    },
-                }
+                }, {"INNERTUBE_API_KEY": "fixture"}
 
             def post(*_args, **kwargs):
                 continuation = kwargs["json"]["continuation"]

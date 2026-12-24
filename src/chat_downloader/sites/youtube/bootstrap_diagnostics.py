@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING
 from requests.exceptions import RequestException
 
 from chat_downloader.sites.base import CaptureDiagnostics, get_request_diagnostics
-from chat_downloader.utils.json_types import add_count, get_int, get_str
+from chat_downloader.utils.json_types import add_count
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, MutableMapping
+    from collections.abc import Callable
 
     import requests
 
@@ -28,53 +28,36 @@ _BOOTSTRAP_COUNTERS = (
 )
 
 
-def merge_bootstrap_diagnostics(
-    target: MutableMapping[str, object], source: Mapping[str, object]
-) -> None:
-    """Accumulate fixed bootstrap counters without copying credentials."""
-    for key in _BOOTSTRAP_COUNTERS:
-        add_count(target, key, get_int(source, key))
-
-
 class BootstrapRequests:
     """Count actual bootstrap HTTP calls across retries without retaining bodies."""
 
-    def __init__(self, capture: CaptureDiagnostics | None = None) -> None:
-        """Start a local snapshot and initialize the shared counters."""
-        self.diagnostics: dict[str, object] = dict.fromkeys(_BOOTSTRAP_COUNTERS, 0)
+    def __init__(self, capture: CaptureDiagnostics) -> None:
+        """Initialize the counters that ``capture`` does not have yet."""
         self._capture = capture
-        if capture is not None:
-            for key in _BOOTSTRAP_COUNTERS:
-                capture.data.setdefault(key, 0)
+        for key in _BOOTSTRAP_COUNTERS:
+            capture.data.setdefault(key, 0)
 
     @classmethod
     def for_request(
         cls, site: object, request: ChatRequest | None
     ) -> BootstrapRequests:
-        """Use the capture ledger, or metadata-only counters outside a capture."""
+        """Use the active capture, or the provider's setup diagnostics without one."""
         capture = get_request_diagnostics(site, request)
-        if (
-            capture is None
-            and (setup := getattr(site, "_request_diagnostics", None)) is not None
-        ):
-            capture = CaptureDiagnostics(setup)
+        if capture is None:
+            setup = getattr(site, "_request_diagnostics", None)
+            capture = CaptureDiagnostics({} if setup is None else setup)
         return cls(capture)
 
     def increment(self, key: str) -> None:
-        """Retain a counter locally and in the active retrieval's failure ledger."""
-        add_count(self.diagnostics, key)
-        if (capture := self._capture) is not None:
-            add_count(capture.data, key)
-            capture.publish()
+        """Count at once, so that the count survives a failed bootstrap."""
+        add_count(self._capture.data, key)
+        self._capture.publish()
 
     def profile(self, name: str) -> None:
         """Keep initial and active profiles even when bootstrap raises."""
-        self.diagnostics.setdefault("initial_request_profile", name)
-        self.diagnostics["active_request_profile"] = name
-        if (capture := self._capture) is not None:
-            capture.data.setdefault("initial_request_profile", name)
-            capture.data["active_request_profile"] = name
-            capture.publish()
+        self._capture.data.setdefault("initial_request_profile", name)
+        self._capture.data["active_request_profile"] = name
+        self._capture.publish()
 
     def request(
         self,
@@ -92,25 +75,3 @@ class BootstrapRequests:
         if getattr(response, "status_code", 200) >= 400:
             self.increment("bootstrap_http_error_count")
         return response
-
-
-def publish_bootstrap_snapshot(
-    capture: CaptureDiagnostics,
-    before: Mapping[str, object],
-    snapshot: Mapping[str, object],
-) -> None:
-    """Use a returned snapshot to fill counts absent from eager accounting."""
-    if not snapshot:
-        return
-    data = capture.data
-    for key in _BOOTSTRAP_COUNTERS:
-        data[key] = max(
-            get_int(data, key), get_int(before, key) + get_int(snapshot, key)
-        )
-    initial_profile = get_str(snapshot, "initial_request_profile")
-    active_profile = get_str(snapshot, "active_request_profile")
-    if initial_profile:
-        data.setdefault("initial_request_profile", initial_profile)
-    if active_profile:
-        data["active_request_profile"] = active_profile
-    capture.publish()

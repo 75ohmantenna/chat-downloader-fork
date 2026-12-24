@@ -117,12 +117,6 @@ class YouTubeVideoMetadataCoreMixin:
             video_type,
         )
         details = video_details_to_dict(video_details_obj)
-        ytcfg = {
-            **ytcfg,
-            "_chat_downloader_bootstrap_diagnostics": cast(
-                "JSONDict", bootstrap.diagnostics
-            ),
-        }
 
         return details, player_response_info, yt_initial_data, ytcfg
 
