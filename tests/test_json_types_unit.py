@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 
 from chat_downloader.utils.json_types import (
+    add_count,
     dig,
     get_bool,
     get_dict,
@@ -65,6 +66,28 @@ def test_get_int_wrong_type_returns_default() -> None:
 def test_get_int_bool_excluded() -> None:
     # bool is an int subclass but must not be treated as int
     assert get_int({"k": True}, "k") == 0
+
+
+# ---------------------------------------------------------------------------
+# add_count
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("before", "count", "total"),
+    [({}, 1, 1), ({}, 0, 0), ({"k": 4}, 3, 7), ({"k": None}, 1, 1)],
+)
+def test_add_count_starts_at_zero(
+    before: dict[str, object], count: int, total: int
+) -> None:
+    counters = {**before, "other": "x"}
+    assert add_count(counters, "k", count) == total
+    assert counters == {"k": total, "other": "x"}
+
+
+def test_add_count_adds_one_by_default() -> None:
+    counters: dict[str, object] = {}
+    assert [add_count(counters, "k") for _ in range(2)] == [1, 2]
 
 
 # ---------------------------------------------------------------------------

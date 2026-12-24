@@ -25,7 +25,7 @@ from chat_downloader.redaction import BoundedSampleCapture, capture_debug_sample
 from chat_downloader.request_profiles import get_next_request_profile
 from chat_downloader.sites.base import CaptureDiagnostics, get_request_diagnostics
 from chat_downloader.utils.dict_utils import multi_get
-from chat_downloader.utils.json_types import get_dict, get_int, get_str
+from chat_downloader.utils.json_types import add_count, get_dict, get_str
 from chat_downloader.utils.retrieval_policy import (
     active_policy,
     observe_live,
@@ -525,9 +525,7 @@ class _ContinuationLoop:
         )
         if next_profile is None or not downloader.apply_request_profile(next_profile):
             return False
-        self.diagnostics["continuation_profile_switch_count"] = (
-            get_int(self.diagnostics, "continuation_profile_switch_count") + 1
-        )
+        add_count(self.diagnostics, "continuation_profile_switch_count")
         self.diagnostics["active_request_profile"] = next_profile
         self.capture_diagnostics.publish()
         log(
@@ -597,8 +595,7 @@ class _ContinuationLoop:
         ):
             return False
         self._initial_recovery_pending = True
-        counter = f"initial_{kind}_recovery_attempt_count"
-        self.diagnostics[counter] = get_int(self.diagnostics, counter) + 1
+        add_count(self.diagnostics, f"initial_{kind}_recovery_attempt_count")
         log(
             "info",
             f"Initial YouTube {kind} profile {rejected_profile} was rejected "
@@ -637,8 +634,7 @@ class _ContinuationLoop:
         if self._initial_recovery_pending:
             self._initial_recovery_pending = False
             kind = "replay" if self.ctx.is_replay else "live"
-            counter = f"initial_{kind}_recovery_success_count"
-            self.diagnostics[counter] = get_int(self.diagnostics, counter) + 1
+            add_count(self.diagnostics, f"initial_{kind}_recovery_success_count")
             log(
                 "info",
                 f"YouTube initial {kind} recovery succeeded with profile: "
@@ -656,9 +652,7 @@ class _ContinuationLoop:
             request_token, cont_result.next_continuation, info
         ):
             return False
-        self.diagnostics["replay_repeated_page_count"] = (
-            get_int(self.diagnostics, "replay_repeated_page_count") + 1
-        )
+        add_count(self.diagnostics, "replay_repeated_page_count")
         return True
 
     def _record_poll(

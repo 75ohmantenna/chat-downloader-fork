@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from json.decoder import JSONDecodeError
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from requests.exceptions import RequestException
 
@@ -13,6 +13,7 @@ from chat_downloader.debugging import log
 from chat_downloader.errors import RetriesExceeded
 from chat_downloader.sites.proxy import PROXY_CONNECTION_HINT, is_http_proxy_failure
 from chat_downloader.sites.session import reject_redirect
+from chat_downloader.utils.json_types import add_count
 from chat_downloader.utils.retry_utils import (
     RetryPolicy,
     get_retry_after,
@@ -84,12 +85,8 @@ def _get_continuation_info(
         counters.setdefault(key, 0)
     post_kwargs["allow_redirects"] = False
     for attempt_number in range(1, max_attempts + 1):
-        counters["continuation_request_count"] = (
-            cast("int", counters["continuation_request_count"]) + 1
-        )
-        counters["continuation_retry_count"] = cast(
-            "int", counters["continuation_retry_count"]
-        ) + int(attempt_number > 1)
+        add_count(counters, "continuation_request_count")
+        add_count(counters, "continuation_retry_count", int(attempt_number > 1))
         response_text = ""
         server_minimum = None
         try:
@@ -97,9 +94,7 @@ def _get_continuation_info(
             reject_redirect(response)
             server_minimum = parse_retry_after(getattr(response, "headers", None))
             response_text = getattr(response, "text", "")
-            counters["http_error_count"] = cast(
-                "int", counters["http_error_count"]
-            ) + int(response.status_code >= 400)
+            add_count(counters, "http_error_count", int(response.status_code >= 400))
 
             if response.status_code >= 400 and _handle_http_error(
                 response,
@@ -124,7 +119,7 @@ def _get_continuation_info(
                 continue
 
         except JSONDecodeError:
-            counters["json_error_count"] = cast("int", counters["json_error_count"]) + 1
+            add_count(counters, "json_error_count")
             log(
                 "error",
                 f"Unable to parse JSON (attempt {attempt_number}/"
@@ -142,9 +137,7 @@ def _get_continuation_info(
             continue
 
         except (RequestException, OSError) as exc:
-            counters["network_error_count"] = (
-                cast("int", counters["network_error_count"]) + 1
-            )
+            add_count(counters, "network_error_count")
             detail = (
                 PROXY_CONNECTION_HINT
                 if is_http_proxy_failure(exc)

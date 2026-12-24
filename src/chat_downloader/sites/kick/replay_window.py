@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 from chat_downloader.errors import ParsingError
+from chat_downloader.utils.json_types import add_count
 from chat_downloader.utils.time_utils import ensure_seconds
 
 from .history import _epoch_microseconds, _message_timestamp
@@ -16,11 +17,6 @@ from .parsing.messages import _parse_timestamped_message
 if TYPE_CHECKING:
     from chat_downloader.models import ChatRequest
     from chat_downloader.utils.json_types import JSONDict
-
-
-def _bump(state: dict[str, object], key: str, count: int = 1) -> None:
-    """Increment a replay diagnostics counter."""
-    state[key] = cast("int", state.get(key, 0)) + count
 
 
 def _clamp_request_offsets(
@@ -59,19 +55,19 @@ def _classify_message(
     state = diagnostics if diagnostics is not None else {}
     msg_dt = _message_timestamp(raw)
     if msg_dt is None:
-        _bump(state, "malformed_timestamp")
+        add_count(state, "malformed_timestamp")
         return None, False
 
     if msg_dt < start_dt:
-        _bump(state, "before_start")
+        add_count(state, "before_start")
         return None, True
     if msg_dt > end_dt:
-        _bump(state, "after_end")
+        add_count(state, "after_end")
         return None, False
 
     try:
         parsed = _parse_timestamped_message(raw, _epoch_microseconds(msg_dt))
     except ParsingError:
-        _bump(state, "parse_error")
+        add_count(state, "parse_error")
         return None, False
     return parsed, False

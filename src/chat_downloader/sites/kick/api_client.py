@@ -17,6 +17,7 @@ from chat_downloader.utils.json_types import (
     JSONAny,
     JSONDict,
     JSONList,
+    add_count,
     get_dict,
     get_list,
     get_str,
@@ -241,9 +242,7 @@ class KickApiClient:
             if _is_safe_bearer_token(token):
                 request_kwargs["headers"] = {"Authorization": f"Bearer {token}"}
         started = monotonic()
-        self.diagnostics["http_requests"] = (
-            cast("int", self.diagnostics["http_requests"]) + 1
-        )
+        add_count(self.diagnostics, "http_requests")
         status_key = "transport_error"
         try:
             response, body_error = fetch_bounded_response(

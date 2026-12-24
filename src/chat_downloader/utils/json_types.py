@@ -3,7 +3,8 @@
 """Typed JSON aliases and narrowing accessors for upstream API payloads.
 
 Lets payload-parsing code narrow ``Any`` to concrete types without modeling
-entire upstream APIs. Leaf module: imports nothing from chat_downloader.
+entire upstream APIs. ``add_count`` updates counters in diagnostics mappings.
+Leaf module: imports nothing from chat_downloader.
 
 Usage::
 
@@ -18,7 +19,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, MutableMapping
 
 type JSONScalar = str | int | float | bool | None
 type JSONList = list[JSONAny]
@@ -39,6 +40,15 @@ def get_int(d: Mapping[str, object], key: str, default: int = 0) -> int:
     """
     v = d.get(key, default)
     return v if isinstance(v, int) and not isinstance(v, bool) else default
+
+
+def add_count(d: MutableMapping[str, object], key: str, count: int = 1) -> int:
+    """Add *count* to the counter ``d[key]`` and return its new value.
+
+    A missing counter starts at zero, so adding zero creates it.
+    """
+    d[key] = total = get_int(d, key) + count
+    return total
 
 
 def get_float(d: Mapping[str, object], key: str, default: float = 0.0) -> float:

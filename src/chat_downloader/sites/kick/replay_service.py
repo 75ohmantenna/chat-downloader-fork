@@ -20,6 +20,7 @@ from chat_downloader.debugging import log
 from chat_downloader.sites._seen_cache import _SeenMessageCache
 from chat_downloader.sites.filters import MessageFilter
 from chat_downloader.sites.models import Chat
+from chat_downloader.utils.json_types import add_count
 from chat_downloader.utils.retrieval_policy import active_policy
 from chat_downloader.utils.time_utils import seconds_to_time
 
@@ -31,7 +32,7 @@ from .history import (
     _message_timestamp,
     fetch_reverse_page,
 )
-from .replay_window import _apply_request_window, _bump, _classify_message
+from .replay_window import _apply_request_window, _classify_message
 from .resource_limits import (
     ReplayBudget,
     check_replay_cursor,
@@ -193,7 +194,7 @@ def _iter_vod_messages(
                 parsed["time_text"] = seconds_to_time(offset)
                 state.setdefault("first_timestamp", timestamp)
                 state["last_timestamp"] = timestamp
-            state["emitted_records"] = cast("int", state["emitted_records"]) + 1
+            add_count(state, "emitted_records")
             yield parsed
     except Exception:
         state["termination_reason"] = "error"
@@ -259,8 +260,8 @@ def _iter_reverse_vod_messages(  # noqa: C901 — compatibility protocol guards 
                 return
             check_replay_cursor(cursor)
             budget.reserve_records(len(raw_messages))
-            _bump(state, "pages")
-            _bump(state, "raw_records", len(raw_messages))
+            add_count(state, "pages")
+            add_count(state, "raw_records", len(raw_messages))
             if (
                 cursor is not None
                 and cursor.isascii()
@@ -292,7 +293,7 @@ def _iter_reverse_vod_messages(  # noqa: C901 — compatibility protocol guards 
                 )
                 last_progress = now
             if not raw_messages:
-                _bump(state, "empty_pages")
+                add_count(state, "empty_pages")
                 if cursor:
                     continue
                 break
@@ -312,8 +313,8 @@ def _iter_reverse_vod_messages(  # noqa: C901 — compatibility protocol guards 
             if ordered is None:
                 return
             malformed = len(raw_messages) - len(ordered)
-            _bump(state, "skipped_records", malformed)
-            _bump(state, "malformed_object", malformed)
+            add_count(state, "skipped_records", malformed)
+            add_count(state, "malformed_object", malformed)
             for raw in ordered:
                 if cancelled.is_set():
                     return
@@ -321,15 +322,15 @@ def _iter_reverse_vod_messages(  # noqa: C901 — compatibility protocol guards 
                 if msg_done:
                     done = True
                 if parsed is None:
-                    _bump(state, "skipped_records")
+                    add_count(state, "skipped_records")
                 elif not msg_filter.should_add(parsed):
-                    _bump(state, "filtered_records")
+                    add_count(state, "filtered_records")
                 elif not seen_messages.register(str(parsed["message_id"]))[0]:
-                    _bump(state, "duplicate_records")
+                    add_count(state, "duplicate_records")
                 else:
                     page_messages.append(cast("JSONDict", parsed))
 
-            _bump(state, "selected_records", len(page_messages))
+            add_count(state, "selected_records", len(page_messages))
             if page_messages:
                 page_offset = spool.tell()
                 if not budget.write_page(spool, page_messages, cancelled):

@@ -389,7 +389,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `dict_utils.py` | Nested dictionary lookup, mutation, first-item helpers, and built-in container snapshots preserving opaque adapter values |
 | `filename_utils.py` | Output-template placeholder validation, alias-aware path identity, and sanitization of individual metadata values |
 | `interrupts.py` | Cooperative CLI interrupt deferral across record persistence and accounting, with immediately interruptible provider reads |
-| `json_types.py` | JSON aliases plus typed accessors (`get_str`, `get_int`, `get_dict`, `get_list`, `dig`) |
+| `json_types.py` | JSON aliases plus typed accessors (`get_str`, `get_int`, `get_dict`, `get_list`, `dig`) and the diagnostics counter `add_count` |
 | `json_utils.py` | JSON parsing, flattening, and nested update helpers |
 | `retrieval_policy.py` | Optional process-wide input ceilings and live observations for one bounded retrieval; inactive in the CLI and the API |
 | `retry_utils.py` | Immutable retry policy model |

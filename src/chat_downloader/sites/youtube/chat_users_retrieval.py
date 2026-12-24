@@ -18,7 +18,7 @@ from chat_downloader.sites.base import (
 )
 from chat_downloader.sites.models import Chat
 from chat_downloader.utils.dict_utils import try_get_first_value
-from chat_downloader.utils.json_types import get_int
+from chat_downloader.utils.json_types import add_count
 from chat_downloader.utils.retrieval_policy import (
     active_policy,
     observe_live,
@@ -155,9 +155,9 @@ class YouTubeChatUsersRetrievalMixin:
                             if overlap.accept(item):
                                 yield item
                             else:
-                                key = "channel_overlap_suppressed_count"
-                                chat_item.diagnostics[key] = (
-                                    get_int(chat_item.diagnostics, key) + 1
+                                add_count(
+                                    chat_item.diagnostics,
+                                    "channel_overlap_suppressed_count",
                                 )
                     finally:
                         try:

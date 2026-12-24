@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from requests.exceptions import RequestException
 
 from chat_downloader.sites.base import CaptureDiagnostics, get_request_diagnostics
-from chat_downloader.utils.json_types import get_int, get_str
+from chat_downloader.utils.json_types import add_count, get_int, get_str
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, MutableMapping
@@ -33,7 +33,7 @@ def merge_bootstrap_diagnostics(
 ) -> None:
     """Accumulate fixed bootstrap counters without copying credentials."""
     for key in _BOOTSTRAP_COUNTERS:
-        target[key] = get_int(target, key) + get_int(source, key)
+        add_count(target, key, get_int(source, key))
 
 
 class BootstrapRequests:
@@ -62,9 +62,9 @@ class BootstrapRequests:
 
     def increment(self, key: str) -> None:
         """Retain a counter locally and in the active retrieval's failure ledger."""
-        self.diagnostics[key] = get_int(self.diagnostics, key) + 1
+        add_count(self.diagnostics, key)
         if (capture := self._capture) is not None:
-            capture.data[key] = get_int(capture.data, key) + 1
+            add_count(capture.data, key)
             capture.publish()
 
     def profile(self, name: str) -> None:

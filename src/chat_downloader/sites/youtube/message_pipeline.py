@@ -15,6 +15,7 @@ from math import isfinite
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from chat_downloader.debugging import log
+from chat_downloader.utils.json_types import add_count
 from chat_downloader.utils.retrieval_policy import report_loss
 
 from .live_timing import apply_live_timing, begin_live_batch
@@ -180,12 +181,8 @@ def _record_action_diagnostics(
     result: PipelineResult, diagnostics: dict[str, object]
 ) -> None:
     """Retain aggregate outcomes even when iteration stops inside a poll."""
-    diagnostics["processed_action_count"] = (
-        cast("int", diagnostics.get("processed_action_count", 0)) + 1
-    )
-    diagnostics["emitted_message_count"] = cast(
-        "int", diagnostics.get("emitted_message_count", 0)
-    ) + int(result.disposition == "yield")
+    add_count(diagnostics, "processed_action_count")
+    add_count(diagnostics, "emitted_message_count", int(result.disposition == "yield"))
     reason = result.non_emission_reason
     if reason is not None:
         counts = cast(
@@ -197,9 +194,7 @@ def _record_action_diagnostics(
             NonEmissionReason.INVALID_MESSAGE,
         }:
             report_loss()
-            diagnostics["parse_error"] = (
-                cast("int", diagnostics.get("parse_error", 0)) + 1
-            )
+            add_count(diagnostics, "parse_error")
 
 
 def _observe_replay_timing(
@@ -221,12 +216,11 @@ def _observe_replay_timing(
     }
     if diagnostics is None:
         return
-    count = cast("int", diagnostics.get("replay_timestamp_missing_count", 0))
-    diagnostics["replay_timestamp_missing_count"] = count + 1
-    diagnostics["replay_zero_offset_without_timestamp_count"] = cast(
-        "int", diagnostics.get("replay_zero_offset_without_timestamp_count", 0)
-    ) + int(value == 0)
-    if count == 0:
+    missing = add_count(diagnostics, "replay_timestamp_missing_count")
+    add_count(
+        diagnostics, "replay_zero_offset_without_timestamp_count", int(value == 0)
+    )
+    if missing == 1:
         log(
             "warning",
             "YouTube replay records omit source timestamps; supplied replay offsets "
@@ -271,7 +265,7 @@ def _process_actions(
     outcomes: Counter[NonEmissionReason | None] = Counter()
     received_timestamp = begin_live_batch(live_timing)
     if diagnostics is not None:
-        diagnostics["poll_count"] = cast("int", diagnostics.get("poll_count", 0)) + 1
+        add_count(diagnostics, "poll_count")
     stopped = False
     for action in iter_action_occurrences(actions):
         result = process_pipeline_action(

@@ -26,6 +26,7 @@ from chat_downloader.sites.models import Chat
 from chat_downloader.sites.retry import _attempt_numbers
 from chat_downloader.utils.dict_utils import multi_get
 from chat_downloader.utils.json_types import (
+    add_count,
     get_bool,
     get_dict,
     get_float,
@@ -69,7 +70,7 @@ class _FetchMessages(Protocol):
 
 def _record_parse_error(diagnostics: dict[str, object]) -> None:
     """Count one malformed record without discarding earlier losses."""
-    diagnostics["parse_error"] = cast("int", diagnostics.get("parse_error", 0)) + 1
+    add_count(diagnostics, "parse_error")
 
 
 def _process_vod_edge(
@@ -157,9 +158,7 @@ def _process_vod_edge(
         return None, "skip"
 
     if "createdAt" in node and "timestamp" not in data:
-        diagnostics["malformed_timestamp"] = (
-            cast("int", diagnostics.get("malformed_timestamp", 0)) + 1
-        )
+        add_count(diagnostics, "malformed_timestamp")
     return data, "yield"
 
 
