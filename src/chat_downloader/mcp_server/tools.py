@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from pydantic import ValidationError
@@ -307,12 +307,7 @@ class Toolbox:
             first = self._signer.read(archive.index, wanted.cursor)
         job: dict[str, object] = {
             "descriptor": archive.descriptor,
-            "position": {
-                "offset": first.offset,
-                "records": first.records,
-                "state": first.state,
-                "record_loss": first.record_loss,
-            },
+            "position": asdict(first),
             "keyword": wanted.keyword,
             "author": wanted.author,
             "message_types": wanted.message_types,

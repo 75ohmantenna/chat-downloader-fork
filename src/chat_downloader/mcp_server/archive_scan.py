@@ -10,6 +10,7 @@ result that is frozen at any moment always agrees with its position.
 from __future__ import annotations
 
 import os
+from dataclasses import asdict
 from io import BufferedReader, FileIO
 from typing import TYPE_CHECKING, Any
 
@@ -65,12 +66,7 @@ class ArchiveScan:
         return {
             "record_loss": position.record_loss,
             "partial": reason != "completed" or position.record_loss,
-            "position": {
-                "offset": position.offset,
-                "records": position.records,
-                "state": position.state,
-                "record_loss": position.record_loss,
-            },
+            "position": asdict(position),
             "size": self._size,
             "records": self._records,
             "issues": self._issues,
