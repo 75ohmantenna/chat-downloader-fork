@@ -67,7 +67,7 @@ def before_import(code: str, *, startup: float | None = None) -> str:
     """
     text = worker.BOOTSTRAP
     if startup is not None:
-        timer = "dump_traceback_later({}, exit=True)"
+        timer = "setitimer(signal.ITIMER_REAL, {})"
         old = timer.format(worker.limits.CHILD_STARTUP_SECONDS)
         assert text.count(old) == 1
         text = text.replace(old, timer.format(startup))
@@ -244,6 +244,25 @@ def _burst(_stage: _Stage) -> Iterator[Any]:
     yield message(1, extra=b"x" * (1 << 30))
 
 
+def _no_thread(stage: _Stage) -> Iterator[Any]:
+    """Run out of memory for a result while no other thread can start either."""
+    import resource
+
+    def exhausted() -> int:
+        raise MemoryError
+
+    yield None
+    yield message()
+    pages = int(Path("/proc/self/statm").read_text(encoding="ascii").split()[0])
+    room = pages * os.sysconf("SC_PAGE_SIZE") + (64 << 20)
+    _soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    resource.setrlimit(resource.RLIMIT_AS, (room, hard))
+    # The stack of a thread that has ended is too small to be used again.
+    threading.stack_size(128 << 20)
+    worker.__dict__["_resident_bytes"] = exhausted
+    stage.stopped.wait()
+
+
 def _threads(_stage: _Stage) -> Iterator[Any]:
     """Allocate in several threads at once, as fast as they can."""
     yield None
@@ -290,6 +309,7 @@ _MODES: dict[str, Callable[[_Stage], Iterator[Any]]] = {
     "noisy": _noisy,
     "grow": _grow,
     "burst": _burst,
+    "no_thread": _no_thread,
     "threads": _threads,
     "echo_limits": _echo_limits,
 }

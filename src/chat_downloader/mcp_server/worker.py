@@ -8,11 +8,11 @@ stdin asks it to stop. It sends its result at once and cleans up afterwards.
 
 from __future__ import annotations
 
-import faulthandler
 import json
 import math
 import os
 import select
+import signal
 import threading
 import time
 from contextlib import suppress
@@ -31,12 +31,16 @@ EXIT_MEMORY = 75
 _TICK_SECONDS = 0.05
 
 # The startup timer and the address-space limit must exist before the package
-# imports its providers. The timer runs in C, so nothing in Python can delay it.
+# imports its providers. The kernel runs the timer and ends the process, so nothing
+# in Python can delay it, and it needs neither a thread nor memory. A client can
+# start the server with this signal ignored or blocked, which a child inherits.
 # The result pipe moves away from descriptor 1, which then leads to the null
 # device like descriptor 2, so that a stray print cannot corrupt the result.
 BOOTSTRAP = f"""\
-import faulthandler, os, resource, signal
-faulthandler.dump_traceback_later({limits.CHILD_STARTUP_SECONDS}, exit=True)
+import os, resource, signal
+signal.signal(signal.SIGALRM, signal.SIG_DFL)
+signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGALRM])
+signal.setitimer(signal.ITIMER_REAL, {limits.CHILD_STARTUP_SECONDS})
 resource.setrlimit(resource.RLIMIT_AS, ({limits.CHILD_ADDRESS_SPACE_BYTES},) * 2)
 signal.signal(signal.SIGINT, signal.SIG_IGN)
 output = os.dup(1)
@@ -73,7 +77,8 @@ def _is_closed(descriptor: int) -> bool:
 
 def _exit_after(seconds: float) -> None:
     """End this process even if Python code hangs or the server is gone."""
-    faulthandler.dump_traceback_later(max(1.0, seconds), exit=True)
+    # Zero would switch the timer off.
+    signal.setitimer(signal.ITIMER_REAL, max(1.0, seconds))
 
 
 class _LastExit:

@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import select
+import signal
 import sys
 import threading
 import time
@@ -376,15 +377,13 @@ def test_an_archive_job_reads_its_descriptor(child: Child, tmp_path: Path) -> No
 
 
 def test_the_exit_timer_has_a_minimum(monkeypatch: pytest.MonkeyPatch) -> None:
-    started: list[tuple[float, bool]] = []
-
-    def start(seconds: float, *, exit: bool) -> None:  # noqa: A002 — the real name
-        started.append((seconds, exit))
-
-    monkeypatch.setattr(worker.faulthandler, "dump_traceback_later", start)
+    started: list[tuple[int, float]] = []
+    monkeypatch.setattr(
+        worker.signal, "setitimer", lambda *timer: started.append(timer)
+    )
     worker._exit_after(-5)
     worker._exit_after(3)
-    assert started == [(1.0, True), (3, True)]
+    assert started == [(signal.ITIMER_REAL, 1.0), (signal.ITIMER_REAL, 3)]
 
 
 def test_the_resident_size_is_measured_in_bytes() -> None:

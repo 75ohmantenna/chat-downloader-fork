@@ -577,6 +577,16 @@ def test_a_child_out_of_memory_reports_a_limit(
     assert max(peaks) * 1024 <= limits.CHILD_ADDRESS_SPACE_BYTES
 
 
+def test_a_child_that_can_start_no_thread_still_cleans_up(tmp_path: Path) -> None:
+    """The timer for the cleanup must not depend on what has run out."""
+    log = tmp_path / "log"
+    result = supervise(
+        program("no_thread", log), lambda session: ask(session, **network_job())
+    )
+    assert result == Failure.RESOURCE_LIMIT
+    assert log.read_text(encoding="utf-8") == CHAT_CLOSED
+
+
 @pytest.mark.parametrize(
     ("place", "expected"),
     [
@@ -654,10 +664,14 @@ def test_a_shutdown_is_bounded_when_a_session_fails() -> None:
 
 
 SERVER = """\
-import sys, time
+import signal, sys, time
 sys.path.insert(0, {root!r})
 import anyio
 from chat_downloader.mcp_server import supervisor
+
+# A child inherits both, and its timers have to end it all the same.
+signal.signal(signal.SIGALRM, signal.SIG_IGN)
+signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGALRM])
 
 async def main():
     async with supervisor.Supervisor(bootstrap={bootstrap!r}) as session:
