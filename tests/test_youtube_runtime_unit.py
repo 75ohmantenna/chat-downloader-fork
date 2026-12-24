@@ -612,11 +612,7 @@ def test_chat_iteration_live_updates_offset_from_message_timestamps(
     patch(
         monkeypatch,
         "message_pipeline.process_pipeline_action",
-        Mock(
-            return_value=PipelineResult(
-                disposition="yield", message={"timestamp": 6_000_000}
-            )
-        ),
+        Mock(return_value=PipelineResult(message={"timestamp": 6_000_000})),
     )
     _patch(
         monkeypatch,
@@ -682,10 +678,9 @@ def test_chat_iteration_replay_processes_actions_and_ends_page(monkeypatch, poll
     process = Mock(
         side_effect=[
             PipelineResult(
-                disposition="skip",
                 non_emission_reason=NonEmissionReason.TIME_RANGE_FILTERED,
             ),
-            PipelineResult(disposition="yield", message={"message": "hi"}),
+            PipelineResult(message={"message": "hi"}),
         ]
     )
     patch(monkeypatch, "message_pipeline.process_pipeline_action", process)

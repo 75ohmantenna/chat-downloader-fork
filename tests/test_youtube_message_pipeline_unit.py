@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from itertools import product
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import pytest
@@ -22,56 +21,30 @@ from tests.youtube_third_helpers import item_action
 if TYPE_CHECKING:
     from chat_downloader.utils.json_types import JSONDict
 
-_PIPELINE_DISPOSITIONS = ("yield", "skip", "stop", "unknown")
-_PIPELINE_MESSAGES = (None, {"message": "hello"})
-_PIPELINE_REASONS = (
-    None,
-    *NonEmissionReason,
-    *(reason.value for reason in NonEmissionReason),
-    "unknown",
-)
-_VALID_PIPELINE_STATES = {
-    ("yield", True, None),
-    ("skip", False, NonEmissionReason.KNOWN_IGNORED_ACTION),
-    ("skip", False, NonEmissionReason.KNOWN_IGNORED_MESSAGE),
-    ("skip", False, NonEmissionReason.UNPARSED_ACTION),
-    ("skip", False, NonEmissionReason.INVALID_MESSAGE),
-    ("skip", False, NonEmissionReason.MESSAGE_FILTERED),
-    ("skip", False, NonEmissionReason.TIME_RANGE_FILTERED),
-    ("stop", False, NonEmissionReason.TIME_RANGE_STOPPED),
+_EVERY_DISPOSITION = {
+    None: "yield",
+    NonEmissionReason.KNOWN_IGNORED_ACTION: "skip",
+    NonEmissionReason.KNOWN_IGNORED_MESSAGE: "skip",
+    NonEmissionReason.UNPARSED_ACTION: "skip",
+    NonEmissionReason.INVALID_MESSAGE: "skip",
+    NonEmissionReason.MESSAGE_FILTERED: "skip",
+    NonEmissionReason.TIME_RANGE_FILTERED: "skip",
+    NonEmissionReason.TIME_RANGE_STOPPED: "stop",
 }
 
 
-@pytest.mark.parametrize(
-    ("disposition", "message", "reason"),
-    tuple(product(_PIPELINE_DISPOSITIONS, _PIPELINE_MESSAGES, _PIPELINE_REASONS)),
-)
-def test_pipeline_result_accepts_only_valid_state_combinations(
-    disposition,
-    message,
-    reason,
-) -> None:
-    state = (disposition, message is not None, reason)
-    reason_has_valid_runtime_type = reason is None or isinstance(
-        reason, NonEmissionReason
-    )
-    if reason_has_valid_runtime_type and state in _VALID_PIPELINE_STATES:
-        result = PipelineResult(
-            disposition=cast("Any", disposition),
-            message=message,
-            non_emission_reason=reason,
-        )
-        assert result.disposition == disposition
-        assert result.message is message
-        assert result.non_emission_reason is reason
+@pytest.mark.parametrize("message", [None, {}, {"message": "hello"}])
+@pytest.mark.parametrize("reason", [None, *NonEmissionReason])
+def test_pipeline_result_has_either_a_message_or_a_reason(message, reason) -> None:
+    if (message is None) == (reason is None):
+        with pytest.raises(ValueError, match="either a message or a reason"):
+            PipelineResult(message=message, non_emission_reason=reason)
         return
 
-    with pytest.raises(ValueError):
-        PipelineResult(
-            disposition=cast("Any", disposition),
-            message=message,
-            non_emission_reason=reason,
-        )
+    result = PipelineResult(message=message, non_emission_reason=reason)
+    assert result.disposition == _EVERY_DISPOSITION[reason]
+    assert result.message is message
+    assert result.non_emission_reason is reason
 
 
 def test_check_time_filter_defaults_to_yield_without_filter() -> None:

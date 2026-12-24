@@ -34,11 +34,11 @@ def _actions(actions, **overrides):
 
 
 def _yield(text):
-    return PipelineResult(disposition="yield", message={"text": text})
+    return PipelineResult(message={"text": text})
 
 
 def _skip(reason):
-    return PipelineResult(disposition="skip", non_emission_reason=reason)
+    return PipelineResult(non_emission_reason=reason)
 
 
 def _assert_poll_summary(log_calls, processed, emitted, non_emitted, reasons):
@@ -92,7 +92,6 @@ def test_unknown_actions_count_as_record_loss(monkeypatch, is_replay):
             [
                 _yield("first"),
                 PipelineResult(
-                    disposition="stop",
                     non_emission_reason=NonEmissionReason.TIME_RANGE_STOPPED,
                 ),
                 _yield("should-not-appear"),
@@ -216,11 +215,7 @@ def test_signed_backlog_and_monotonic_polling(
     patch(
         monkeypatch,
         "message_pipeline.process_pipeline_action",
-        Mock(
-            return_value=PipelineResult(
-                disposition="yield", message={"timestamp": 500_000}
-            )
-        ),
+        Mock(return_value=PipelineResult(message={"timestamp": 500_000})),
     )
     messages = list(
         _actions(

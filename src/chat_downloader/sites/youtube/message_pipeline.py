@@ -56,60 +56,27 @@ class NonEmissionReason(StrEnum):
     TIME_RANGE_STOPPED = "time-range stop"
 
 
-_SKIP_NON_EMISSION_REASONS = frozenset(
-    {
-        NonEmissionReason.KNOWN_IGNORED_ACTION,
-        NonEmissionReason.KNOWN_IGNORED_MESSAGE,
-        NonEmissionReason.UNPARSED_ACTION,
-        NonEmissionReason.INVALID_MESSAGE,
-        NonEmissionReason.MESSAGE_FILTERED,
-        NonEmissionReason.TIME_RANGE_FILTERED,
-    }
-)
-
-
 @dataclass(frozen=True, slots=True)
 class PipelineResult:
-    """Typed outcome of processing one raw action.
+    """The message that one raw action produced, or the reason why it has none."""
 
-    Attributes:
-        disposition: "yield" emits message; "skip" advances past a filtered action;
-            "stop" ends iteration when the time-range filter signals end of stream.
-        message: Fully parsed dict for "yield", otherwise None.
-        non_emission_reason: Bounded diagnostic reason for a processed non-yield.
-    """
-
-    disposition: Literal["yield", "skip", "stop"]
     message: dict[str, Any] | None = None
     non_emission_reason: NonEmissionReason | None = None
 
     def __post_init__(self) -> None:
-        """Enforce the message/reason contract for each disposition."""
-        disposition = cast("str", self.disposition)
-        if disposition == "yield":
-            if self.message is None or self.non_emission_reason is not None:
-                msg = "A yielding pipeline result requires a message and no reason"
-                raise ValueError(msg)
-            return
-        if disposition == "skip":
-            if (
-                self.message is not None
-                or not isinstance(self.non_emission_reason, NonEmissionReason)
-                or self.non_emission_reason not in _SKIP_NON_EMISSION_REASONS
-            ):
-                msg = "A skipped pipeline result requires a skip reason and no message"
-                raise ValueError(msg)
-            return
-        if disposition == "stop":
-            if (
-                self.message is not None
-                or self.non_emission_reason is not NonEmissionReason.TIME_RANGE_STOPPED
-            ):
-                msg = "A stopped pipeline result requires only the stop reason"
-                raise ValueError(msg)
-            return
-        msg = f"Unknown pipeline disposition: {disposition}"
-        raise ValueError(msg)
+        """Require exactly one of the two outcomes."""
+        if (self.message is None) == (self.non_emission_reason is None):
+            msg = "A pipeline result requires either a message or a reason"
+            raise ValueError(msg)
+
+    @property
+    def disposition(self) -> Literal["yield", "skip", "stop"]:
+        """Return "yield" for a message and "stop" once the time range has ended."""
+        if self.non_emission_reason is None:
+            return "yield"
+        if self.non_emission_reason is NonEmissionReason.TIME_RANGE_STOPPED:
+            return "stop"
+        return "skip"
 
 
 def _check_time_filter(
@@ -174,7 +141,7 @@ def process_pipeline_action(
             if known_ignored_action
             else NonEmissionReason.UNPARSED_ACTION
         )
-        return PipelineResult(disposition="skip", non_emission_reason=reason)
+        return PipelineResult(non_emission_reason=reason)
 
     validated_data = validate_and_finalize_message(
         parsed_action.parsed_data,
@@ -188,7 +155,7 @@ def process_pipeline_action(
             if is_known_ignored_message_type(parsed_action.message_type)
             else NonEmissionReason.INVALID_MESSAGE
         )
-        return PipelineResult(disposition="skip", non_emission_reason=reason)
+        return PipelineResult(non_emission_reason=reason)
 
     if paid_events is not None:
         paid_events.enrich(validated_data)
@@ -198,24 +165,15 @@ def process_pipeline_action(
         validated_data, time_filter, parsed_action.replay_offset
     )
     if time_result == "stop":
-        return PipelineResult(
-            disposition="stop",
-            non_emission_reason=NonEmissionReason.TIME_RANGE_STOPPED,
-        )
+        return PipelineResult(non_emission_reason=NonEmissionReason.TIME_RANGE_STOPPED)
 
     if not accepted:
-        return PipelineResult(
-            disposition="skip",
-            non_emission_reason=NonEmissionReason.MESSAGE_FILTERED,
-        )
+        return PipelineResult(non_emission_reason=NonEmissionReason.MESSAGE_FILTERED)
 
     if time_result == "skip":
-        return PipelineResult(
-            disposition="skip",
-            non_emission_reason=NonEmissionReason.TIME_RANGE_FILTERED,
-        )
+        return PipelineResult(non_emission_reason=NonEmissionReason.TIME_RANGE_FILTERED)
 
-    return PipelineResult(disposition="yield", message=validated_data)
+    return PipelineResult(message=validated_data)
 
 
 def _record_action_diagnostics(
@@ -309,72 +267,59 @@ def _process_actions(
     Returns:
         True on a "stop" disposition (terminate the outer loop).
     """
-    processed_action_count = 0
-    emitted_message_count = 0
-    non_emission_counts: Counter[NonEmissionReason] = Counter()
+    # Counts by reason, with None for emitted messages.
+    outcomes: Counter[NonEmissionReason | None] = Counter()
     received_timestamp = begin_live_batch(live_timing)
     if diagnostics is not None:
         diagnostics["poll_count"] = cast("int", diagnostics.get("poll_count", 0)) + 1
+    stopped = False
     for action in iter_action_occurrences(actions):
-        pipeline_result = process_pipeline_action(
+        result = process_pipeline_action(
             action,
             offset or 0.0,
             msg_filter,
             time_filter,
             paid_events,
         )
-        processed_action_count += 1
+        outcomes[result.non_emission_reason] += 1
         if diagnostics is not None:
-            _record_action_diagnostics(pipeline_result, diagnostics)
-        if pipeline_result.non_emission_reason is not None:
-            non_emission_counts[pipeline_result.non_emission_reason] += 1
-        if pipeline_result.disposition == "skip":
+            _record_action_diagnostics(result, diagnostics)
+        message = result.message
+        if message is None:
+            if result.disposition == "stop":
+                stopped = True
+                break
             continue
-        if pipeline_result.disposition == "stop":
-            _log_poll_action_diagnostics(
-                processed_action_count,
-                emitted_message_count,
-                non_emission_counts,
-            )
-            return True
-        if not is_replay and pipeline_result.message is not None:
+        if is_replay:
+            _observe_replay_timing(message, diagnostics)
+        else:
             apply_live_timing(
-                pipeline_result.message,
+                message,
                 loop_state,
                 live_start_time_ms,
                 received_timestamp,
                 live_timing,
             )
-        if pipeline_result.message is not None:
-            if is_replay:
-                _observe_replay_timing(pipeline_result.message, diagnostics)
-            emitted_message_count += 1
-            yield pipeline_result.message
+        yield message
 
-    _log_poll_action_diagnostics(
-        processed_action_count,
-        emitted_message_count,
-        non_emission_counts,
-    )
-    return False
+    _log_poll_action_diagnostics(outcomes)
+    return stopped
 
 
 def _log_poll_action_diagnostics(
-    processed_count: int,
-    emitted_count: int,
-    non_emission_counts: Counter[NonEmissionReason],
+    outcomes: Counter[NonEmissionReason | None],
 ) -> None:
     """Log bounded aggregate action outcomes for one continuation poll."""
-    non_emitted_count = sum(non_emission_counts.values())
+    processed_count, emitted_count = outcomes.total(), outcomes[None]
     message = (
         f"Processed actions in poll: {processed_count}; "
         f"emitted messages: {emitted_count}; "
-        f"non-emitted actions: {non_emitted_count}"
+        f"non-emitted actions: {processed_count - emitted_count}"
     )
     reason_counts = ", ".join(
-        f"{reason.value}: {non_emission_counts[reason]}"
+        f"{reason.value}: {outcomes[reason]}"
         for reason in NonEmissionReason
-        if non_emission_counts[reason]
+        if outcomes[reason]
     )
     if reason_counts:
         message += f" ({reason_counts})"
