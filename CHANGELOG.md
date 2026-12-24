@@ -8,15 +8,29 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ## Unreleased
 
+## 2.10.0 — 2026-12-24
+
 ### Features
 
 - Add an optional MCP server for local MCP clients, installed with the `[mcp]`
   extra and started as `chat_downloader_mcp`. Its six read-only tools retrieve,
   search, count and sample chat, describe a stream, and analyze large JSONL
-  captures that the operator selects. The server needs Linux or WSL 2. The base
-  installation and its dependencies do not change. See
+  captures that the operator selects. The server needs Linux or WSL 2. The
+  command is also part of the base installation, where it only says what is
+  missing. The base dependencies do not change. See
   [the MCP server guide](docs/mcp-server-guide.md) for installation and client
   setup.
+
+### Compatibility
+
+- Before upgrading, finish any replay that uses `--resume` with the version
+  that created its checkpoint. The checkpoint fingerprint includes the
+  package version.
+
+### Contributor workflow
+
+- `make ci` now needs Linux. On other systems pytest leaves out the tests of
+  the MCP server, so `make coverage` cannot reach 100% there.
 
 ## 2.9.1 — 2026-12-23
 

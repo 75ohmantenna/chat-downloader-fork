@@ -24,7 +24,7 @@ status 1 and says so. The `chat_downloader` command works there as before.
 ## Install
 
 `<tag>` in these commands is a placeholder. Replace it with a release tag that
-includes the extra. The first one is the release after v2.9.1.
+includes the extra. The first one is v2.10.0.
 
 With uv:
 

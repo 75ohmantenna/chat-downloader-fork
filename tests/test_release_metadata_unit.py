@@ -26,7 +26,7 @@ def test_changelog_version_matches_package_version() -> None:
 def test_readme_install_commands_pin_package_release() -> None:
     readme = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
     base = f"git+{__url__}.git@v{__version__}"
-    # No release before the next one has the extra, so its tag is a placeholder.
+    # Releases before v2.10.0 lack the extra, so its tag stays a placeholder.
     extra = f"'chat-downloader[mcp] @ git+{__url__}.git@<tag>'"
 
     assert [line for line in readme.splitlines() if f"git+{__url__}" in line] == [
