@@ -44,9 +44,10 @@ def program(mode: str, log: Path | None = None, **changes: float) -> str:
     )
 
 
-def contacted(log: Path) -> bool:
-    """Whether the child of ``program`` with this log has used its provider."""
-    return _contact(str(log)).exists()
+def contacted(log: Path, children: int = 1) -> bool:
+    """Whether that many children of ``program`` with this log used a provider."""
+    marks = _contact(str(log))
+    return marks.exists() and marks.stat().st_size >= children
 
 
 def _contact(log: str) -> Path:
@@ -100,7 +101,9 @@ class _Downloader:
         chat = Chat(_Source(source, self.stage), **self.stage.fields)
         chat.site = SimpleNamespace(is_completed_replay_status=lambda _status: True)  # ty: ignore[invalid-assignment]
         if self.stage.log is not None:
-            _contact(self.stage.log).touch()
+            # Each child adds one byte, because several can share a log.
+            with _contact(self.stage.log).open("ab") as marks:
+                marks.write(b".")
         return chat
 
     def close(self) -> None:

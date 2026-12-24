@@ -384,7 +384,7 @@ def test_every_shutdown_cleans_up_its_children(
             client.call(number, "get_chat", url=VIDEO_URL)
         eventually(lambda: len(children()) == 2)
         # Wait until both children read from their provider.
-        eventually(lambda: contacted(log))
+        eventually(lambda: contacted(log, children=2))
         time.sleep(1)
         started = time.monotonic()
         end(client)
