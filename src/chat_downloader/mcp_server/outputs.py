@@ -137,10 +137,11 @@ class Statistics(Output):
     other_types: Annotated[
         int,
         Field(
-            description="Messages without a type, with one that no filter accepts, "
-            "such as one that is new, very long or has unprintable characters, or of "
-            "types that are not listed. With very many different types, a frequent one "
-            "can be among them."
+            description="Messages without a type, of types that are not listed, or "
+            "of types that a filter would not find by the name shown here: very long "
+            "ones, ones with replaced characters and, for online tools, ones that are "
+            "new at the provider. With very many different types, a frequent one can "
+            "be among them."
         ),
     ]
     activity: Activity

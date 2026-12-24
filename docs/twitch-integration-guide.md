@@ -426,6 +426,11 @@ IRC. The replay service:
 - pages through comment edges
 - parses each comment node into the shared message schema
 
+The service remembers each cursor that it used to request another page, so that a
+repeated one ends the replay. They are in a temporary SQLite database, which can
+use a file on disk. The [MCP server](mcp-server-guide.md) keeps this database in
+memory.
+
 The legacy `VideoCommentsByOffsetOrCursor` operation remains primary. If
 Twitch reports that its persisted hash is unavailable, replay retries through
 the Android client's `VideoCommentsQuery` operation. For that fallback,

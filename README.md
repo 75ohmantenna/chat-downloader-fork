@@ -50,7 +50,8 @@ On 32-bit Windows, the default source build of the required curl-cffi
 does not support native x86. On 64-bit Windows, use a 64-bit Python installation
 to use a prebuilt curl-cffi wheel.
 
-The commands below install the tagged release.
+The commands below install the tagged release without the optional
+[MCP server](#mcp-server).
 
 ```bash
 uv tool install git+https://github.com/75ohmantenna/chat-downloader-fork.git@v2.9.1
@@ -105,6 +106,52 @@ verification. Other message types keep their normal display behavior.
 Full CLI examples, output-format details, options, and troubleshooting are in
 [`docs/cli-usage.md`](docs/cli-usage.md).
 
+## MCP Server
+
+`chat_downloader_mcp` gives a local MCP client, such as Codex, Claude Code or Oh My
+Pi, six read-only tools. They retrieve, search, count and sample public chat,
+describe a stream, and analyze `.jsonl` captures that you select. The client starts
+the server on your computer and talks to it over standard input and output.
+
+The server needs Linux, including WSL 2 on Windows, and the optional `[mcp]` extra.
+The `chat_downloader` command needs neither.
+
+In the commands below, `<tag>` is a placeholder. Replace it with a release tag that
+includes the extra. The first one is the release after v2.9.1.
+
+```bash
+uv tool install 'chat-downloader[mcp] @ git+https://github.com/75ohmantenna/chat-downloader-fork.git@<tag>'
+```
+
+Or with pipx:
+
+```bash
+pipx install 'chat-downloader[mcp] @ git+https://github.com/75ohmantenna/chat-downloader-fork.git@<tag>'
+```
+
+To upgrade to a newer tag, or to add the extra to an existing installation:
+
+```bash
+uv tool install --force 'chat-downloader[mcp] @ git+https://github.com/75ohmantenna/chat-downloader-fork.git@<tag>'
+pipx install --force 'chat-downloader[mcp] @ git+https://github.com/75ohmantenna/chat-downloader-fork.git@<tag>'
+```
+
+A client can also start the server without an installation:
+
+```bash
+uvx --from 'chat-downloader[mcp] @ git+https://github.com/75ohmantenna/chat-downloader-fork.git@<tag>' chat_downloader_mcp
+```
+
+To check an installation, start the server with an empty input. If it is ready, it ends
+at once and prints nothing. Otherwise it says what is missing:
+
+```bash
+chat_downloader_mcp < /dev/null
+```
+
+The [MCP server guide](docs/mcp-server-guide.md) covers client setup and removal,
+archives, tools, limits and privacy.
+
 ## Documentation
 
 The actual checked-in codebase is the single source of truth for all
@@ -116,6 +163,8 @@ identifies where to verify each kind of claim.
 
 - [`docs/cli-usage.md`](docs/cli-usage.md) — CLI recipes, flags, output
   formats, troubleshooting
+- [`docs/mcp-server-guide.md`](docs/mcp-server-guide.md) — optional MCP server:
+  client setup, archives, tools, limits, privacy
 - [`docs/python-api-reference.md`](docs/python-api-reference.md) — embeddable
   Python API and typed dataclass reference
 - [`docs/capability-inventory.md`](docs/capability-inventory.md) — behavior

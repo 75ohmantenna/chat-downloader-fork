@@ -709,6 +709,10 @@ hashing use bounded chunks, and the spool checks expansion limits before writing
 | Characters per replay cursor | 4,096 |
 | Cumulative retained cursor bytes | 8 MiB |
 
+The [MCP server](mcp-server-guide.md) keeps replay pages in memory, without a
+spool on disk, and its own [limits](mcp-server-guide.md#limits) are lower. There
+a `KickResourceLimit` always ends the call, also where a capture would go on.
+
 Forward `start_time` queries are capped and can omit messages within a
 five-second interval on busy channels. The returned cursor
 is not a forward continuation token: converting it into the next query start

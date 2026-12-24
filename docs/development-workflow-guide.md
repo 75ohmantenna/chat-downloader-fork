@@ -437,6 +437,7 @@ Documentation and release contracts:
 uv run pytest -q \
   tests/test_documentation_contract_unit.py \
   tests/test_architecture_doc_contract_unit.py \
+  tests/test_mcp_guide_unit.py \
   tests/test_release_metadata_unit.py
 ```
 
@@ -617,6 +618,7 @@ than establish runtime behavior.
 | Provider URLs, message groups, parsing, and transport | The matching package under `src/chat_downloader/sites/` |
 | Output extensions, writing, and text rendering | `src/chat_downloader/output/`, `src/chat_downloader/formatting/`, `src/chat_downloader/sites/output_dispatch.py` |
 | Optional stdout compaction and provider state eligibility | `src/chat_downloader/models/_runconfig.py`, `src/chat_downloader/runtime/runner.py`, `src/chat_downloader/sites/_message_dedup.py`, `src/chat_downloader/sites/base.py`, and the matching provider implementation |
+| MCP tools, arguments, limits, results, and archive rules | `src/chat_downloader_mcp.py`, `src/chat_downloader/mcp_server/`, and `public_access.py` of each provider |
 | Module layout and import boundaries | The source tree and `[tool.importlinter]` in `pyproject.toml` |
 | Package metadata, Python requirements, and dependencies | `pyproject.toml`, `src/chat_downloader/metadata.py`, `uv.lock` |
 | Development commands, hooks, checks, and hosted CI | `Makefile`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, and the relevant tool configuration and check implementation |
@@ -624,8 +626,8 @@ than establish runtime behavior.
 Documentation contract tests keep module
 inventories, literal repository paths, typed field/default tables, CLI flags
 and retrieval examples, request profiles, output formats, public exports, and
-provider message-group, live-diagnostic, and Kick resource-limit tables aligned
-with those sources.
+provider message-group, live-diagnostic, Kick resource-limit, and MCP tool,
+argument, result and limit tables aligned with those sources.
 Run the documentation and release contracts listed under Commands, plus
 `make spell`, after documentation changes. Passing these checks covers their
 specific assertions; review narrative claims against code as well.
@@ -635,6 +637,7 @@ specific assertions; review narrative claims against code as well.
 | `README.md` | Project identity, installation, first run, support policy |
 | [`GLOSSARY.md`](../GLOSSARY.md) | Chat capture terminology |
 | `docs/cli-usage.md` | CLI recipes, flags, output behavior, user troubleshooting |
+| `docs/mcp-server-guide.md` | MCP installation, client setup, archives, tools, limits, privacy |
 | `docs/python-api-reference.md` | Public Python objects, configuration, exports |
 | Site integration guide | Provider flow, fragility points, drift workflow |
 | `docs/architecture.md` | Module ownership and dependency rules |

@@ -25,6 +25,18 @@ def test_changelog_version_matches_package_version() -> None:
 
 def test_readme_install_commands_pin_package_release() -> None:
     readme = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    refs = re.findall(rf"git\+{re.escape(__url__)}\.git([^\s`]*)", readme)
+    base = f"git+{__url__}.git@v{__version__}"
+    # No release before the next one has the extra, so its tag is a placeholder.
+    extra = f"'chat-downloader[mcp] @ git+{__url__}.git@<tag>'"
 
-    assert refs == [f"@v{__version__}"] * 4
+    assert [line for line in readme.splitlines() if f"git+{__url__}" in line] == [
+        f"uv tool install {base}",
+        f"pipx install {base}",
+        f"uv tool install --force {base}",
+        f"pipx install --force {base}",
+        f"uv tool install {extra}",
+        f"pipx install {extra}",
+        f"uv tool install --force {extra}",
+        f"pipx install --force {extra}",
+        f"uvx --from {extra} chat_downloader_mcp",
+    ]

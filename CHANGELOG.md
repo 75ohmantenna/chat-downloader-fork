@@ -14,7 +14,9 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   extra and started as `chat_downloader_mcp`. Its six read-only tools retrieve,
   search, count and sample chat, describe a stream, and analyze large JSONL
   captures that the operator selects. The server needs Linux or WSL 2. The base
-  installation and its dependencies do not change.
+  installation and its dependencies do not change. See
+  [the MCP server guide](docs/mcp-server-guide.md) for installation and client
+  setup.
 
 ## 2.9.1 — 2026-12-23
 

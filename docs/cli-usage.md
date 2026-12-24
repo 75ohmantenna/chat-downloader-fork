@@ -5,7 +5,8 @@ recipes, the supported output formats, the most useful flags, and a short
 troubleshooting guide.
 
 For the embeddable Python API see
-[`python-api-reference.md`](python-api-reference.md). For the development
+[`python-api-reference.md`](python-api-reference.md). To use chat from an AI
+client see [`mcp-server-guide.md`](mcp-server-guide.md). For the development
 workflow see [`development-workflow-guide.md`](development-workflow-guide.md).
 
 ## Quick Start
