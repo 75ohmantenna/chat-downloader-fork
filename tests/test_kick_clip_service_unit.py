@@ -486,6 +486,7 @@ def test_mobile_website_vod_preserves_clip_boundaries(missing_legacy):
         ("at-end", 60),
     ]
     assert chat._recording_start_time == 1787093663000000
+    assert chat._recording_duration == 60
     assert chat._request_window == {
         "start_time": 0,
         "end_time": 60,
@@ -594,6 +595,7 @@ def test_clip_bounds_are_relative_clamped_and_do_not_mutate_request(mobile, curs
     chat = _get_chat(client, request=request)
     assert (request.start_time, request.end_time) == (10, 90)
     assert (chat.start_time, chat.duration) == (10, 50)
+    assert chat._recording_duration == 60
     assert chat._request_window == {
         "start_time": 10,
         "end_time": 60,
@@ -704,7 +706,7 @@ def test_clip_source_vod_window(changes, error):
             client.fetch_message_page.assert_not_called()
     else:
         chat = _get_chat(client)
-        assert chat.duration == 30
+        assert (chat.duration, chat._recording_duration) == (30, 60)
         assert chat._request_window == {
             "start_time": 0,
             "end_time": 30,

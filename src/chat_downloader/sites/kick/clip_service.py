@@ -430,6 +430,7 @@ def get_clip_chat(
         mobile, clip_origin = resolved
         channel_id = mobile.channel_id
         title = mobile.title or username
+        clip_duration = mobile.duration
         source_request = request
         relative_start, relative_end = _clamp_request_offsets(request, mobile.duration)
         start_dt = clip_origin + timedelta(seconds=relative_start)
@@ -459,6 +460,7 @@ def get_clip_chat(
         relative_start = max(0.0, (start_dt - clip_origin).total_seconds())
         relative_end = max(0.0, (end_dt - clip_origin).total_seconds())
         title = metadata.title or source_title
+        clip_duration = metadata.duration
 
     log("info", f"Clip time window: {start_dt} to {end_dt}")
     chat = Chat(
@@ -480,6 +482,7 @@ def get_clip_chat(
         id=clip_id,
     )
     chat._recording_start_time = _epoch_microseconds(clip_origin)
+    chat._recording_duration = clip_duration
     chat._request_window = {
         "start_time": relative_start,
         "end_time": relative_end,

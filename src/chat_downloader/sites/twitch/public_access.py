@@ -35,11 +35,13 @@ PUBLIC_ACCESS = PublicAccess(
             _HOSTS,
             rf"/(?!(?:{'|'.join(_RESERVED_CHANNEL_PATHS)})/?$)(?P<id>{_LOGIN})/?",
             "https://www.twitch.tv/{id}",
+            accepts_window=False,
         ),
     ),
     message_groups=MESSAGE_GROUPS,
     broadcasting_statuses=frozenset({"live"}),
     monitor_statuses=frozenset({"live", "upcoming"}),
+    replay_statuses=frozenset({"past"}),
     # Twitch offers no history for the time between two connections.
     live_loss_fields=("reconnect_count",),
 )

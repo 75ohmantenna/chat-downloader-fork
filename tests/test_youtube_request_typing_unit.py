@@ -254,6 +254,8 @@ def test_clip_windows_are_restricted_to_the_clip(start, end, window, polls) -> N
     request = ChatRequest(start_time=start, end_time=end)
     chat = downloader.get_chat_by_clip_id("abc", request)
     assert list(chat) == []
+    # The clip keeps its own length, whatever part of it was requested.
+    assert chat._recording_duration == 60
     assert chat._request_window == {
         "start_time": window[0],
         "end_time": window[1],

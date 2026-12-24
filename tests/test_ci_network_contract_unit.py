@@ -59,6 +59,10 @@ def test_ci_runs_native_windows_install_and_capture_checks() -> None:
     assert setup["with"]["architecture"] == "x64"
     commands = [step for step in job["steps"] if "run" in step]
     assert any("scripts/check_installed_wheel.py" in step["run"] for step in commands)
+    # On Windows the MCP command must refuse to start, also with its extra.
+    (extra,) = [step for step in commands if "check_installed_mcp.py" in step["run"]]
+    assert '--with "${wheel}[mcp]"' in extra["run"]
+    assert extra["run"].endswith("scripts/check_installed_mcp.py mcp\n")
     assert any(
         "test_independent_process_cannot_open_active_capture" in step["run"]
         for step in commands

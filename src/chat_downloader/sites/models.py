@@ -101,6 +101,9 @@ class Chat:
         self._request_window: dict[str, object] | None = None
         # Providers with a relative public start time can supply the recording origin.
         self._recording_start_time: int | None = None
+        # The whole length of this recording or clip, if duration means the
+        # requested window or the source of a clip.
+        self._recording_duration: float | None = None
 
         self._capture_inspector: (
             Callable[[Path | None, dict[str, object]], dict[str, object]] | None

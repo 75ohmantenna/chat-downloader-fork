@@ -22,6 +22,7 @@ INVENTORIES: dict[str, Path] = {
     "### `sites/youtube/`": SRC / "sites" / "youtube",
     "### `sites/twitch/`": SRC / "sites" / "twitch",
     "### `sites/kick/`": SRC / "sites" / "kick",
+    "### `mcp_server/`": SRC / "mcp_server",
 }
 
 

@@ -19,6 +19,7 @@ from chat_downloader.redaction import (
 )
 from chat_downloader.sites._manifest_fields import ManifestFields
 from chat_downloader.sites.proxy import TLS_DIAGNOSTIC_CIPHERS, TLS_DIAGNOSTIC_VERSIONS
+from chat_downloader.utils.retrieval_policy import counting
 
 from .constants import (
     ACTION_TYPE_REMAPPING,
@@ -206,6 +207,7 @@ class _TwitchLiveDiagnostics:
 
     def increment(self, name: str) -> None:
         """Increment a known integer counter without growing the schema."""
+        counting()
         value = self.summary.get(name)
         if isinstance(value, int):
             self.summary[name] = value + 1

@@ -233,7 +233,7 @@ class KickPublicState:
         )
         if category_changed:
             # The viewer request below can block before the reconnect.
-            observe_live(active=False, source=source)
+            observe_live(active=False, source=source, delivered=False)
         if channel is not None:
             self._channel = channel
             if (metadata := self._metadata_snapshot(channel)) is not None:

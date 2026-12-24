@@ -183,6 +183,53 @@ def test_observation_follows_the_connection_that_provides_it():
         assert bounded.observed == [True, False]
 
 
+def test_messages_belong_to_a_source_until_its_loss_was_delivered():
+    class Connection:
+        pass
+
+    old, new = Connection(), Connection()
+    with bounded_retrieval() as bounded:
+        policy = bounded.policy
+        assert not policy.delivering
+        rp.observe_live(active=True, source=old)
+        assert policy.delivering
+        # A reader knows of the loss before the consumer has taken all messages.
+        rp.observe_live(active=False, source=old, delivered=False)
+        assert bounded.observed == [True, False]
+        assert policy.delivering
+        rp.observe_live(active=False, source=old)
+        assert not policy.delivering
+        rp.observe_live(active=True, source=old)
+        assert not policy.delivering
+        rp.observe_live(active=True, source=new)
+        # A reader of the old connection can be late.
+        rp.observe_live(active=False, source=old, delivered=False)
+        assert policy.delivering
+        assert bounded.observed == [True, False, True]
+        # So can its owner. The messages come from the new connection now.
+        assert not rp.observe_live(active=False, source=old)
+        assert policy.delivering
+        newest = Connection()
+        rp.observe_live(active=True, source=newest)
+        assert not rp.observe_live(active=False, source=new)
+        assert policy.delivering
+        assert bounded.observed == [True, False, True]
+        rp.observe_live(active=False, source=newest, delivered=False)
+        assert policy.delivering
+        rp.observe_live(active=False, source=newest)
+        assert not policy.delivering
+        # A provider error ends whatever source there is.
+        last = Connection()
+        rp.observe_live(active=True, source=last)
+        rp.observe_live(active=False)
+        assert not policy.delivering
+        new = Connection()
+        rp.observe_live(active=True, source=new)
+        policy.end()
+        rp.observe_live(active=False, source=new)
+        assert policy.delivering
+
+
 def test_a_failed_batch_is_lost_but_a_stopped_one_stays_outstanding():
     with bounded_retrieval() as bounded:
         with pytest.raises(ValueError, match="broken"), rp.outstanding_delivery():
@@ -254,6 +301,44 @@ def test_nothing_changes_the_report_after_the_end(outstanding, lost):
         assert bounded.observed == [True]
         assert policy.caught_up is not bool(outstanding)
         assert policy.record_loss is lost
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda: rp.charge(records=1),
+        rp.hold_delivery,
+        rp.release_delivery,
+        rp.report_loss,
+        lambda: rp.observe_live(active=True),
+    ],
+)
+def test_the_owner_sees_the_state_before_each_change(change):
+    """No lock is held, so the owner's other threads can go on meanwhile."""
+    states = []
+
+    def read():
+        with policy._source_lock:
+            states.append(
+                (
+                    policy.records,
+                    policy.caught_up,
+                    policy.record_loss,
+                    policy.delivering,
+                )
+            )
+
+    def before_change():
+        reader = Thread(target=read, daemon=True)
+        reader.start()
+        reader.join(5)
+
+    with bounded_retrieval(before_change=before_change) as bounded:
+        policy = bounded.policy
+        change()
+        assert states == [(0, True, False, False)]
+        read()
+        assert states[1] != states[0]
 
 
 def test_a_ceiling_ends_the_retrieval_with_outstanding_input():

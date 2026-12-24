@@ -419,8 +419,8 @@ uv run pytest -q -p no:rerunfailures -m "not network"
 Static checks:
 
 ```bash
-uv run --locked ruff check src/chat_downloader tests scripts
-uv run --locked ruff format --check src/chat_downloader tests scripts
+uv run --locked ruff check src tests scripts
+uv run --locked ruff format --check src tests scripts
 git ls-files -z | xargs -0 uv run --locked codespell
 uv run --locked ty check
 uv run --locked lint-imports
@@ -470,7 +470,7 @@ uv run pytest -v -rs -m network --run-network
 | `make typecheck` | Run ty |
 | `make coverage` | Run the offline suite with 100% line coverage enforced |
 | `make build` | Build the wheel and source distribution |
-| `make smoke` | Build and install the wheel in an isolated environment, check the CLI version and typing marker, and render a message with a bundled format |
+| `make smoke` | Build and install the wheel in an isolated environment, check the CLI version and typing marker, and render a message with a bundled format. Check the MCP command of the same wheel without the `[mcp]` extra, and with it in a second environment |
 | `make check` | Run local lint, spelling, format, type, and offline test checks |
 | `make ci` | Run the complete canonical validation path |
 | `make clean` | Remove caches, coverage data, build output, and package metadata |
@@ -485,6 +485,26 @@ interpreter path through `UV_PYTHON`, so the local `.python-version` cannot
 override the CI matrix or the scheduled job's Python version. Use the same uv
 version locally when validating tooling changes. For standalone installations,
 run `uv self update 0.14.0`.
+
+`make ci` needs Linux, like the MCP server. On other systems pytest leaves out
+the tests of the server, so `make coverage` cannot reach 100% there. The tests of
+all other code, and of the server's refusal to start, run on every system.
+
+The `[mcp]` extra accepts a range of SDK versions, and `uv.lock` pins one of them.
+After a change to the MCP server, run its tests with the lowest version as well,
+in an environment of their own:
+
+```bash
+(
+  set -e
+  directory=$(mktemp -d)
+  trap 'rm -r "$directory"' EXIT
+  export UV_PROJECT_ENVIRONMENT="$directory/venv"
+  uv sync --locked
+  uv pip install --python "$UV_PROJECT_ENVIRONMENT" 'mcp==2.0.0'
+  "$UV_PROJECT_ENVIRONMENT/bin/python" -m pytest -q tests/test_mcp_*_unit.py
+)
+```
 
 ## Dependency refreshes
 

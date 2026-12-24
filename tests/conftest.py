@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -54,6 +55,25 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers",
         "network: test requires outbound access to a supported provider",
     )
+
+
+def _needs_linux(path: pathlib.Path) -> bool:
+    """Whether a file tests the MCP server itself, which imports Linux modules."""
+    return path.match("test_mcp_*_unit.py") and path.name != "test_mcp_launcher_unit.py"
+
+
+def pytest_ignore_collect(collection_path: pathlib.Path) -> bool | None:
+    """Leave out the MCP server's tests on systems where it refuses to start.
+
+    The tests of that refusal, and of all other code, still run there.
+    """
+    return True if sys.platform != "linux" and _needs_linux(collection_path) else None
+
+
+def pytest_report_header() -> str | None:
+    if sys.platform == "linux":
+        return None
+    return "MCP server: only its refusal to start is tested on this system"
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:

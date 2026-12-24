@@ -8,6 +8,14 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ## Unreleased
 
+### Features
+
+- Add an optional MCP server for local MCP clients, installed with the `[mcp]`
+  extra and started as `chat_downloader_mcp`. Its six read-only tools retrieve,
+  search, count and sample chat, describe a stream, and analyze large JSONL
+  captures that the operator selects. The server needs Linux or WSL 2. The base
+  installation and its dependencies do not change.
+
 ## 2.9.1 — 2026-12-23
 
 ### Fixes

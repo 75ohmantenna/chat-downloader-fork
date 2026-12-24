@@ -1784,7 +1784,10 @@ def test_youtube_end_of_the_source_is_not_observed(youtube_loop, polls):
         messages = youtube_loop.run()
         assert next(messages)["message_type"] == "chat_ended"
         assert bounded.observed == [True, False] * polls
-        messages.close()
+        # This event is the last one of the source that ended.
+        assert bounded.policy.delivering is bool(polls)
+        assert list(messages) == []
+        assert not bounded.policy.delivering
 
 
 @pytest.mark.parametrize("ending", ["terminal page", "refused", "no progress"])
@@ -3342,7 +3345,7 @@ def test_kick_reconnect_never_delivers_chat_from_before_the_sample(
     monkeypatch.setattr(live_service, "time_ns", lambda: next(clock) * 10**9)
     recovered = message_page(
         [
-            raw_message("missed", "2026-01-01T00:00:08Z"),
+            raw_message("missed", "2026-01-01T00:00:07Z"),
             raw_message("older", "2026-01-01T00:00:02Z"),
         ],
         cursor=None,
@@ -3994,7 +3997,7 @@ def test_kick_reader_settles_what_it_holds_only_for_a_reconnect(
 
 
 BROKEN_HISTORY = [
-    raw_message(None, "2026-01-01T00:00:08Z"),
+    raw_message(None, "2026-01-01T00:00:07Z"),
     raw_message("untimed"),
     "not an object",
 ]
@@ -4099,7 +4102,7 @@ def test_kick_recovery_that_is_cut_off_is_not_complete(monkeypatch, ending):
 @pytest.mark.parametrize(
     ("extra", "lost"),
     [
-        (raw_message("extra", "2026-01-01T00:00:08Z"), True),
+        (raw_message("extra", "2026-01-01T00:00:07Z"), True),
         (raw_message("first", "2026-01-01T00:00:06Z"), False),
         (raw_message("older", "2025-12-31T00:00:00Z"), False),
     ],
@@ -4232,6 +4235,22 @@ def test_kick_threads_end_quietly_at_a_ceiling(monkeypatch, worker):
         assert not work.is_alive()
         assert bounded.reasons == ["resource_limit"]
         assert transport._reader_errors.empty()
+
+
+@pytest.mark.parametrize(
+    "diagnostics", [live_service._KickLiveDiagnostics, _TwitchLiveDiagnostics]
+)
+def test_the_owner_can_read_each_live_counter_before_it_changes(diagnostics):
+    counters = diagnostics()
+    names = [name for name, value in counters.summary.items() if type(value) is int]
+    seen = []
+    with bounded_retrieval(before_change=lambda: seen.append(dict(counters.summary))):
+        for name in names:
+            before = dict(counters.summary)
+            counters.increment(name)
+            assert seen == [before]
+            assert counters.summary[name] == before[name] + 1
+            seen.clear()
 
 
 def test_kick_snapshot_rejected_during_shutdown_is_not_outstanding():

@@ -116,7 +116,7 @@ class KickPublicTransport:
                     self._record_diagnostic("public_subscription_count")
                 if transport.ends_with(frame):
                     # The queue can hold up the reader before it raises the error.
-                    observe_live(active=False, source=self)
+                    observe_live(active=False, source=self, delivered=False)
                 self._queue.put(frame, transport.received_wire_bytes)
                 if self._reconnect_requested.is_set() and not (
                     isinstance(transport, KickCentrifugoTransport)
@@ -128,7 +128,7 @@ class KickPublicTransport:
             # A retrieval ceiling already asked the owner to stop.
             logger.debug("Kick realtime reader stopped at a retrieval ceiling.")
         except Exception as error:  # noqa: BLE001 — transfer worker failures to the consumer
-            observe_live(active=False, source=self)
+            observe_live(active=False, source=self, delivered=False)
             transport.settle_input(error)
             if not (
                 self._reconnect_requested.is_set()
@@ -143,7 +143,7 @@ class KickPublicTransport:
     def _request_reconnect(self, error: Exception) -> None:
         """Stop reads while allowing each accepted publication to finish queuing."""
         # The consumer may drain queued frames for a while before it learns this.
-        observe_live(active=False, source=self)
+        observe_live(active=False, source=self, delivered=False)
         self._reader_errors.put_nowait(error)
         with self._poll_lock:
             self._poll_stopped.set()

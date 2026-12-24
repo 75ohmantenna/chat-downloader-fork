@@ -28,7 +28,8 @@ class PublicRoute:
     """One accepted URL form and the canonical URL built from its identifiers.
 
     ``path`` must match the whole path. With ``query`` set, that parameter must
-    occur exactly once and fully match ``query_value``.
+    occur exactly once and fully match ``query_value``. ``accepts_window`` is
+    false if the provider refuses a replay window for these URLs.
     """
 
     kind: RouteKind
@@ -37,6 +38,7 @@ class PublicRoute:
     canonical: str
     query: str | None = None
     query_value: str = ""
+    accepts_window: bool = True
 
     def resolve(self, host: str, path: str, query: str) -> str | None:
         """Return the canonical URL, or None if this route does not match."""
@@ -68,8 +70,18 @@ class PublicAccess:
     broadcasting_statuses: frozenset[str]
     # Statuses whose chat can still deliver new messages.
     monitor_statuses: frozenset[str]
+    # Statuses whose chat is a recording. Only then do messages have offsets that
+    # mean something, and does the provider limit a clip or a window.
+    replay_statuses: frozenset[str]
     # Raw diagnostics whose nonzero value means missed live messages.
     live_loss_fields: tuple[str, ...] = ()
+
+    @property
+    def message_types(self) -> frozenset[str]:
+        """Return every type that a request can select by its name."""
+        return frozenset(
+            kind for kinds in self.message_groups.values() for kind in kinds
+        )
 
     def resolve(self, url: str) -> tuple[PublicRoute, str] | None:
         """Match one absolute HTTPS URL without credentials or a port."""

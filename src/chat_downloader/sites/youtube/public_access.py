@@ -8,6 +8,7 @@ from chat_downloader.sites.public_access import PublicAccess, PublicRoute
 
 from .constants_message import _MESSAGE_GROUPS
 from .constants_patterns import _YT_HOME, _YT_RESERVED_USER_PATHS
+from .video_status_models import REPLAY_STATUSES
 
 _HOSTS = frozenset({"www.youtube.com", "youtube.com", "m.youtube.com"})
 _VIDEO_ID = r"[0-9A-Za-z_-]{11}"
@@ -42,4 +43,5 @@ PUBLIC_ACCESS = PublicAccess(
     message_groups=_MESSAGE_GROUPS,
     broadcasting_statuses=frozenset({"live"}),
     monitor_statuses=frozenset({"live", "upcoming"}),
+    replay_statuses=REPLAY_STATUSES,
 )

@@ -45,6 +45,8 @@ For behavior-preservation coverage see
 | `youtube` ⊥ `twitch` ⊥ `kick` | Independence — no site package imports another |
 | `utils` is a leaf | No imports from `sites`, `runtime`, `output`, `formatting`, or `models` |
 | `models` isolation | No imports from `runtime`, `output`, `cli`, `cli_args`, or `sites` |
+| `mcp_server` is optional | No module imports `mcp_server`. Only the launcher `src/chat_downloader_mcp.py`, which lies outside the package, starts it |
+| `mcp_server` uses the facade | No direct imports from `cli`, `output`, or a concrete site package |
 | Generic layers stay provider-neutral | `runtime`, `output`, and `formatting` must not import a concrete site package (`sites.youtube`/`twitch`/`kick`). The lone exception is the site registry `runtime.site_dispatch`, which imports the `sites` aggregate to enumerate downloaders. Provider-specific behavior (e.g. live and completed-replay status classification, live-format overrides) lives behind capability methods on `BaseChatDownloader` (`is_live_status`, `is_completed_replay_status`, `resolve_live_format`, `get_checkpoint_key`, `get_console_state`) that sites override. |
 
 ### Core interfaces
@@ -214,6 +216,11 @@ With a policy installed:
   Provider threads learn of a stop at different times, and nothing that they
   still drop changes the report. Input that was outstanding at that moment stays
   outstanding, and later arrivals do not change the report.
+- An owner whose own time is over can notice that a little late. The policy
+  therefore calls the owner before each change that a provider reports, and
+  before Twitch or Kick changes one of its own live counters. A live sample then
+  keeps the state that it had at its end, whatever the provider does until the
+  owner's next check.
 - A resource limit of Kick, such as the size of one message or one response, is
   a ceiling too, whatever the HTTP status of the response. Without a policy it
   is an error that retrieval can handle, for example with other clip metadata or
@@ -245,6 +252,12 @@ With a policy installed:
   deadline, is outstanding input too. An owner that reads the state at any
   moment therefore never finds a source both observed and caught up after its
   provider has learned of the end.
+- The policy also says whether what the owner receives now belongs to a
+  confirmed live source. A new connection, or the next stream of a channel, can
+  deliver messages before it is confirmed. What arrived before a loss still
+  belongs to the old source. Kick's reader threads can report a loss while such
+  messages wait for the owner, and YouTube reports the end of a chat before the
+  event that says so. Both report the loss again after the last message.
 - Malformed input is lost, including an IRC line that is not valid UTF-8 and a
   WebSocket frame that the client library refuses. So are publications left
   behind by a reconnect, a message or close frame that the lost connection cut
@@ -253,9 +266,42 @@ With a policy installed:
   state.
 
 `sites/public_access.py` describes which public URLs such a caller may use.
-Each provider declares its routes and live statuses in its own
-`public_access.py`. `runtime.site_dispatch.public_access_policies()` collects
-them, so callers need no import of a concrete provider.
+Each provider declares its routes in its own `public_access.py`, and also for
+which routes it refuses a replay window. It declares which statuses belong to
+live chat and which to a recording. Only a recording has message offsets that
+mean something, and only then does a provider limit a clip to its own chat.
+`runtime.site_dispatch.public_access_policies()` collects them, so callers need
+no import of a concrete provider.
+
+### MCP server
+
+`chat_downloader_mcp` serves read-only tools to a local MCP client over standard
+input and output. It needs Linux and the `[mcp]` extra.
+
+```
+MCP client <-> server process <-> one child process per call <-> provider or archive
+               tools · wire       worker · retrieval · archive_scan
+```
+
+- The launcher `src/chat_downloader_mcp.py` uses only the standard library. It
+  cleans the environment, keeps private copies of the three standard streams and
+  points the originals at the null device. Only then does it import the package,
+  so nothing that a dependency prints can reach the client.
+- The server process checks arguments, runs the MCP SDK and shapes results. It
+  never contacts a provider or reads an archive itself.
+- Each call runs in a child process of its own with a limit on its address space.
+  The child installs the retrieval policy above and calls
+  `ChatDownloader.get_chat_request()`, or scans one archive. It sends its result
+  as one JSON line and closes the chat before the downloader, also if the server
+  is gone and cannot take the result. If the call ended while the child started,
+  the child contacts no provider.
+- The server ends a call by closing the child's standard input, and kills a child
+  that does not finish its cleanup in time. A call therefore ends at its deadline
+  even if a provider blocks. A slot is free again only after the child has been
+  reaped.
+- The server opens the operator's archives once, at its start. A child inherits
+  the open descriptor and never sees a path.
+- `limits.py` holds every limit.
 
 ---
 
@@ -370,7 +416,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `proxy.py` | Shared proxy validation, resolution, and TLS tunneling for HTTP and live transports |
 | `retry.py` | Shared retry and debug-only bounded reconnect back-off orchestration |
 | `filters.py` | Canonical message-type/group validation, wildcard selection, and per-message time filtering |
-| `public_access.py` | Public URL routes, canonical URLs and live statuses that providers declare for bounded callers |
+| `public_access.py` | Public URL routes, canonical URLs, and live and replay statuses that providers declare for bounded callers |
 | `_capture_records.py` | Single-pass [capture inspection](../GLOSSARY.md#capture-inspection) for Kick and Twitch, including exact ID membership, source time bounds and backsteps, emote ranges, record counts, and findings by physical line |
 | `_manifest_fields.py` | Provider schemas that validate content-free counters and labels for run manifests |
 | `models.py` | `Chat` (result model: metadata, iteration, close facade), `Image`; compatibility re-export of `models.SiteDefault`. Output and deduplication are delegated to `_ChatOutputDispatcher` |
@@ -496,6 +542,31 @@ parsing subpackages. The Kick table lists individual parsers.
 | `parsing/pins.py` | Pinned-message created/deleted event normalization |
 | `parsing/polls.py` | Poll-update and poll-deleted state normalization |
 | `parsing/hosts.py` | Stream-host event normalization |
+
+### `mcp_server/`
+
+| Module | Purpose |
+|--------|---------|
+| `cli.py` | Command line, SDK check and install help |
+| `server.py` | Connects the tools to the MCP SDK, and ends children and session on every shutdown |
+| `wire.py` | Checks every protocol line in both directions: size, pending requests, fixed error texts |
+| `catalog.py` | Names, descriptions and schemas of the tools |
+| `inputs.py` | Strict argument models |
+| `outputs.py` | Output models |
+| `tools.py` | Turns checked arguments into one child call and its result into tool output |
+| `results.py` | Shapes a result until it fits one protocol frame |
+| `supervisor.py` | Slots, child processes, deadlines, cancellation and cleanup |
+| `worker.py` | Entry point of a child process, which runs one call |
+| `retrieval.py` | Runs one URL request through the facade under a retrieval policy |
+| `collector.py` | Bounded result of one call, frozen at the first cause to stop |
+| `query.py` | Normalizes, matches and projects chat records for providers and archives |
+| `stats.py` | Message types, participation and activity in bounded memory |
+| `archive_files.py` | Checks and pins the archives that the operator selected |
+| `archive_scan.py` | Streams one pinned archive |
+| `cursors.py` | Signed positions for continuing an archive scan |
+| `errors.py` | Tool failures with fixed texts |
+| `diagnostics.py` | Fixed event texts on stderr, and silence for everything else |
+| `limits.py` | Every limit of the server |
 
 ---
 

@@ -32,12 +32,13 @@ PUBLIC_ACCESS = PublicAccess(
             rf"/{_USER}/clips/(?P<id>{_CLIP_ID_PATTERN})/?",
             _HOME + "/clips/{id}",
         ),
-        PublicRoute("channel", _HOSTS, rf"/{_USER}/?", _HOME),
+        PublicRoute("channel", _HOSTS, rf"/{_USER}/?", _HOME, accepts_window=False),
     ),
     message_groups=MESSAGE_GROUPS,
     broadcasting_statuses=frozenset({"live"}),
     # An offline channel's chatroom stays open.
     monitor_statuses=frozenset({"live", "idle"}),
+    replay_statuses=frozenset({"completed"}),
     live_loss_fields=(
         "malformed_event_count",
         "invalid_websocket_frame_count",

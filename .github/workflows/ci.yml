@@ -90,6 +90,13 @@ jobs:
           $wheel = (Get-ChildItem -Path dist -Filter *.whl).FullName
           uv run --isolated --no-project --with $wheel python -I scripts/check_installed_wheel.py
 
+      - name: Validate MCP refusal of the installed wheel
+        env:
+          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          $wheel = (Get-ChildItem -Path dist -Filter *.whl).FullName
+          uv run --isolated --no-project --with "${wheel}[mcp]" python -I scripts/check_installed_mcp.py mcp
+
       - name: Validate capture and recovery
         env:
           UV_PYTHON: ${{ steps.python.outputs.python-path }}

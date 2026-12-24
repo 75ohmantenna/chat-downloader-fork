@@ -41,6 +41,11 @@ class RetrievalPolicy:
     A ceiling and the owner's stop both end the retrieval. What the policy
     reports then stays as it is: provider threads learn of the stop at different
     times, and what they still drop must not look like delivered or lost input.
+
+    An owner whose time is over may not know it yet. ``before_change`` runs before
+    each change that a provider reports or counts itself, on the provider's thread
+    and without a lock of the policy. The owner can then keep the state in which
+    its time ended.
     """
 
     def __init__(
@@ -51,6 +56,7 @@ class RetrievalPolicy:
         live_only: bool = False,
         monitor_statuses: frozenset[str] | None = None,
         observing: Callable[[bool], None] | None = None,
+        before_change: Callable[[], None] | None = None,
     ) -> None:
         """Start with no charges, no outstanding work and no known loss."""
         self.limits = limits
@@ -59,19 +65,29 @@ class RetrievalPolicy:
         self.records = 0
         self.received_bytes = 0
         self.record_loss = False
+        # Whether what the owner receives now belongs to a confirmed live source.
+        self.delivering = False
         self._stop = stop
         self._observing = observing
+        self._before_change = before_change
         self._outstanding = 0
         self._ended = False
         self._lock = Lock()
         self._observed = False
         self._source: object = None
+        self._delivery_source: object = None
         self._lost_sources: WeakSet[object] = WeakSet()
         # The owner may end the retrieval from its ``observing`` function.
         self._source_lock = RLock()
 
+    def changing(self) -> None:
+        """Let the owner read the state that a provider is about to change."""
+        if self._before_change is not None:
+            self._before_change()
+
     def charge(self, *, records: int = 0, received: int = 0) -> None:
         """Count provider input; stop and unwind when a ceiling is passed."""
+        self.changing()
         with self._lock:
             self.records += records
             self.received_bytes += received
@@ -95,17 +111,30 @@ class RetrievalPolicy:
         with self._source_lock, self._lock:
             self._ended = True
 
-    def observe(self, *, active: bool, source: object = None) -> bool:
+    def observe(
+        self, *, active: bool, source: object = None, delivered: bool = True
+    ) -> bool:
         """Report a change in whether the provider receives its live source.
 
         A provider whose threads learn of a lost connection at different times
         names the connection. A confirmation that is still queued from a lost
         connection changes nothing, nor does a late loss of a replaced one.
+        If messages from before a loss still wait, ``delivered`` is false. The
+        provider then reports the loss again when it has passed them on. That
+        ends the delivery unless another connection has been confirmed since.
         Return whether this report agrees with the state that now holds.
         """
+        self.changing()
         with self._source_lock:
             if self._ended:
                 return False
+            if (
+                not active
+                and delivered
+                and (source is None or source is self._delivery_source)
+            ):
+                self.delivering = False
+                self._delivery_source = None
             if source is not None and not active:
                 self._lost_sources.add(source)
             stale = (
@@ -116,6 +145,9 @@ class RetrievalPolicy:
             if stale:
                 return False
             self._source = source if active else None
+            if active:
+                self.delivering = True
+                self._delivery_source = source
             if active != self._observed:
                 self._observed = active
                 if self._observing is not None:
@@ -124,18 +156,21 @@ class RetrievalPolicy:
 
     def hold(self, count: int = 1) -> None:
         """Add accepted input whose delivery has not been decided."""
+        self.changing()
         with self._lock:
             if not self._ended:
                 self._outstanding += count
 
     def release(self, count: int = 1) -> None:
         """Remove input after the consumer has come back for more."""
+        self.changing()
         with self._lock:
             if not self._ended:
                 self._outstanding -= count
 
     def lose(self) -> None:
         """Remember that input was dropped and cannot be recovered."""
+        self.changing()
         with self._lock:
             self.record_loss = self.record_loss or not self._ended
 
@@ -207,6 +242,15 @@ def live_only() -> bool:
     return _active is not None and _active.live_only
 
 
+def counting() -> None:
+    """Call this before one of the provider's own live counters changes.
+
+    The owner may read them as well, for example to find missed messages.
+    """
+    if _active is not None:
+        _active.changing()
+
+
 def report_loss() -> None:
     """Record that provider input was dropped and cannot be recovered."""
     if _active is not None:
@@ -224,9 +268,13 @@ def loss_reporter() -> Callable[[], None] | None:
     return None if _active is None else report_loss
 
 
-def observe_live(*, active: bool, source: object = None) -> bool:
+def observe_live(
+    *, active: bool, source: object = None, delivered: bool = True
+) -> bool:
     """Report the state of the provider's live source, if a policy accepts it."""
-    return _active is not None and _active.observe(active=active, source=source)
+    return _active is not None and _active.observe(
+        active=active, source=source, delivered=delivered
+    )
 
 
 def hold_delivery(count: int = 1) -> None:

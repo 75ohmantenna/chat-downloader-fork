@@ -115,6 +115,7 @@ class YouTubeChatStreamsMixin:
             **initial_info,
         )
         chat._owns_capture_diagnostics = True
+        chat._recording_duration = max_duration
         chat._request_window = {
             "start_time": request.start_time,
             "end_time": request.end_time,

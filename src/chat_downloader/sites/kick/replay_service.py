@@ -142,6 +142,7 @@ def get_vod_chat(
         id=video_id,
     )
     chat._recording_start_time = _epoch_microseconds(vod_start_dt)
+    chat._recording_duration = max(0.0, (vod_end_dt - vod_start_dt).total_seconds())
     chat._request_window = {
         "start_time": (start_dt - vod_start_dt).total_seconds(),
         "end_time": (end_dt - vod_start_dt).total_seconds(),

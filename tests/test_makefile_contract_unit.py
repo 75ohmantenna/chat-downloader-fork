@@ -23,8 +23,20 @@ def test_make_ci_target_runs_canonical_validation_steps_in_order() -> None:
 def test_make_lint_includes_import_linter_contracts() -> None:
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
 
-    assert "$(UV_RUN) ruff check src/chat_downloader tests" in makefile
+    # The MCP launcher is a module of its own next to the package.
+    assert "$(UV_RUN) ruff check src tests scripts" in makefile
+    assert "$(UV_RUN) ruff format --check src tests scripts" in makefile
     assert "$(UV_RUN) lint-imports" in makefile
+
+
+def test_make_smoke_checks_one_wheel_with_and_without_the_mcp_extra() -> None:
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    isolated = '$(UV) run --isolated --no-project --with "$$whl'
+    check = "python -I scripts/check_installed_mcp.py"
+
+    assert makefile.count("whl=$$(ls dist/*.whl)") == 1
+    assert f'{isolated}" {check} base' in makefile
+    assert f'{isolated}[mcp]" {check} mcp' in makefile
 
 
 def test_make_spell_checks_every_tracked_file() -> None:

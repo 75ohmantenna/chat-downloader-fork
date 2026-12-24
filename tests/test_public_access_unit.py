@@ -172,6 +172,16 @@ def test_public_urls_resolve_to_one_canonical_url(site, kind, url, canonical):
     assert resolve(canonical) == [(site, kind, canonical)]
 
 
+def test_only_live_chat_that_refuses_a_window_says_so():
+    refusing = {
+        (name, route.kind)
+        for name, access in site_dispatch.public_access_policies().items()
+        for route in access.routes
+        if not route.accepts_window
+    }
+    assert refusing == {("twitch.tv", "channel"), ("kick.com", "channel")}
+
+
 @pytest.mark.parametrize("url", REJECTED)
 def test_other_urls_are_rejected(url):
     assert resolve(url) == []
@@ -182,9 +192,20 @@ def test_each_provider_declares_consistent_live_semantics():
     assert set(policies) == {"youtube.com", "twitch.tv", "kick.com"}
     for access in policies.values():
         assert access.message_groups
+        # A request would take this name as every type.
+        assert "all" not in access.message_types
         assert access.broadcasting_statuses <= access.monitor_statuses
         assert "post_live" not in access.monitor_statuses
         assert not access.monitor_statuses & {"past", "completed", "was_live"}
+        assert not access.monitor_statuses & access.replay_statuses
+
+
+def test_replay_statuses_include_every_status_of_a_finished_recording():
+    for site in get_all_sites():
+        finished = site._COMPLETED_REPLAY_STATUSES
+        assert finished <= site._PUBLIC_ACCESS.replay_statuses
+    youtube = site_dispatch.public_access_policies()["youtube.com"]
+    assert "post_live" in youtube.replay_statuses
 
 
 def test_loss_fields_name_counters_that_the_provider_records():

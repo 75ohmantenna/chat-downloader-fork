@@ -32,6 +32,7 @@ from chat_downloader.sites.models import Chat
 from chat_downloader.sites.retry import _attempt_numbers, wait_for_reconnect
 from chat_downloader.utils.json_types import get_dict, get_list
 from chat_downloader.utils.retrieval_policy import (
+    counting,
     live_only,
     loss_reporter,
     observe_live,
@@ -137,6 +138,7 @@ class _KickLiveDiagnostics:
 
     def increment(self, name: str) -> None:
         """Increment one integer counter by name."""
+        counting()
         with self._counter_lock:
             if name.startswith(MALFORMED_EVENT_TYPE_DIAGNOSTIC_PREFIX):
                 message_type = name.removeprefix(MALFORMED_EVENT_TYPE_DIAGNOSTIC_PREFIX)

@@ -39,8 +39,13 @@ dependencies = [
     "curl-cffi>=0.17.1",
 ]
 
+[project.optional-dependencies]
+mcp = ["mcp>=2.0.0,<3"]
+
 [dependency-groups]
 dev = [
+    # Keep equal to the mcp extra, which the tests and ty need.
+    "mcp>=2.0.0,<3",
     "codespell>=2.4,<3.0",
     "ruff>=0.15,<1.0",
     "ty>=1.2,<2.0",
@@ -58,6 +63,7 @@ exclude-file = ".codespell-ignore-lines"
 
 [project.scripts]
 chat_downloader = "chat_downloader.cli:main"
+chat_downloader_mcp = "chat_downloader_mcp:main"
 
 [project.urls]
 Homepage = "https://github.com/75ohmantenna/chat-downloader-fork"
@@ -66,6 +72,7 @@ Repository = "https://github.com/75ohmantenna/chat-downloader-fork"
 
 [tool.setuptools]
 include-package-data = true
+py-modules = ["chat_downloader_mcp"]
 
 [tool.setuptools.dynamic]
 version = { attr = "chat_downloader.metadata.__version__" }
@@ -186,7 +193,7 @@ required-imports = ["from __future__ import annotations"]
 convention = "google"
 
 [tool.coverage.run]
-source = ["chat_downloader"]
+source = ["chat_downloader", "chat_downloader_mcp"]
 omit = [
     "*/__main__.py",
     "src/chat_downloader/sites/twitch/_protocols.py",
@@ -258,6 +265,26 @@ forbidden_modules = [
 ignored_imports = [
     "chat_downloader.runtime.site_dispatch -> chat_downloader.sites",
 ]
+
+[[tool.importlinter.contracts]]
+name = "nothing imports the optional MCP server"
+type = "protected"
+protected_modules = ["chat_downloader.mcp_server"]
+allowed_importers = []
+
+[[tool.importlinter.contracts]]
+name = "the MCP server uses the public facade, not a provider"
+type = "forbidden"
+source_modules = ["chat_downloader.mcp_server"]
+forbidden_modules = [
+    "chat_downloader.cli",
+    "chat_downloader.output",
+    "chat_downloader.sites.youtube",
+    "chat_downloader.sites.twitch",
+    "chat_downloader.sites.kick",
+]
+# The facade itself reaches every provider.
+allow_indirect_imports = true
 
 [tool.pytest.ini_options]
 markers = [

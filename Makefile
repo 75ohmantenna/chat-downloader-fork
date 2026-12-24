@@ -19,17 +19,17 @@ test:
 	$(UV) run pytest -q -p no:rerunfailures -m "not network"
 
 lint:
-	$(UV_RUN) ruff check src/chat_downloader tests scripts
+	$(UV_RUN) ruff check src tests scripts
 	$(UV_RUN) lint-imports
 
 spell:
 	@git ls-files -z | xargs -0 $(UV_RUN) codespell
 
 fmt:
-	$(UV) run ruff format src/chat_downloader tests scripts
+	$(UV) run ruff format src tests scripts
 
 fmt-check:
-	$(UV_RUN) ruff format --check src/chat_downloader tests scripts
+	$(UV_RUN) ruff format --check src tests scripts
 
 typecheck:
 	$(UV_RUN) ty check
@@ -46,7 +46,9 @@ build:
 smoke: build
 	@whl=$$(ls dist/*.whl); \
 	$(UV) run --isolated --no-project --with "$$whl" chat_downloader --version && \
-	$(UV) run --isolated --no-project --with "$$whl" python -I scripts/check_installed_wheel.py
+	$(UV) run --isolated --no-project --with "$$whl" python -I scripts/check_installed_wheel.py && \
+	$(UV) run --isolated --no-project --with "$$whl" python -I scripts/check_installed_mcp.py base && \
+	$(UV) run --isolated --no-project --with "$$whl[mcp]" python -I scripts/check_installed_mcp.py mcp
 
 ci: lock-check lint spell fmt-check typecheck coverage smoke
 

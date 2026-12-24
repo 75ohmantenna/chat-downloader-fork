@@ -761,8 +761,9 @@ class _ContinuationLoop:
                     )
                 if not ctx.is_replay:
                     # The first live response carries messages from before this call.
-                    # One without a continuation is the end of the source.
-                    observe_live(active=not cont_result.is_end)
+                    # One without a continuation is the end of the source, but the
+                    # event that says so still follows.
+                    observe_live(active=not cont_result.is_end, delivered=False)
 
             _report_unknown_continuations(yt_info, self._reported_unknown_continuations)
             if _advance_continuation_loop(ctx, yt_info, cont_result):
@@ -782,3 +783,4 @@ class _ContinuationLoop:
         }
         if ctx.msg_filter.should_add(end_msg):
             yield end_msg
+        observe_live(active=False)
