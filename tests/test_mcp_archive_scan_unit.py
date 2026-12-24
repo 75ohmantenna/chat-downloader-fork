@@ -524,15 +524,30 @@ def test_draining_a_counted_record_counts_nothing_more(
     assert states[-1] == "record"
 
 
-@pytest.mark.parametrize("content", ["skip", "records"])
+@pytest.mark.parametrize(
+    ("state", "counts"),
+    [("record", (12, 0, 0)), ("skip", (13, 1, 0)), ("drain", (6, 0, 1))],
+)
 def test_a_result_frozen_at_any_step_agrees_with_its_position(
-    path: Path, small_records: None, monkeypatch: pytest.MonkeyPatch, content: str
+    path: Path,
+    small_records: None,
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+    counts: tuple[int, int, int],
 ) -> None:
     good = lines([{"message": str(n)} for n in range(6)])
-    path.write_bytes(
-        good + b"x" * 400 + b"\n" + good if content == "skip" else good * 2
-    )
-    whole = scan(path)
+    long = b"" if state == "record" else b"x" * 400 + b"\n"
+    start, content = START, good + long + good
+    if state == "drain":
+        # An earlier call counted the last record before its line went on.
+        earlier = good.removesuffix(b"\n")
+        path.write_bytes(earlier)
+        start, content = after(scan(path)), earlier + long + good
+    path.write_bytes(content)
+    whole = scan(path, start)
+    issues = whole.issues
+    assert (whole.records, issues.oversized_record, issues.changed_record) == counts
+    states = set()
     step = ArchiveScan._step
     for stop_at in range(20):
         steps = 0
@@ -544,7 +559,7 @@ def test_a_result_frozen_at_any_step_agrees_with_its_position(
             steps += 1
             return step(self, stream)
 
-        with monkeypatch.context() as patch, prepared(path) as scanner:
+        with monkeypatch.context() as patch, prepared(path, start) as scanner:
             patch.setattr(ArchiveScan, "_step", stopping)
             scanner.run()
         first = RawArchive.model_validate(scanner.collector.result)
@@ -552,9 +567,14 @@ def test_a_result_frozen_at_any_step_agrees_with_its_position(
         for name in ("records", "scanned", "matched"):
             total = getattr(first, name) + getattr(rest, name)
             assert total == getattr(whole, name)
-        oversized = first.issues.oversized_record + rest.issues.oversized_record
-        assert oversized == whole.issues.oversized_record
+        for name in ("oversized_record", "changed_record"):
+            total = getattr(first.issues, name) + getattr(rest.issues, name)
+            assert total == getattr(issues, name)
+        assert rest.record_loss == whole.record_loss
         assert (texts(first) + texts(rest))[:12] == texts(whole)
+        if first.stop_reason == "deadline":
+            states.add(first.position.state)
+    assert state in states
 
 
 def test_a_file_that_shrinks_ends_the_call(

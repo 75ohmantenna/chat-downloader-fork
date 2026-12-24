@@ -855,11 +855,11 @@ def server_process(
     )
     assert process.stdin is not None
     assert process.stdout is not None
-    try:
-        yield process, Client(process.stdin.fileno(), process.stdout.fileno())
-    finally:
-        process.kill()
-        process.communicate()
+    with process:
+        try:
+            yield process, Client(process.stdin.fileno(), process.stdout.fileno())
+        finally:
+            process.kill()
 
 
 def test_a_signal_to_the_whole_group_still_cleans_up(tmp_path: Path) -> None:
@@ -873,6 +873,30 @@ def test_a_signal_to_the_whole_group_still_cleans_up(tmp_path: Path) -> None:
         os.killpg(process.pid, signal.SIGTERM)
         assert process.wait(20) == 0
         assert not alive(child)
+    assert log.read_text(encoding="utf-8") == "chat closed\ndownloader closed\n"
+
+
+def test_a_cancel_ends_only_its_call_in_a_real_server(tmp_path: Path) -> None:
+    log = tmp_path / "log"
+    with server_process(program("idle", log)) as (process, client):
+        client.handshake()
+        client.call("call", "get_chat", url=VIDEO_URL)
+        eventually(lambda: contacted(log))
+        (child,) = children(process.pid)
+        client.cancel("call")
+        # The next replies are those to later requests, not one to the call.
+        client.request("ping", "ping")
+        assert client.receive() == {"jsonrpc": "2.0", "id": "ping", "result": {}}
+        client.request("list", "tools/list")
+        answer = client.receive()
+        assert answer["id"] == "list"
+        assert len(answer["result"]["tools"]) == len(TOOLS)
+        eventually(lambda: not alive(child))
+        assert process.poll() is None
+        assert process.stdin is not None
+        process.stdin.close()
+        assert client.receive() is None
+        assert process.wait(20) == 0
     assert log.read_text(encoding="utf-8") == "chat closed\ndownloader closed\n"
 
 
