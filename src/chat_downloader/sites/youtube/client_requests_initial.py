@@ -18,6 +18,7 @@ from chat_downloader.errors import (
     RetriesExceeded,
     VideoNotFound,
 )
+from chat_downloader.models import coerce_chat_request
 from chat_downloader.sites.proxy import PROXY_CONNECTION_HINT, is_http_proxy_failure
 from chat_downloader.sites.session import reject_redirect
 from chat_downloader.utils.json_utils import try_parse_json
@@ -144,13 +145,7 @@ def _get_initial_info(  # noqa: C901 — HTTP status-code dispatch + retry loop 
         max_attempts = 1
         retry_timeout = None
     else:
-        from chat_downloader.models import ChatRequest
-
-        request = (
-            params
-            if isinstance(params, ChatRequest)
-            else ChatRequest.from_kwargs(**params)
-        )
+        request = coerce_chat_request(params)
         max_attempts = request.max_attempts
         retry_timeout = request.retry_timeout
     retry_policy = RetryPolicy(

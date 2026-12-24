@@ -24,7 +24,7 @@ DEFAULT_CAP = 1
 BASELINE: dict[str, int] = {
     "formatting/format.py": 17,  # JSON presets, field arguments and values
     # Shared site code includes chat items, remapping and request kwargs.
-    "sites/base.py": 9,
+    "sites/base.py": 8,
     "sites/common.py": 2,
     "sites/models.py": 8,
     "sites/output_dispatch.py": 2,  # chat items passed to format and emit
@@ -47,7 +47,7 @@ BASELINE: dict[str, int] = {
     "sites/twitch/parsing/message_emotes.py": 4,
     "sites/twitch/live_service.py": 2,
     # YouTube uses Any in protocol signatures, request params and parser output.
-    "sites/youtube/_protocols.py": 17,
+    "sites/youtube/_protocols.py": 16,
     "sites/youtube/client_requests_bootstrap.py": 2,
     "sites/youtube/parsing/message_content_text_parser.py": 4,
     "sites/youtube/parsing/message_items_content_parser.py": 8,
@@ -104,7 +104,7 @@ BASELINE: dict[str, int] = {
     # Kick uses Any for parser output and messages yielded by live and replay code.
     "sites/kick/parsing/messages.py": 4,
     "sites/kick/websocket_transport.py": 0,
-    "sites/kick/live_service.py": 2,
+    "sites/kick/live_service.py": 1,
     "sites/kick/parsing/events.py": 2,
     "sites/kick/http_session.py": 3,  # optional curl-cffi and cloudscraper sessions
     "sites/kick/parsing/emotes.py": 3,

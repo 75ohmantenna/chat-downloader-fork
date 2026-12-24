@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from chat_downloader.errors import InvalidParameter
+from chat_downloader.models import coerce_chat_request
 from chat_downloader.utils.json_types import dig, get_dict, get_list, get_str
 
 from .client_requests_initial import _get_initial_info
@@ -118,15 +119,8 @@ class YouTubePlaylistDiscoveryMixin:
         params: ChatRequest | dict[str, Any] | None = None,
     ) -> Iterator[dict[str, Any]]:
         """Get items from a YouTube playlist."""
-        from chat_downloader.models import ChatRequest as ChatRequestModel
-
         playlist_url = _canonical_playlist_url(playlist_url)
-        if params is None:
-            request = ChatRequestModel()
-        elif isinstance(params, ChatRequestModel):
-            request = params
-        else:
-            request = ChatRequestModel.from_kwargs(**params)
+        request = coerce_chat_request({} if params is None else params)
 
         proto = cast("YouTubeDownloaderProto", self)
         yt_initial_data, ytcfg, _ = _get_initial_info(

@@ -107,14 +107,6 @@ class _Discovery(YouTubeDiscoveryMixin):
     _session_get = object()
     _session_post = object()
 
-    @staticmethod
-    def _coerce_chat_request(params):
-        return (
-            params
-            if isinstance(params, ChatRequest)
-            else ChatRequest.from_kwargs(**params)
-        )
-
 
 class _Playlist(YouTubePlaylistDiscoveryMixin):
     _session_get = object()
@@ -166,15 +158,17 @@ def test_invalid_discovery_selectors(kwargs, match):
 @pytest.mark.parametrize(
     "params", [None, {"url": "https://www.youtube.com/channel/abc"}]
 )
-def test_discovery_coerces_only_supplied_params(monkeypatch, params):
-    owner = _Discovery()
-    owner._coerce_chat_request = Mock(side_effect=lambda value: ChatRequest(**value))
-    _patch_browse(monkeypatch, [_tab({})])
-    assert list(owner.get_user_videos(channel_id="abc", params=params)) == []
-    if params is None:
-        owner._coerce_chat_request.assert_not_called()
-    else:
-        owner._coerce_chat_request.assert_called_once_with(params)
+def test_discovery_requests_pages_with_typed_params(monkeypatch, params):
+    fetch = Mock(return_value=(_browse([_tab({})]), {"INNERTUBE_API_KEY": "key"}, {}))
+    monkeypatch.setattr(discovery, "_get_initial_info", fetch)
+    assert list(_Discovery().get_user_videos(channel_id="abc", params=params)) == []
+    assert fetch.call_args.args[2] == ChatRequest(**(params or {}))
+
+
+def test_discovery_rejects_unknown_params():
+    videos = _Discovery().get_user_videos(channel_id="abc", params={"unknown": 1})
+    with pytest.raises(TypeError, match="unknown keyword"):
+        list(videos)
 
 
 @pytest.mark.parametrize(

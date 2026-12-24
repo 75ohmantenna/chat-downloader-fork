@@ -8,7 +8,6 @@ from unittest.mock import Mock
 import pytest
 
 from chat_downloader.models import ChatRequest
-from chat_downloader.sites.base import BaseChatDownloader
 from chat_downloader.sites.youtube import video_initialization, video_metadata
 from chat_downloader.sites.youtube.video_initialization import (
     YouTubeVideoInitializationMixin,
@@ -27,7 +26,6 @@ URL = "https://www.youtube.com/watch?v=abc"
 
 
 class _Metadata(YouTubeVideoMetadataCoreMixin):
-    _coerce_chat_request = staticmethod(BaseChatDownloader._coerce_chat_request)
     _session_get = Mock(return_value=http_response(text=""))
 
     def __init__(self):
@@ -35,8 +33,6 @@ class _Metadata(YouTubeVideoMetadataCoreMixin):
 
 
 class _Initialization(YouTubeVideoInitializationMixin):
-    _coerce_chat_request = staticmethod(BaseChatDownloader._coerce_chat_request)
-
     def __init__(self, result):
         self._parse_video_data = Mock(return_value=result)
         self._session_get = Mock(return_value=http_response(text="<html></html>"))

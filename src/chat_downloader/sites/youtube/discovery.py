@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from chat_downloader.debugging import debug_log, log
 from chat_downloader.errors import InvalidParameter, NoVideos, UserNotFound
+from chat_downloader.models import coerce_chat_request
 from chat_downloader.redaction import capture_debug_sample
 from chat_downloader.utils.dict_utils import multi_get
 from chat_downloader.utils.json_types import dig, get_dict, get_list, get_str
@@ -239,16 +240,12 @@ class YouTubeDiscoveryMixin:
         params: ChatRequest | dict[str, Any] | None = None,
     ) -> Iterator[dict[str, Any]]:
         """Yield parsed videos from the requested tab and bounded follow-up pages."""
-        from chat_downloader.models import ChatRequest as ChatRequestModel
-
         if not isinstance(video_type, str) or not video_type:
             msg = "Invalid argument passed for video_type. Must be a non-empty string."
             raise InvalidParameter(msg)
 
         proto = cast("YouTubeDownloaderProto", self)
-        request = (
-            ChatRequestModel() if params is None else proto._coerce_chat_request(params)
-        )
+        request = coerce_chat_request({} if params is None else params)
         video_path = _VIDEO_TYPE_REMAPPING.get(video_type.lower())
         if not video_path:
             allowed = set(_VIDEO_TYPE_REMAPPING)

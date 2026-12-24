@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from chat_downloader.debugging import log
 from chat_downloader.errors import ParsingError
+from chat_downloader.models import coerce_chat_request
 from chat_downloader.sites.base import (
     request_diagnostics_scope,
     warn_unconfigured_chat_options,
@@ -75,7 +76,7 @@ class YouTubeChatStreamsMixin:
     ) -> Chat:
         """Get chat messages for a YouTube clip."""
         proto = cast("YouTubeDownloaderProto", self)
-        request = proto._coerce_chat_request(params)
+        request = coerce_chat_request(params)
         with request_diagnostics_scope(self, request) as capture:
             warn_unconfigured_chat_options(request)
             initial_info, ytcfg = bootstrap_video(
@@ -131,7 +132,7 @@ class YouTubeChatStreamsMixin:
     ) -> Chat:
         """Get chat messages for a YouTube video, given its ID."""
         proto = cast("YouTubeDownloaderProto", self)
-        request = proto._coerce_chat_request(params)
+        request = coerce_chat_request(params)
         with request_diagnostics_scope(self, request) as capture:
             warn_unconfigured_chat_options(request)
             initial_info, ytcfg = bootstrap_video(proto, video_id, request, capture)

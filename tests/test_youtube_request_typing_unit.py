@@ -11,7 +11,6 @@ import pytest
 from chat_downloader.errors import ParsingError
 from chat_downloader.models import ChatRequest
 from chat_downloader.runtime.capture_manifest import RunManifest, effective_window
-from chat_downloader.sites.base import BaseChatDownloader
 from chat_downloader.sites.models import Chat
 from chat_downloader.sites.youtube.chat_streams import YouTubeChatStreamsMixin
 from chat_downloader.sites.youtube.chat_users_retrieval import (
@@ -20,8 +19,6 @@ from chat_downloader.sites.youtube.chat_users_retrieval import (
 
 
 class _Streams(YouTubeChatStreamsMixin):
-    _coerce_chat_request = staticmethod(BaseChatDownloader._coerce_chat_request)
-
     def __init__(self, **details):
         self.details = {"title": "Example", **details}
         self.initial_request = self.message_params = None
@@ -146,8 +143,6 @@ def test_youtube_match_wrapper_dispatches_identifier_and_request(
 
 def test_youtube_video_initialization_keeps_request_typed_for_video_metadata() -> None:
     class DummyVideoInitialization:
-        _coerce_chat_request = staticmethod(BaseChatDownloader._coerce_chat_request)
-
         def __init__(self) -> None:
             self.parse_request = None
 
@@ -200,8 +195,6 @@ def test_youtube_clip_entry_updates_times_without_mutating_request() -> None:
 
 def test_youtube_user_retrieval_keeps_request_typed_until_discovery_boundary() -> None:
     class DummyYouTubeUsers(YouTubeChatUsersRetrievalMixin):
-        _coerce_chat_request = staticmethod(BaseChatDownloader._coerce_chat_request)
-
         def __init__(self) -> None:
             self.discovery_params = None
             self.video_request = None

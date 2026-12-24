@@ -11,6 +11,7 @@ from requests.exceptions import RequestException
 
 from chat_downloader.debugging import log
 from chat_downloader.errors import RetriesExceeded
+from chat_downloader.models import coerce_chat_request
 from chat_downloader.sites.proxy import PROXY_CONNECTION_HINT, is_http_proxy_failure
 from chat_downloader.sites.session import reject_redirect
 from chat_downloader.utils.json_types import add_count
@@ -59,13 +60,7 @@ def _get_continuation_info(
     **post_kwargs: object,
 ) -> JSONDict:
     """Get continuation information from YouTube API with retry handling."""
-    from chat_downloader.models import ChatRequest
-
-    request = (
-        program_params
-        if isinstance(program_params, ChatRequest)
-        else ChatRequest.from_kwargs(**program_params)
-    )
+    request = coerce_chat_request(program_params)
     max_attempts = request.max_attempts
     retry_timeout = request.retry_timeout
     retry_policy = RetryPolicy(

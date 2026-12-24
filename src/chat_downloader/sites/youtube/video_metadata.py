@@ -11,6 +11,7 @@ from requests.exceptions import RequestException
 
 from chat_downloader.debugging import log
 from chat_downloader.errors import CaptchaChallengeRequired, ParsingError
+from chat_downloader.models import coerce_chat_request
 from chat_downloader.utils.json_types import get_dict, get_str
 
 from .bootstrap_diagnostics import BootstrapRequests
@@ -126,12 +127,5 @@ class YouTubeVideoMetadataCoreMixin:
         params: ChatRequest | dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Get video data for a YouTube video."""
-        from chat_downloader.models import ChatRequest as ChatRequestModel
-
-        if params is None:
-            request = None
-        elif isinstance(params, ChatRequestModel):
-            request = params
-        else:
-            request = ChatRequestModel.from_kwargs(**params)
+        request = None if params is None else coerce_chat_request(params)
         return self._parse_video_data(video_id, request)[0]

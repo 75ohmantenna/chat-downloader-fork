@@ -50,9 +50,6 @@ def test_video_details_to_dict_serializes_dataclass_fields() -> None:
 
 def test_chat_streams_mixin_video_entry_wraps_runtime_generator() -> None:
     class DummyStreams(YouTubeChatStreamsMixin):
-        def _coerce_chat_request(self, params):
-            return params
-
         def _get_initial_video_info(self, video_id, params, video_type="video"):
             assert video_id == "vid"
             assert video_type == "video"
@@ -86,9 +83,6 @@ def test_chat_streams_mixin_real_factory_wraps_continuation_loop() -> None:
 
 def test_chat_streams_mixin_clip_entry_raises_when_clip_times_missing() -> None:
     class DummyStreams(YouTubeChatStreamsMixin):
-        def _coerce_chat_request(self, params):
-            return params
-
         def _get_initial_video_info(self, video_id, params, video_type="video"):
             assert video_type == "clip"
             return {

@@ -8,6 +8,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from chat_downloader.errors import SiteError
+from chat_downloader.models import coerce_chat_request
 from chat_downloader.sites.base import (
     BaseChatDownloader,
     warn_unconfigured_chat_options,
@@ -184,7 +185,7 @@ class TwitchChatDownloader(BaseChatDownloader):
         Raises:
             VideoUnavailable: The VOD does not exist or is unavailable.
         """
-        request = self._coerce_chat_request(params)
+        request = coerce_chat_request(params)
         warn_unconfigured_chat_options(request)
         return build_vod_chat(self, vod_id, request)
 
@@ -213,7 +214,7 @@ class TwitchChatDownloader(BaseChatDownloader):
             ParsingError: The clip is missing, the non-null source video ID
                 is invalid, or a timing value overflows during conversion.
         """
-        request = self._coerce_chat_request(params)
+        request = coerce_chat_request(params)
         warn_unconfigured_chat_options(request)
         return build_clip_chat(self, clip_id, request)
 
@@ -242,6 +243,6 @@ class TwitchChatDownloader(BaseChatDownloader):
             InvalidParameter: Live chat cannot seek with start_time or end_time.
             UserNotFound: The channel does not exist.
         """
-        request = self._coerce_chat_request(params)
+        request = coerce_chat_request(params)
         warn_unconfigured_chat_options(request)
         return build_stream_chat(self, stream_id, request)

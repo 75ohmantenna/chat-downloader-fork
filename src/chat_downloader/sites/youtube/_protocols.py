@@ -44,10 +44,6 @@ class YouTubeDownloaderProto(Protocol):
 
     def _session_get(self, url: str, **kwargs: Any) -> Any: ...
 
-    def _coerce_chat_request(
-        self, params_or_request: ChatRequest | dict[str, Any]
-    ) -> ChatRequest: ...
-
     def _parse_video_data(
         self,
         video_id: str,

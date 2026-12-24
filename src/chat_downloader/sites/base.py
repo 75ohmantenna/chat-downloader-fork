@@ -14,7 +14,6 @@ from chat_downloader.debugging import log
 from chat_downloader.models import (
     ChatRequest,
     SiteDefault,
-    coerce_chat_request,
     get_field_default,
 )
 
@@ -329,12 +328,6 @@ class BaseChatDownloader:
         """Identify optional state updates; the base never compacts messages."""
         del message
         return None
-
-    @staticmethod
-    def _coerce_chat_request(
-        params_or_request: ChatRequest | dict[str, Any],
-    ) -> ChatRequest:
-        return coerce_chat_request(params_or_request)
 
     _VALID_URLS: ClassVar[dict[str, str]] = {}
 

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 from urllib3.util.ssltransport import SSLTransport
 
 from chat_downloader.debugging import debug_log, log
+from chat_downloader.models import coerce_chat_request
 from chat_downloader.redaction import IrcDebugFrame, capture_debug_sample
 from chat_downloader.sites.proxy import _ProxySocket, open_proxied_tls_socket
 from chat_downloader.utils.retrieval_policy import (
@@ -327,11 +328,7 @@ def get_chat_messages_by_stream_id(
     ``delivery`` holds input until the consumer comes back for more. The caller
     abandons it together with a lost connection.
     """
-    from chat_downloader.models import ChatRequest
-
-    request = (
-        params if isinstance(params, ChatRequest) else ChatRequest.from_kwargs(**params)
-    )
+    request = coerce_chat_request(params)
     if diagnostics is None:
         from .irc_diagnostics import _TwitchLiveDiagnostics
 

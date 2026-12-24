@@ -13,7 +13,12 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import unquote
 
 from chat_downloader.debugging import log
-from chat_downloader.models import ChatRequest, DownloaderConfig, get_field_default
+from chat_downloader.models import (
+    ChatRequest,
+    DownloaderConfig,
+    coerce_chat_request,
+    get_field_default,
+)
 from chat_downloader.sites._message_dedup import _ConsoleState
 from chat_downloader.sites.base import (
     BaseChatDownloader,
@@ -202,7 +207,7 @@ class KickChatDownloader(BaseChatDownloader):
             KickCountryBlocked: If Kick blocks the request's country or region.
             KickError: If required channel metadata is incomplete.
         """
-        request = self._coerce_chat_request(params)
+        request = coerce_chat_request(params)
         self._warn_ignored_request_options(request)
         warn_unconfigured_chat_options(request)
         return build_channel_chat(self, username, request)
@@ -220,7 +225,7 @@ class KickChatDownloader(BaseChatDownloader):
             KickVideoNotFound: If neither metadata endpoint finds the video.
             KickError: If required metadata is incomplete.
         """
-        request = self._coerce_chat_request(params)
+        request = coerce_chat_request(params)
         self._warn_ignored_request_options(request)
         warn_unconfigured_chat_options(request, supports_message_limit=True)
         try:
@@ -254,7 +259,7 @@ class KickChatDownloader(BaseChatDownloader):
             KickError: If validated web and mobile metadata cannot establish
                 a replay interval.
         """
-        request = self._coerce_chat_request(params)
+        request = coerce_chat_request(params)
         self._warn_ignored_request_options(request)
         warn_unconfigured_chat_options(request, supports_message_limit=True)
         return build_clip_chat(
