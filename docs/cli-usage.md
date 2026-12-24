@@ -579,14 +579,14 @@ It does not throttle changing updates or change either capture file.
   and, once the interrupt unwinds, ends by that signal without a Python
   traceback. On Windows, or where the signal cannot be re-sent, the exit status
   is 128 plus the signal number.
-- When wrapping `uv run` with GNU `timeout`, use `timeout --foreground` so
-  the wrapper and `uv` do not both forward the same termination signal to
-  the downloader. For example, `timeout --foreground 60s uv run --locked
-  chat_downloader URL --resume checkpoint.json --output chat.jsonl`.
-  Invoking the installed command directly, such as
-  `timeout 60s .venv/bin/chat_downloader URL --resume checkpoint.json
-  --output chat.jsonl`, also preserves single-signal cleanup. A normal timeout
-  returns the wrapper's status `124` even when checkpoint finalization succeeds.
+- Use `timeout --foreground` to limit a capture with GNU `timeout`. For example,
+  `timeout --foreground 60s .venv/bin/chat_downloader URL --resume
+  checkpoint.json --output chat.jsonl`, or the same with `uv run --locked
+  chat_downloader`. Without that option, `timeout` signals its child and then
+  the whole process group. The CLI can receive both signals and treat the
+  second as a request to interrupt cleanup, which can leave the checkpoint
+  unsaved and the output unverified. The wrapper returns status `124`
+  whether or not cleanup finished.
 - For deeper platform behavior, see
   [`youtube-integration-guide.md`](youtube-integration-guide.md),
   [`twitch-integration-guide.md`](twitch-integration-guide.md), and
