@@ -6,7 +6,6 @@ import pytest
 from chat_downloader.request_profiles import (
     REQUEST_PROFILE_INNERTUBE_CONTEXTS,
     REQUEST_PROFILES,
-    build_request_profile_headers,
     get_next_request_profile,
     get_request_profile_headers,
     get_request_profile_innertube_client_id,
@@ -15,18 +14,12 @@ from chat_downloader.request_profiles import (
 )
 
 
-def test_profile_headers_are_independent_and_overridable():
+def test_profile_headers_are_independent():
     headers = get_request_profile_headers("youtube_android")
     assert headers == REQUEST_PROFILES["youtube_android"]
     headers["User-Agent"] = "mutated"
     assert REQUEST_PROFILES["youtube_android"]["User-Agent"] != "mutated"
     assert get_request_profile_headers("missing") == {}
-    merged = build_request_profile_headers(
-        "youtube_web", {"X-Test": "1", "Accept-Language": "override"}
-    )
-    assert merged["X-Test"] == "1"
-    assert merged["Accept-Language"] == "override"
-    assert build_request_profile_headers("missing", None) == {}
 
 
 @pytest.mark.parametrize("profile", ["unknown", None])

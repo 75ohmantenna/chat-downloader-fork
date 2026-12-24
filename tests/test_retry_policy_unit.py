@@ -17,11 +17,6 @@ from chat_downloader.utils import retry_utils
 from chat_downloader.utils.retry_utils import RetryPolicy
 
 
-def test_negative_retry_timeout_sleep_text_mentions_manual_continue() -> None:
-    policy = RetryPolicy(max_attempts=3, retry_timeout=-1, interruptible_retry=True)
-    assert policy.sleep_text(1) == "(press Enter to continue)"
-
-
 def test_retry_policy_can_retry_and_non_interruptible_wait(monkeypatch) -> None:
     sleep = Mock()
     monkeypatch.setattr("chat_downloader.utils.retry_utils.time.sleep", sleep)
@@ -30,18 +25,18 @@ def test_retry_policy_can_retry_and_non_interruptible_wait(monkeypatch) -> None:
 
     assert policy.can_retry(2) is True
     assert policy.can_retry(3) is False
-    assert policy.sleep_text(1) == "(sleep for 2.0s)"
+    log = Mock()
 
-    policy.wait(1)
+    policy.wait(1, on_wait=log)
 
     sleep.assert_called_once_with(2)
+    log.assert_called_once_with("(sleep for 2.0s)")
 
 
-def test_retry_policy_non_numeric_timeout_returns_empty_sleep_text() -> None:
+def test_retry_policy_non_numeric_timeout_has_no_delay() -> None:
     policy = RetryPolicy(max_attempts=2, retry_timeout="later")
 
     assert policy.sleep_seconds(1) is None
-    assert policy.sleep_text(1) == ""
 
 
 def test_wait_uses_explicit_interruptible_override(monkeypatch) -> None:
@@ -53,8 +48,10 @@ def test_wait_uses_explicit_interruptible_override(monkeypatch) -> None:
     )
 
     policy = RetryPolicy(max_attempts=3, retry_timeout=1, interruptible_retry=False)
-    policy.wait(1, interruptible=True, sleep_func=sleep)
+    log = Mock()
+    policy.wait(1, interruptible=True, sleep_func=sleep, on_wait=log)
 
+    log.assert_called_once_with("(sleep for 1.0s or press Enter)")
     timed_input.assert_called_once_with(1.0)
     sleep.assert_not_called()
 
@@ -201,15 +198,6 @@ def test_stdin_interactivity_handles_detached_stream(monkeypatch) -> None:
 
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=detached))
     assert not retry_utils.stdin_is_interactive()
-
-
-@pytest.mark.parametrize("attempt", [1, 2, 3])
-def test_sleep_text_respects_interruptible_override(attempt) -> None:
-    policy = RetryPolicy(max_attempts=3, retry_timeout=1, interruptible_retry=False)
-    assert (
-        policy.sleep_text(attempt, interruptible=True)
-        == "(sleep for 1.0s or press Enter)"
-    )
 
 
 def test_default_retry_wait_unwinds_when_stop_arrives_during_sleep(monkeypatch):

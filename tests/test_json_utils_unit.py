@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 
-"""JSON parsing, flattening, and recursive updates."""
+"""JSON parsing and recursive updates."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from collections import OrderedDict, UserDict
 import pytest
 
 from chat_downloader.utils.json_utils import (
-    flatten_json,
     nested_update,
     try_parse_json,
 )
@@ -55,94 +54,6 @@ def test_try_parse_json_type_error() -> None:
     # Integer input should trigger TypeError
     result = try_parse_json(123, default="error")
     assert result == "error"
-
-
-def test_flatten_json_simple_dict() -> None:
-    original = {"a": 1, "b": 2, "c": 3}
-    result = flatten_json(original)
-    assert result == {"a": 1, "b": 2, "c": 3}
-
-
-def test_flatten_json_nested_dict() -> None:
-    original = {"a": {"b": {"c": 1}}}
-    result = flatten_json(original)
-    assert result == {"a.b.c": 1}
-
-
-def test_flatten_json_with_list() -> None:
-    original = {"items": [1, 2, 3]}
-    result = flatten_json(original)
-    assert result == {"items.0": 1, "items.1": 2, "items.2": 3}
-
-
-def test_flatten_json_complex() -> None:
-    original = {
-        "user": {
-            "name": "John",
-            "age": 30,
-            "addresses": [{"city": "NYC"}, {"city": "LA"}],
-        },
-        "settings": {
-            "theme": "dark",
-            "notifications": {"email": True, "sms": False},
-        },
-    }
-    result = flatten_json(original)
-
-    assert result["user.name"] == "John"
-    assert result["user.age"] == 30
-    assert result["user.addresses.0.city"] == "NYC"
-    assert result["user.addresses.1.city"] == "LA"
-    assert result["settings.theme"] == "dark"
-    assert result["settings.notifications.email"]
-    assert not result["settings.notifications.sms"]
-
-
-def test_flatten_json_empty_dict() -> None:
-    """Test flattening empty dictionary."""
-    result = flatten_json({})
-    assert result == {}
-
-
-def test_flatten_json_empty_list() -> None:
-    """Test flattening empty list."""
-    result = flatten_json([])
-    assert result == {}
-
-
-def test_flatten_json_list_input() -> None:
-    original = [{"a": 1}, {"b": 2}, {"c": 3}]
-    result = flatten_json(original)
-    assert result["0.a"] == 1
-    assert result["1.b"] == 2
-    assert result["2.c"] == 3
-
-
-def test_flatten_json_mixed_types() -> None:
-    original = {
-        "string": "value",
-        "number": 42,
-        "float": 3.14,
-        "bool": True,
-        "null": None,
-        "nested": {"inner": "data"},
-    }
-    result = flatten_json(original)
-
-    assert result["string"] == "value"
-    assert result["number"] == 42
-    assert result["float"] == 3.14
-    assert result["bool"]
-    assert result["null"] is None
-    assert result["nested.inner"] == "data"
-
-
-def test_flatten_json_truncates_extreme_depth() -> None:
-    value = {"child": {"leaf": "end"}}
-    for _ in range(51):
-        value = {"x": value}
-
-    assert flatten_json(value) == {".".join(["x"] * 51): "{'child': {'leaf': 'end'}}"}
 
 
 def test_nested_update_nested_dict() -> None:

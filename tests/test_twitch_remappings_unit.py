@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from chat_downloader.sites.remap import Remapper
 from chat_downloader.sites.twitch.remappings import (
-    build_author_remapping,
     build_clip_remapping,
     build_comment_remapping,
     build_game_remapping,
@@ -17,13 +16,6 @@ from chat_downloader.sites.twitch.remappings import (
 
 
 def test_builder_functions_return_expected_top_level_keys() -> None:
-    assert set(build_author_remapping()) >= {
-        "_id",
-        "name",
-        "display_name",
-        "logo",
-        "created_at",
-    }
     assert build_user_remapping()["displayName"] == "display_name"
     assert build_game_remapping()["boxArtURL"] == "box_art_url"
     assert build_comment_remapping()["id"] == "message_id"

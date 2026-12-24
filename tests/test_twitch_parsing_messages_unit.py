@@ -272,14 +272,7 @@ def test_parse_badge_info_prefers_subscriber_over_global(name, version, title, p
     assert parsed["icons"][0]["url"] == f"{prefix}1"
 
 
-def test_parse_author_images_user_and_game_helpers() -> None:
-    images = tw_emotes._parse_author_images(
-        "https://static-cdn.jtvnw.net/jtv_user_pictures/example-profile_image-300x300.png",
-    )
-    assert images[0]["width"] == 300
-    assert images[1]["width"] == 70
-    assert "70x70" in images[1]["url"]
-
+def test_parse_user_and_game_helpers() -> None:
     assert tw_messages._parse_user(None) == {}
     assert tw_messages._parse_user(
         {

@@ -123,8 +123,8 @@ finite limits do not require an unused continuation.
 
 - `parsing/messages.py`: high-level IRC and replay parsing orchestration
   (entry points `_parse_item` / `_parse_irc_item`)
-- `parsing/message_emotes.py`: emote regex, image-list generation, author
-  images, and text-with-emotes assembly
+- `parsing/message_emotes.py`: emote regex, image-list generation, and
+  text-with-emotes assembly
 - `parsing/message_irc_resolve.py`: IRC action type, message type, room-state,
   shared-chat, ban/clearchat, and follower/slow-mode resolution
 - `parsing/tag_decoding.py`: IRC tag decoding and boolean parsing

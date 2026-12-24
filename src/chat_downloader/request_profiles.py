@@ -115,17 +115,6 @@ def get_request_profile_innertube_client_id(profile_name: object) -> int | None:
     return _YOUTUBE_PROFILE_INNERTUBE_CLIENT_IDS.get(profile)
 
 
-def build_request_profile_headers(
-    profile_name: object,
-    headers: dict[str, str] | None = None,
-) -> dict[str, str]:
-    """Return profile headers merged with explicit headers."""
-    merged = get_request_profile_headers(profile_name)
-    if headers:
-        merged.update(headers)
-    return merged
-
-
 def get_next_request_profile(
     current_profile: object,
     *,

@@ -131,22 +131,6 @@ class RetryPolicy:
             return backoff_seconds(attempt_number, timeout)
         return None
 
-    def sleep_text(
-        self, attempt_number: int, *, interruptible: bool | None = None
-    ) -> str:
-        """Preview policy settings without checking stdin or reserving jitter.
-
-        Use the wait callback to log the actual delay and terminal shortcut.
-        """
-        seconds = self.sleep_seconds(attempt_number)
-        if seconds is None:
-            if isinstance(self.retry_timeout, (int, float)) and self.retry_timeout < 0:
-                return "(press Enter to continue)"
-            return ""
-        if interruptible is None:
-            interruptible = self.interruptible_retry
-        return _timed_wait_text(seconds, interruptible=interruptible)
-
     def wait(
         self,
         attempt_number: int,

@@ -12,7 +12,6 @@ CLIENT_ID = "ue6666qo983tsx6so1t0vnawi233wa"  # Public client ID.
 GQL_API_URL = "https://gql.twitch.tv/gql"
 
 # IRC Configuration
-PING_TEXT = "PING :tmi.twitch.tv"
 PONG_TEXT = "PONG :tmi.twitch.tv"
 IRC_HOST = "irc.chat.twitch.tv"
 IRC_PORT = 6697

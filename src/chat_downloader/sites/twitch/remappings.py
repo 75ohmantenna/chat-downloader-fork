@@ -20,28 +20,6 @@ def _parse_subscription_type(value: Any) -> str | None:
 
 
 @cache
-def build_author_remapping() -> dict[str, Any]:
-    """Build author remapping with parsing functions."""
-    from chat_downloader.sites.remap import (
-        Remapper as r,  # noqa: N813 — compact table-construction alias
-    )
-    from chat_downloader.utils.conversion_utils import str_or_none
-    from chat_downloader.utils.time_utils import timestamp_to_microseconds
-
-    from .parsing.message_emotes import _parse_author_images
-
-    return {
-        "_id": r("id", str_or_none),
-        "name": "name",
-        "display_name": "display_name",
-        "logo": r("images", _parse_author_images),
-        "type": "type",
-        "created_at": r("created_at", timestamp_to_microseconds),
-        "bio": "bio",
-    }
-
-
-@cache
 def build_user_remapping() -> dict[str, Any]:
     """Build user remapping."""
     return {

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 
-"""Twitch emote and author-image parsing helpers."""
+"""Twitch emote parsing helpers."""
 
 from __future__ import annotations
 
@@ -22,24 +22,6 @@ _EMOTE_IMAGE_SIZES = (
     (56, "2.0"),
     (112, "3.0"),
 )
-
-
-def _parse_author_images(original_url: str) -> list[dict[str, Any]]:
-    """Parse author profile images from a Twitch profile image URL.
-
-    Args:
-        original_url: Original profile image URL (300x300)
-
-    Returns:
-        List of image dictionaries with different sizes
-    """
-    # e.g. https://static-cdn.jtvnw.net/jtv_user_pictures/
-    # 3892c956-0616-4fc9-b2fe-527b1be0b623-profile_image-300x300.png
-    smaller_icon = original_url.replace("300x300", "70x70")
-    return [
-        Image(original_url, 300, 300).json(),
-        Image(smaller_icon, 70, 70).json(),
-    ]
 
 
 @lru_cache(maxsize=4096)

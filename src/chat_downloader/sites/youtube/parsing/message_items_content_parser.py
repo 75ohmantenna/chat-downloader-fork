@@ -35,8 +35,7 @@ _ROLE_ICON_MAP: dict[str, str] = {
 
 # Upper bound on nested-renderer recursion (showItemEndpoint/header chains).
 # Caps stack depth so a pathologically nested item payload truncates gracefully
-# instead of raising RecursionError and aborting message parsing.  Mirrors the
-# _MAX_FLATTEN_DEPTH guard in utils/json_utils.py.
+# instead of raising RecursionError and aborting message parsing.
 _MAX_ITEM_PARSE_DEPTH = 50
 
 

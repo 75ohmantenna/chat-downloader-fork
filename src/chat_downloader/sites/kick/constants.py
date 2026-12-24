@@ -17,9 +17,6 @@ import re
 
 # ── HTTP API ──────────────────────────────────────────────────────────────────
 
-#: Base site URL.
-BASE_URL = "https://kick.com"
-
 #: Channel metadata endpoint, formatted with a channel username/slug.
 CHANNEL_API_TEMPLATE = "https://kick.com/api/v2/channels/{username}"
 

@@ -11,7 +11,6 @@ from .badges import _parse_badge_info, _parse_irc_badges
 from .message_emotes import (
     _add_text_for_emotes,
     _generate_emote_image_list,
-    _parse_author_images,
     _parse_emotes,
 )
 from .message_irc_resolve import _set_message_type
@@ -28,7 +27,6 @@ __all__ = [
     "_add_text_for_emotes",
     "_decode_pseudo_bnf",
     "_generate_emote_image_list",
-    "_parse_author_images",
     "_parse_badge_info",
     "_parse_bool",
     "_parse_bool_text",
