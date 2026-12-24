@@ -125,7 +125,7 @@ def inspect_provider_capture(
             artifact.path
             if artifact.summary["file_created"] or allow_existing
             else None,
-            {
+            run_summary={
                 "success": result.success,
                 "termination_reason": result.termination_reason,
                 "message_count": result.message_count,

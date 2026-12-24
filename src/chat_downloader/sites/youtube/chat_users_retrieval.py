@@ -78,9 +78,7 @@ class YouTubeChatUsersRetrievalMixin:
         chat_item = Chat(title=title, id=title, diagnostics=capture.data)
         chat_item._owns_capture_diagnostics = True
         chat_item._metadata_pending = True
-        chat_item._capture_inspector = lambda path, summary: inspect_capture(
-            path, run_summary=summary
-        )
+        chat_item._capture_inspector = inspect_capture
         # Channel discovery selects only live or upcoming streams.
         if ignore_live_time_bounds(chat_item, request):
             request = request.with_updates(start_time=None, end_time=None)

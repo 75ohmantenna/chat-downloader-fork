@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Protocol, Self
 
 from chat_downloader._shared_defaults import DEFAULT_MAX_SEEN_MESSAGE_IDS
 from chat_downloader.debugging import log
@@ -25,6 +25,14 @@ if TYPE_CHECKING:
 
 
 __all__ = ["Chat", "Image", "SiteDefault"]
+
+
+class _CaptureInspector(Protocol):
+    """A provider's check of one closed capture."""
+
+    def __call__(
+        self, path: Path | None, /, *, run_summary: dict[str, object]
+    ) -> dict[str, object]: ...
 
 
 def _default_formatter(item: dict[str, object]) -> str:
@@ -105,9 +113,7 @@ class Chat:
         # requested window or the source of a clip.
         self._recording_duration: float | None = None
 
-        self._capture_inspector: (
-            Callable[[Path | None, dict[str, object]], dict[str, object]] | None
-        ) = None
+        self._capture_inspector: _CaptureInspector | None = None
 
         # Site object that produced this chat — set by configure_chat().
         self.site: BaseChatDownloader | None = None

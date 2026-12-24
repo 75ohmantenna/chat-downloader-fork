@@ -863,7 +863,7 @@ def test_broken_pipe_checks_and_saves_only_cleanly_closed_outputs(
 
         def get_chat(self, **kwargs):
             chat = super().get_chat(**kwargs)
-            chat._capture_inspector = lambda *_: {"status": "ok"}
+            chat._capture_inspector = lambda *_, **__: {"status": "ok"}
             return chat
 
         def close(self):

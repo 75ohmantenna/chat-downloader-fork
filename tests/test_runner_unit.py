@@ -458,9 +458,7 @@ def test_run_reports_preserve_provider_observation_after_late_source_completion(
     paths = [tmp_path / "chat.jsonl", tmp_path / "chat.txt"]
     for path in paths:
         chat.attach_writer(ContinuousWriter(str(path), lazy_initialise=True))
-    chat._capture_inspector = lambda path, summary: inspect_youtube_capture(
-        path, run_summary=summary
-    )
+    chat._capture_inspector = inspect_youtube_capture
     original_write = RunManifest.write
 
     def release_source():
@@ -535,9 +533,7 @@ def test_run_reports_preserve_an_empty_provider_observation(
     paths = [tmp_path / "chat.jsonl", tmp_path / "chat.txt"]
     for path in paths:
         chat.attach_writer(ContinuousWriter(str(path), lazy_initialise=True))
-    chat._capture_inspector = lambda path, summary: inspect_youtube_capture(
-        path, run_summary=summary
-    )
+    chat._capture_inspector = inspect_youtube_capture
 
     def late_diagnostics():
         allow_update.wait()
@@ -602,7 +598,8 @@ def test_provider_inspector_cannot_change_shutdown_counts_or_nested_diagnostics(
     for path in paths:
         chat.attach_writer(ContinuousWriter(str(path), lazy_initialise=True))
 
-    def inspect(_path, summary):
+    def inspect(_path, *, run_summary):
+        summary = run_summary
         assert summary["prefetched_after_deadline_count"] == 3
         assert summary["deadline_prefetch_count_complete"] is False
         summary["prefetched_after_deadline_count"] = 99
@@ -674,8 +671,8 @@ def test_provider_observation_preserves_opaque_adapter_values_and_run_outcomes(
     for path in paths:
         chat.attach_writer(ContinuousWriter(str(path), lazy_initialise=True))
 
-    def inspect(_path, summary):
-        state = summary["provider_diagnostics"]
+    def inspect(_path, *, run_summary):
+        state = run_summary["provider_diagnostics"]
         assert state["lock"] is lock
         assert state["opaque"] is opaque
         assert state["containers"]["list"][0]["opaque"] is opaque

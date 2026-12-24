@@ -122,9 +122,7 @@ class YouTubeChatStreamsMixin:
             "end_time": request.end_time,
             "time_basis": "recording",
         }
-        chat._capture_inspector = lambda path, summary: inspect_capture(
-            path, run_summary=summary
-        )
+        chat._capture_inspector = inspect_capture
         return chat
 
     def get_chat_by_video_id(
@@ -143,9 +141,7 @@ class YouTubeChatStreamsMixin:
         if chat.status not in REPLAY_STATUSES:
             ignore_live_time_bounds(chat, request)
         chat._owns_capture_diagnostics = True
-        chat._capture_inspector = lambda path, summary: inspect_capture(
-            path, run_summary=summary
-        )
+        chat._capture_inspector = inspect_capture
         return chat
 
     def _get_chat_by_video_id(self, match: re.Match[str], params: ChatRequest) -> Chat:

@@ -288,9 +288,7 @@ def get_chat_by_channel(
         id=username,
         diagnostics=diagnostics.summary,
     )
-    chat._capture_inspector = lambda path, summary: inspect_capture(
-        path, run_summary=summary
-    )
+    chat._capture_inspector = inspect_capture
     return chat
 
 

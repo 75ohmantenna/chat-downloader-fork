@@ -365,7 +365,5 @@ def get_chat_by_stream_id(
         id=stream_id,
         diagnostics=diagnostics.summary,
     )
-    chat._capture_inspector = lambda path, summary: inspect_capture(
-        path, run_summary=summary
-    )
+    chat._capture_inspector = inspect_capture
     return chat
