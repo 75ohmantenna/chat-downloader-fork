@@ -9,6 +9,7 @@ import pytest
 
 from chat_downloader.sites.kick.constants import (
     CHAT_MESSAGE_EVENT,
+    EVENT_NAME_MAP,
     MESSAGE_DELETED_EVENT,
     PINNED_MESSAGE_DELETED_EVENT,
     POLL_DELETE_EVENT,
@@ -23,6 +24,7 @@ from chat_downloader.sites.kick.constants import (
 from chat_downloader.sites.kick.errors import KickError
 from chat_downloader.sites.kick.parsing import events
 from chat_downloader.sites.kick.parsing.events import dispatch_event
+from chat_downloader.sites.kick.parsing.public_events import PUBLIC_MESSAGE_TYPES
 from tests.kick_helpers import load_fixture, pusher_frame, raw_message
 
 
@@ -456,6 +458,12 @@ def test_optional_kick_event_integer_fields(index, field, wire_value, expected):
         assert field not in metadata
     else:
         assert metadata[field] == expected
+
+
+def test_every_mapped_event_has_exactly_one_parser():
+    parsed = set(events._PARSER_DISPATCH)
+    assert not parsed & PUBLIC_MESSAGE_TYPES
+    assert parsed | PUBLIC_MESSAGE_TYPES == set(EVENT_NAME_MAP.values())
 
 
 def test_event_parser_overflow_is_counted_and_skipped(monkeypatch, captured):

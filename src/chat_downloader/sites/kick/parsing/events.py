@@ -261,30 +261,6 @@ def dispatch_event(  # noqa: C901 — protocol, dispatch, and malformed-event ac
         return None
 
     # --- Look up the parser and run it ----------------------------------------
-    parser = _PARSER_DISPATCH.get(message_type)
-    if message_type in PUBLIC_MESSAGE_TYPES:
-
-        def parser(payload: object) -> dict[str, object]:
-            return parse_public_event(frame, payload, message_type, received_timestamp)
-
-    if parser is None:  # pragma: no cover — programming error guard
-        _record_diagnostic(record_diagnostic, "malformed_event_count")
-        _record_diagnostic(
-            record_diagnostic,
-            MALFORMED_EVENT_TYPE_DIAGNOSTIC_PREFIX + message_type,
-        )
-        capture_debug_sample(
-            "kick-malformed-event",
-            {
-                "raw": frame,
-                "message_type": message_type,
-                "reason": "no registered parser",
-            },
-            sample_limit=KICK_DEBUG_SAMPLE_LIMIT,
-        )
-        logger.debug("No parser registered for message type: %s", message_type)
-        return None
-
     try:
         raw_payload = _decode_event_data(frame.get("data"))
         payload = _normalize_compact_live_payload(
@@ -298,7 +274,12 @@ def dispatch_event(  # noqa: C901 — protocol, dispatch, and malformed-event ac
             and str(payload.get("type")) not in MESSAGE_TYPE_REMAPPING
         ):
             _record_diagnostic(record_diagnostic, "unknown_message_type_count")
-        message = parser(payload)
+        if message_type in PUBLIC_MESSAGE_TYPES:
+            message = parse_public_event(
+                frame, payload, message_type, received_timestamp
+            )
+        else:
+            message = _PARSER_DISPATCH[message_type](payload)
         if message is not None and event_name in {
             "GiftedSubscriptionsEvent",
             "App\\Events\\StreamHostedEvent",
