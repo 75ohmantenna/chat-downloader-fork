@@ -150,9 +150,11 @@ narrowing accessors such as `get_str`, `get_int`, `get_dict`, `get_list`, and
 `dict[str, Any]` when a `TypedDict` would require a large optional-field schema
 or fight incremental construction.
 
-The test caps references to the imported `Any` type in each source module.
-It includes qualified and aliased imports and quoted type expressions. Lower
-the cap when related typing work removes references.
+`make module-report` lists each use of `Any` that the staged source modules add.
+Justify a new use in a comment beside it or in the commit message. A use that
+moves with the same type expression is listed as moved and needs no new reason.
+Per-module caps used to do this. They blocked moves between modules and let a
+wider type replace a narrower one whenever the count stayed the same.
 
 **Checked by:** `tests/test_json_types_unit.py` and ty, through
 `make typecheck`.

@@ -580,6 +580,6 @@ parsing subpackages. The Kick table lists individual parsers.
 | Module size (advisory) | `scripts/report_module_changes.py`, run by `make module-report`, compares the line counts of staged source modules with HEAD and marks modules over 400 lines. It never fails because of size and exempts no module |
 | McCabe complexity | `ruff C9` rule, gate = 10; intrinsically branchy transport loops carry `# noqa: C901` with rationale |
 | 100% line coverage | `pyproject.toml [tool.coverage.report]`; enforced by `make coverage` / `make ci` |
-| Any-density ratchet | `tests/test_any_density_unit.py` counts references to the imported `Any` type, including quoted type expressions. Modules without an explicit baseline have a cap of one. Keep each cap at its current value or lower it as typing debt is paid down. |
+| New uses of `Any` | `scripts/report_module_changes.py`, run by `make module-report`, lists uses of the imported `Any` type that staged source modules add, and separately those that moved. It reads aliased, qualified and quoted types. Justify each new use; the report itself does not fail |
 
 Durable rationale: [`docs/maintenance-decisions.md`](maintenance-decisions.md).
