@@ -4,15 +4,17 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from http.cookiejar import MozillaCookieJar
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from chat_downloader.debugging import log
 from chat_downloader.sites.base import BaseChatDownloader
-from chat_downloader.sites.session import CookieSpec, build_cookie
+from chat_downloader.sites.session import build_cookie
 
 if TYPE_CHECKING:
     from chat_downloader.models import DownloaderConfig
+    from chat_downloader.sites.session import CookieSpec
 
 
 class _SiteSessionPool:
@@ -30,45 +32,11 @@ class _SiteSessionPool:
             session.clear_cookies()
         self.config.cookies = None
 
-    def set_cookie(
-        self,
-        *,
-        domain: str,
-        name: str,
-        value: str,
-        expire_time: int | None = None,
-        port: str | None = None,
-        path: str = "/",
-        secure: bool = False,
-        discard: bool = False,
-        rest: dict[str, Any] | None = None,
-    ) -> None:
+    def set_cookie(self, spec: CookieSpec) -> None:
         """Store a cookie locally and mirror it to current site sessions."""
-        cookie_rest = {} if rest is None else rest
-        spec = CookieSpec(
-            domain=domain,
-            name=name,
-            value=value,
-            expire_time=expire_time,
-            port=port,
-            path=path,
-            secure=secure,
-            discard=discard,
-            rest=cookie_rest,
-        )
         self._cookie_jar.set_cookie(build_cookie(spec))
         for session in self.sessions.values():
-            session.set_cookie_value(
-                domain=domain,
-                name=name,
-                value=value,
-                expire_time=expire_time,
-                port=port,
-                path=path,
-                secure=secure,
-                discard=discard,
-                rest=cast("dict[str, str]", cookie_rest),
-            )
+            session.set_cookie_value(**asdict(spec))
 
     def get_cookie(self, name: str, default: Any = None) -> Any:
         """Return a local or site-session cookie value."""

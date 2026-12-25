@@ -88,6 +88,49 @@ def test_downloader_cookie_state_precedes_and_propagates_to_sessions() -> None:
     assert second.get_cookie_value("sid") == "local"
 
 
+def test_downloader_cookie_attributes_reach_open_and_later_sessions() -> None:
+    calls = []
+
+    class RecordingSite(_FakeSite):
+        def set_cookie_value(self, *args, **kwargs):
+            calls.append((args, kwargs))
+            super().set_cookie_value(*args, **kwargs)
+
+    options = {
+        "expire_time": 4_000_000_000,
+        "port": "443",
+        "path": "/watch",
+        "secure": True,
+        "discard": True,
+        "rest": {"HttpOnly": "1"},
+    }
+    downloader = ChatDownloader()
+    opened = downloader.create_session(RecordingSite)
+    downloader.set_cookie_value(".example.com", "sid", "local", **options)
+    later = downloader.create_session(type("LaterSite", (_FakeSite,), {}))
+
+    assert calls == [
+        ((), {"domain": ".example.com", "name": "sid", "value": "local", **options})
+    ]
+    for site in (opened, later):
+        [cookie] = site.session.cookies
+        assert (cookie.domain, cookie.name, cookie.value) == (
+            ".example.com",
+            "sid",
+            "local",
+        )
+        assert (cookie.expires, cookie.port, cookie.path) == (
+            4_000_000_000,
+            "443",
+            "/watch",
+        )
+        assert (cookie.secure, cookie.discard) == (True, True)
+        assert cookie.get_nonstandard_attr("HttpOnly") == "1"
+
+    downloader.set_cookie_value(".example.com", "sid", "local")
+    assert calls[1][1]["rest"] == {}
+
+
 @pytest.mark.parametrize("domain", ["", ".", "localhost", " example.com"])
 def test_downloader_cookie_rejects_invalid_domain(domain: str) -> None:
     with pytest.raises(InvalidParameter, match="Invalid cookie domain"):

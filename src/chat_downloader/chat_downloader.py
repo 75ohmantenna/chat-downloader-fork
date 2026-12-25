@@ -24,6 +24,7 @@ from .runtime.config_guards import check_proxy_cookie_safety
 from .runtime.runner import RunResult, execute_run
 from .runtime.session_lifecycle import _SiteSessionPool
 from .runtime.site_dispatch import dispatch_chat
+from .sites.session import CookieSpec
 
 # Module-level sentinel defaults for get_chat() keyword arguments.
 # Using module-level singletons avoids the B008 lint warning about
@@ -127,15 +128,18 @@ class ChatDownloader:
         Mirrors BaseChatDownloader.set_cookie_value, including before session creation.
         """
         self._session_pool.set_cookie(
-            domain=domain,
-            name=name,
-            value=value,
-            expire_time=expire_time,
-            port=port,
-            path=path,
-            secure=secure,
-            discard=discard,
-            rest=rest,
+            CookieSpec(
+                domain=domain,
+                name=name,
+                value=value,
+                expire_time=expire_time,
+                port=port,
+                path=path,
+                secure=secure,
+                discard=discard,
+                # A site class that overrides set_cookie_value always gets a dict.
+                rest={} if rest is None else rest,
+            )
         )
 
     def get_cookie_value(self, name: str, default: Any = None) -> Any:
