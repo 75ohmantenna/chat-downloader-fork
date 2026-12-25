@@ -571,9 +571,10 @@ from an environment with an older trust store.
 [`AGENTS.md`](../AGENTS.md) defines the binding rules;
 [`architecture.md`](architecture.md) lists the enforced layer, API, size,
 complexity, typing, coverage, and inventory checks. Treat them as change
-detectors, not substitutes for design judgment. Rationale and reopen criteria
-for non-obvious choices live in
-[`maintenance-decisions.md`](maintenance-decisions.md).
+detectors, not substitutes for design judgment.
+[`maintenance-decisions.md`](maintenance-decisions.md) gives the rationale for
+non-obvious choices. It separates the behavior to protect from the design,
+which can be simplified.
 
 Keep detailed diagnostic CLI scenario matrices in-process, restoring logger
 state and asserting return codes, stdout, stderr, and content-free errors.
@@ -642,7 +643,7 @@ specific assertions; review narrative claims against code as well.
 | Site integration guide | Provider flow, fragility points, drift workflow, open provider watch items |
 | `docs/architecture.md` | Module ownership and dependency rules |
 | `docs/capability-inventory.md` | Behavior-preservation checklist |
-| `docs/maintenance-decisions.md` | Current design rationale and reopen criteria |
+| `docs/maintenance-decisions.md` | Current design rationale and the behavior it protects |
 | `CHANGELOG.md` | User-observable and release-relevant changes |
 | `AGENTS.md` / nested `AGENTS.md` | Binding agent workflow constraints |
 

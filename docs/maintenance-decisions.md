@@ -1,15 +1,29 @@
 # Maintenance Decisions
 
 Current rationale for architectural choices that are not obvious from the code
-alone. These are constraints with reopen criteria, not a chronological work
-log. Git and `CHANGELOG.md` preserve implementation history; source and tests
-are authoritative for metrics.
+alone, not a chronological work log. Git and `CHANGELOG.md` preserve
+implementation history.
+
+## How to use these entries
+
+Protect the behavior an entry describes. Output integrity, cancellation, retry
+bounds, fail-closed checks, import boundaries and pagination must keep working,
+and the tests named under "Checked by" cover them.
+
+The design that provides the behavior can change. Replace it with a simpler one
+when tests through the real callers show the same behavior, and explain why in
+the commit and in the entry. Module paths say where the code is today, not where
+it has to stay. A "Revisit when" line, a caller count or a module's size suggests
+when a change may pay off. None of them has to occur first.
+
+Evidence sections record what was observed. Correct or replace them only with
+new recordings or measurements.
 
 ## Split by cohesion, not phase or size
 
-**Decision:** A module boundary must concentrate a behavior or remove coupling.
-Do not split setup, iteration, and response handling into separate phase modules
-that a reader must mentally reassemble. Pure helpers are good extraction
+**Decision:** A module boundary should concentrate a behavior or remove coupling.
+Avoid splitting setup, iteration, and response handling into separate phase
+modules that a reader must mentally reassemble. Pure helpers are good extraction
 candidates; helpers that accept an entire parent object usually belong on that
 object.
 
@@ -27,8 +41,10 @@ output shapes do not justify a shared parser when the source protocols and
 failure modes differ.
 
 Generic runtime, output, and formatting layers remain provider-neutral. Shared
-behavior belongs there only when it has a provider-independent contract and
-more than one real consumer.
+behavior belongs there when it has a provider-independent contract. A second
+consumer is good evidence of such a contract, not a requirement.
+
+**Checked by:** the import contracts in `pyproject.toml`, through `make lint`.
 
 **Revisit when:** a new provider or repeated cross-provider change shows that a
 shared abstraction would remove knowledge rather than merely move code.
@@ -40,8 +56,8 @@ event-kind and occurrence boundaries, accepted-record rollback, and atomic
 checkpoint persistence. A reproduced inconsistent boundary (`offset: null`
 with recorded events) allowed duplicate appends despite matching output hashes.
 Validate the offset, event identities, occurrence counts, and total together
-before binding a source. The module is narrowly allowlisted above 400 lines;
-separating validation from this state would obscure the append contract.
+before binding a source. Validation sits next to the state it protects so that
+the append contract can be read in one place.
 
 Parity, checkpoints, and manifests share the rules for interpreting
 [capture evidence](../GLOSSARY.md#capture-evidence) in
@@ -56,6 +72,10 @@ checkpoint verification succeeds, the manifest rechecks the complete
 files, including when publishing the checkpoint fails. Comparing those
 files with the shorter startup prefixes would reject a valid append.
 
+**Checked by:** `tests/test_capture_checkpoint_unit.py`,
+`tests/test_capture_evidence_unit.py` and
+`tests/test_capture_manifest_unit.py`.
+
 **Revisit when:** checkpoint validation has an independent consumer or a new
 ownership boundary removes coupling without splitting its integrity checks.
 
@@ -63,10 +83,11 @@ ownership boundary removes coupling without splitting its integrity checks.
 
 **Decision:** `sites/kick/clip_service.py` owns web and mobile clip-contract
 validation, cross-endpoint evidence reconciliation, source-VOD fallback policy,
-and bounded replay assembly as one cohesive security boundary. It is
-intentionally allowlisted above 400 lines rather than split into temporal
-lookup and response phases whose ordering would hide when identity and bounds
-must fail closed.
+and bounded replay assembly. The lookup order decides when a mismatched identity
+or an interval outside its bounds must fail closed. A different layout must keep
+that order visible and tested.
+
+**Checked by:** `tests/test_kick_clip_service_unit.py`.
 
 **Revisit when:** a pure metadata-validation component gains another real
 consumer, or a new ownership boundary can remove state and fallback coupling.
@@ -78,8 +99,10 @@ their resource-specific status, challenge, identity, and JSON classification.
 The recorded subscriber-only VOD response demonstrates why HTTP 403 alone
 cannot identify a challenge: a validated video denial may enable public clip
 metadata fallback, while challenge documents must remain terminal. The client
-is narrowly allowlisted above 400 lines to keep that precedence and its
-diagnostics in one place.
+keeps that precedence and its diagnostics in one place.
+
+**Checked by:** `tests/test_kick_api_client_unit.py` and
+`tests/test_kick_response_integrity_unit.py`.
 
 **Revisit when:** response policy gains an independent consumer or a new
 boundary removes coupling without separating status from resource identity.
@@ -88,8 +111,11 @@ boundary removes coupling without separating status from resource identity.
 
 **Decision:** `sites/twitch/replay_service.py` owns VOD/clip metadata, bounded
 cursor pagination, edge validation, and creator identity used during replay
-parsing and badge lookup. It is narrowly allowlisted above 400 lines rather
-than split into request phases that would obscure cursor and creator-ID state.
+parsing and badge lookup. Splitting it by request phase would scatter the cursor
+and creator-ID state.
+
+**Checked by:** `tests/test_twitch_replay_service_unit.py` and
+`tests/test_twitch_vod_edge_unit.py`.
 
 **Revisit when:** creator identity or edge validation becomes a pure component
 with another real consumer, or a new boundary removes replay-loop coupling.
@@ -108,6 +134,8 @@ cursor; overdelivered pages retain all returned edges. Initial cursors and page
 sizes remain operation-specific inputs. Tests exercise the existing discovery
 functions through the injected GraphQL transport rather than the iterator.
 
+**Checked by:** `tests/test_twitch_discovery_unit.py`.
+
 **Revisit when:** an actual discovery protocol change requires different quota
 or continuation semantics. Do not generalize this iterator across providers
 based only on similar response shapes.
@@ -124,6 +152,9 @@ The test caps references to the imported `Any` type in each source module.
 It includes qualified and aliased imports and quoted type expressions. Lower
 the cap when related typing work removes references.
 
+**Checked by:** `tests/test_json_types_unit.py` and ty, through
+`make typecheck`.
+
 **Revisit when:** a stable output schema or a low-boilerplate typed accumulator
 can replace an existing heterogeneous boundary.
 
@@ -138,6 +169,8 @@ reward artificial tests or broad exclusions.
 Coverage pragmas are limited to defensive or unreachable branches and require
 an inline reason.
 
+**Checked by:** `tests/test_coverage_config_unit.py` and `make coverage`.
+
 **Revisit when:** meaningful branch gaps accumulate or the test architecture
 can cover the remaining paths without implementation-shaped tests.
 
@@ -151,8 +184,13 @@ profile fields and locale settings without accessing loop state.
 Downloader-independent timing, filter, URL, and state helpers remain in
 `continuation_helpers.py`.
 
-The loop is intentionally allowlisted above 400 lines. Its integration tests
-must exercise the assembled path, not only isolated helper stages.
+Its integration tests must exercise the assembled path, not only isolated helper
+stages.
+
+**Checked by:** `tests/test_youtube_continuation_loop_unit.py`,
+`tests/test_youtube_continuation_guards_unit.py`,
+`tests/test_youtube_replay_recovery_unit.py` and
+`tests/test_youtube_replay_page_recovery_unit.py`.
 
 **Revisit when:** a genuinely independent behavior emerges that does not need
 the loop's state or downloader/session ownership.
@@ -164,6 +202,8 @@ response. They look for append commands before reload commands, then legacy
 list responses. A candidate supplies the page when its endpoint parser finds
 videos or a next token. Reading tokens separately from fallback pages let the
 iterator advance while silently skipping their videos.
+
+**Checked by:** `tests/test_youtube_discovery_unit.py`.
 
 **Revisit when:** a captured response establishes that a listing must combine
 multiple command targets or choose among them using explicit target identity.
@@ -191,7 +231,7 @@ concrete Pusher parent. The public owner configures negotiated protocol
 transports through construction, including each endpoint's proxy and origin.
 Every Pusher or Centrifugo transport requires an endpoint URL. The package keeps
 no compiled Pusher key and does not scan Kick's scripts for one, because
-negotiation supplies the key for each connection.
+negotiation supplies the key for each connection. Keep both removed.
 
 Injected transports use the same cancellation owner as production. Setup retains
 HTTP client ownership until its reader starts successfully, and checks
@@ -210,10 +250,16 @@ loops.
 
 Kick's low-level WebSocket module also owns pre-payload frame/fragment
 reservations and installation of the bounded dependency frame buffer.
-It is narrowly allowlisted above 400 lines so the reservation hook, real socket
-construction, and receive/close contract remain visible together. The supported
+Keeping the reservation hook, real socket construction, and receive/close
+contract together shows that limits apply before allocation. The supported
 dependency floor is websocket-client 1.9.2, whose framing/timeout behavior is
 covered by the transport composition regressions.
+
+**Checked by:** `tests/test_twitch_cancellation_unit.py`,
+`tests/test_kick_live_service_unit.py`,
+`tests/test_kick_public_realtime_unit.py`,
+`tests/test_kick_websocket_transport_unit.py` and
+`tests/test_kick_resource_limits_unit.py`.
 
 **Revisit when:** a live source needs a different stop or close order, or
 sharing that sequence would require provider-specific policy.
@@ -258,6 +304,10 @@ selected JSONL/TXT pair after alias selection. The manifest checks its path
 against settled destinations at binding and the full selection at activation.
 Report publication rechecks separation against the observed artifacts.
 
+**Checked by:** `tests/test_output_file_safety_unit.py`,
+`tests/test_output_template_unit.py` and
+`tests/test_output_activation_unit.py`.
+
 **Revisit when:** output targets grow beyond local files or a writer backend
 provides a stronger destination-identity contract.
 
@@ -265,11 +315,10 @@ provides a stronger destination-identity contract.
 
 **Decision:** `output/capture_parity.py` owns the provider-neutral streaming
 relationship among opened artifact identity, JSONL validity, physical newline
-style, formatted-message deduplication, rendering, and TXT alignment. It is
-narrowly allowlisted above 400 lines because splitting those coupled checks by
-scan phase would make comparison completeness and first-mismatch positions
-implicit. Privacy-safe argument parsing and summary rendering remain in the
-separate `scripts/audit_capture_parity.py` command layer.
+style, formatted-message deduplication, rendering, and TXT alignment. Splitting
+those coupled checks by scan phase would make comparison completeness and
+first-mismatch positions implicit. Privacy-safe argument parsing and summary
+rendering remain in the separate `scripts/audit_capture_parity.py` command layer.
 
 Automatic verification supplies recorded file identities, the writers'
 accepted-byte digests, and any verified checkpoint prefix. The parity module
@@ -277,6 +326,9 @@ checks identities on the open descriptors, hashes the same bytes it compares,
 and rechecks paths at the end. Unopened destinations with no checkpoint
 artifact must stay absent. The offline command audits the pair supplied by
 the caller.
+
+**Checked by:** `tests/test_capture_parity_audit_unit.py` and
+`tests/test_capture_checkpoint_unit.py`.
 
 **Revisit when:** input reading or semantic comparison gains an independent
 production consumer with a contract that removes shared alignment state.
@@ -290,31 +342,35 @@ inspectors share this contract. Each provider defines its record checks and
 reconciles its own counters. Kick and Twitch also share bounded, exactly-one
 debug-summary framing and duplicate-key-safe literal decoding in the same
 input module. Literal summaries remain separate from strict JSONL validation
-and provider-specific accounting.
+and provider-specific accounting. The MCP archive scan reuses the line decoder
+and reads its pinned files itself.
 
 The parity auditor retains its own artifact identity and JSONL policy. Sharing
 its decoder would change that contract rather than remove duplicate knowledge.
 Reader tests use real temporary files and cover continuation and resource
 closure; each provider retains a composition test through its inspector.
 
-**Revisit when:** another capture consumer needs this same strict contract.
+**Checked by:** `tests/test_capture_reader_unit.py` and
+`tests/test_mcp_archive_scan_unit.py`.
+
+**Revisit when:** a consumer needs different rules for a valid capture line.
 
 ## Share Kick capture inspection with its offline command
 
 **Decision:** `sites/kick/capture_inspection.py` owns Kick record validation
 and live/replay counter reconciliation. The offline command and automatic live
-verification use the same content-free report. The module remains allowlisted
-above 400 lines because the live and replay ledgers depend on the same
-inspection results. The command layer handles arguments and exit codes.
+verification use the same content-free report. The live and replay ledgers
+depend on the same inspection results. The command layer handles arguments and
+exit codes.
 
 Kick and Twitch both check nonempty message IDs across the entire capture
-and compare consecutive valid source timestamps. These two consumers justify
-sharing the pass in `sites/_capture_records.py`, including the temporary SQLite
-table, physical line counts and first findings. Both inspectors also check
-lists of emotes and their inclusive code point ranges. The shared module
-validates their shape, bounds the indices before conversion, and checks the
-text at every location. Each provider chooses the allowed text from its
-emote metadata, which records need IDs, and the order and names of findings.
+and compare consecutive valid source timestamps. They share that pass in
+`sites/_capture_records.py`, including the temporary SQLite table, physical line
+counts and first findings. Both inspectors also check lists of emotes and their
+inclusive code point ranges. The shared module validates their shape, bounds the
+indices before conversion, and checks the text at every location. Each provider
+chooses the allowed text from its emote metadata, which records need IDs, and
+the order and names of findings.
 Kick also checks emotes in replies. YouTube checks IDs only for text message
 additions and retains its own timing and membership rules.
 
@@ -322,6 +378,10 @@ Generic runtime passes run counts, provider diagnostics, and deadline accounting
 to an inspector attached by the owning provider. It does not import a concrete
 provider. Kick replay remains offline because appended archives require the
 ledger from every resumed run, not just the current run's counters.
+
+**Checked by:** `tests/test_kick_capture_inspection_unit.py`,
+`tests/test_kick_capture_verification_unit.py` and
+`tests/test_capture_records_unit.py`.
 
 **Revisit when:** an independent integrity check gains a second production
 consumer, or replay checkpoints retain enough ledger history for automatic
@@ -367,6 +427,11 @@ Neither module accepts its whole owning downloader or a protocol that
 redeclares it. Provider-specific authentication checks and retry policy remain
 with the provider and `BaseChatDownloader`.
 
+**Checked by:** `tests/test_runner_unit.py`,
+`tests/test_interrupt_accounting_unit.py`,
+`tests/test_capture_manifest_unit.py` and
+`tests/test_session_lifecycle_unit.py`.
+
 **Revisit when:** a second production caller requires an existing internal
 stage independently, or a new session implementation demonstrates a real seam
 that cannot be expressed by the current internal adapter factory.
@@ -408,6 +473,10 @@ pagination now covers both recovery paths; budget exhaustion and retrieval
 failures are recorded for inspection. A curated dense-page fixture preserves
 page order, timestamps and cursors with replaced identities and text.
 
+**Checked by:** `tests/test_kick_history_unit.py`,
+`tests/test_kick_history_recovery_unit.py` and
+`tests/test_kick_replay_service_unit.py`.
+
 ## Keep optional console compaction separate from capture output
 
 **Decision:** `RunConfig.compact_console` defaults to false and applies only to
@@ -426,6 +495,8 @@ identical payload somewhere in the capture. This is evidence for an optional
 console view, not permission to discard provider events from an archive.
 Prediction text summaries expose observed question, state and vote fields;
 resolved winner labels require an explicit, unique outcome identity.
+
+**Checked by:** `tests/test_compact_console_unit.py`.
 
 ## Keep YouTube chat client IDs out of source timing
 
@@ -446,3 +517,5 @@ The `initial_batch_received_timestamp_fallback_count` diagnostic reports that
 backlog instead. The curated `youtube-DxgDeW-gIcU-web-gift.json` fixture keeps
 the web gift shape with placeholder identity and a synthetic time-bearing
 client ID.
+
+**Checked by:** `tests/test_youtube_live_timing_unit.py`.

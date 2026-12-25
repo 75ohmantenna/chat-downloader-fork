@@ -2,7 +2,7 @@
 
 High-level guide to `chat_downloader`'s module layout and layer contracts.
 For day-to-day development conventions see [`AGENTS.md`](../AGENTS.md);
-for deferred refactor decisions see
+for design rationale see
 [`docs/maintenance-decisions.md`](maintenance-decisions.md).
 For behavior-preservation coverage see
 [`docs/capability-inventory.md`](capability-inventory.md).

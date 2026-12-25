@@ -16,11 +16,12 @@ Scope: `src/chat_downloader/sites/kick/`.
 - Preserve offline-channel chat, preloaded-history/current-pin ordering,
   reconnect backfill, and chronological VOD/clip output unless focused
   regression tests document a behavior change.
-- Keep endpoint status classification in `api_client.py`, transport construction
+- Endpoint status classification is in `api_client.py`, transport construction
   in `http_session.py`, anonymous connection negotiation in
   `realtime_connection.py`, and public-feed orchestration in
-  `public_transport.py`. Build Pusher and Centrifugo transports from negotiated
-  endpoints; do not add a compiled Pusher key or scan Kick pages for one.
+  `public_transport.py`. These are the current locations, not requirements.
+- Build Pusher and Centrifugo transports from negotiated endpoints. Do not add a
+  compiled Pusher key or scan Kick pages for one.
 - Run focused checks after edits: `uv run pytest -q tests/test_kick_*`.
 
 Canonical references:

@@ -49,8 +49,9 @@ large refactors, parser reshaping, or tooling changes.
 - Do not weaken spelling, coverage, import-linter, Any-density, module-size,
   complexity, build, smoke, or network-separation guardrails without documented
   rationale.
-- Reopen closed maintenance deferrals only with new evidence, such as a failing
-  capability or a threshold breach during feature work.
+- A simpler design may replace an existing one when tests through its callers
+  show the same behavior. See
+  [how to use the design decisions](maintenance-decisions.md#how-to-use-these-entries).
 
 YouTube, Twitch live, and Kick live `--verify_output` combine exact parity with content-free
 provider inspection from their respective `capture_inspection.py` modules. The
