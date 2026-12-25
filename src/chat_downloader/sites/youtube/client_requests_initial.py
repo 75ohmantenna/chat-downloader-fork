@@ -187,15 +187,13 @@ def _get_initial_info(  # noqa: C901 — HTTP status-code dispatch + retry loop 
                             url=url,
                             error_message=error_message,
                         )
-                        label, detail = "Retriable HTTP error", error_message
+                        label = "Retriable HTTP error"
                     else:
-                        label, detail = (
-                            "Server error",
-                            title or f"HTTP {response.status_code}",
-                        )
+                        label = "Server error"
                     log(
                         "warning",
-                        f"{label} (attempt {attempt_number}/{max_attempts}): {detail}",
+                        f"{label} (attempt {attempt_number}/{max_attempts}): "
+                        f"{error_message}",
                     )
                     if retry_policy.can_retry(attempt_number):
                         retry_policy.wait(

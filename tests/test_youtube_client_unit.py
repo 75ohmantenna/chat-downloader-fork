@@ -471,6 +471,34 @@ def test_get_initial_info_exhausted(monkeypatch, status, text, title, fragments)
         assert fragment in str(exc_info.value)
 
 
+@pytest.mark.parametrize("title", ["Service busy", None])
+@pytest.mark.parametrize(
+    ("status", "label"),
+    [
+        (403, "Retriable HTTP error"),
+        (429, "Retriable HTTP error"),
+        (500, "Server error"),
+        (503, "Server error"),
+    ],
+)
+def test_initial_page_errors_keep_labels_and_detail(caplog, status, label, title):
+    caplog.set_level("WARNING", logger="chat_downloader")
+    page = _page(status, f"<title>{title}</title>" if title else "<html></html>")
+    detail = title or f"HTTP {status}"
+    request, calls = _sequence(page, page)
+    with pytest.raises(RetriesExceeded) as exc_info:
+        _initial(request, {"max_attempts": 2, "retry_timeout": 0})
+    assert len(calls) == 2
+    assert caplog.messages == [
+        f"{label} (attempt 1/2): {detail}",
+        f"{label} (attempt 2/2): {detail}",
+    ]
+    assert str(exc_info.value) == (
+        f"Retries exhausted after 2 attempt(s) fetching: {_WATCH_URL}. "
+        f"Last error: {detail}"
+    )
+
+
 def test_get_initial_info_raises_retries_exceeded_on_network_error() -> None:
     request, _ = _sequence(RequestsConnectionError("connection refused"))
     with pytest.raises(RequestsConnectionError):
