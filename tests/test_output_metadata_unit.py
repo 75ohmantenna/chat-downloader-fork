@@ -15,11 +15,14 @@ from chat_downloader.formatting import ItemFormatter
 from chat_downloader.models import ChatRequest
 from chat_downloader.output.capture_parity import audit_capture
 from chat_downloader.output.continuous_write import ContinuousWriter
-from chat_downloader.runtime.capture_verification import capture_paths
 from chat_downloader.runtime.chat_pipeline import configure_chat
 from chat_downloader.sites.base import BaseChatDownloader
 from chat_downloader.sites.models import Chat
 from chat_downloader.sites.youtube.extractor import YouTubeChatDownloader
+
+
+def _output_paths(chat):
+    return [artifact.path for artifact in chat._output_dispatcher.output_artifacts()]
 
 
 @pytest.fixture
@@ -351,10 +354,10 @@ def test_escaped_fields_are_resolved_before_verification_despite_pending_metadat
         SimpleNamespace(is_live_status=lambda _: False),
     )
     assert len(chat._output_dispatcher.writers) == 2
-    assert capture_paths(chat) == {
-        ".jsonl": tmp_path / "{id}.jsonl",
-        ".txt": tmp_path / "chat.txt",
-    }
+    assert _output_paths(chat) == [
+        tmp_path / "{id}.jsonl",
+        tmp_path / "chat.txt",
+    ]
     chat.close()
 
 
@@ -370,16 +373,16 @@ def test_path_observation_does_not_freeze_provisional_metadata(tmp_path):
             ),
             SimpleNamespace(is_live_status=lambda _: False),
         )
-        assert capture_paths(chat) == {
-            ".jsonl": tmp_path / "First.jsonl",
-            ".txt": tmp_path / "first.txt",
-        }
+        assert _output_paths(chat) == [
+            tmp_path / "First.jsonl",
+            tmp_path / "first.txt",
+        ]
         assert not list(tmp_path.iterdir())
         chat.title, chat.id = "Final", "final"
-        assert capture_paths(chat) == {
-            ".jsonl": tmp_path / "Final.jsonl",
-            ".txt": tmp_path / "final.txt",
-        }
+        assert _output_paths(chat) == [
+            tmp_path / "Final.jsonl",
+            tmp_path / "final.txt",
+        ]
         assert not list(tmp_path.iterdir())
         assert list(chat) == [message]
     assert {path.name for path in tmp_path.iterdir()} == {"Final.jsonl", "final.txt"}
@@ -422,22 +425,22 @@ def test_output_names_use_one_metadata_snapshot_per_pass(tmp_path):
         chat.attach_writer(
             ContinuousWriter(str(tmp_path / "{id}.jsonl"), lazy_initialise=True)
         )
-        assert capture_paths(chat) == {
-            ".txt": tmp_path / "First.txt",
-            ".jsonl": tmp_path / "first.jsonl",
-        }
-        assert capture_paths(chat) == {
-            ".txt": tmp_path / "Later.txt",
-            ".jsonl": tmp_path / "later.jsonl",
-        }
+        assert _output_paths(chat) == [
+            tmp_path / "First.txt",
+            tmp_path / "first.jsonl",
+        ]
+        assert _output_paths(chat) == [
+            tmp_path / "Later.txt",
+            tmp_path / "later.jsonl",
+        ]
 
         assert not list(tmp_path.iterdir())
         chat.title, chat.id = "Final", "final"
         assert next(chat) == message
-        assert capture_paths(chat) == {
-            ".txt": tmp_path / "Final.txt",
-            ".jsonl": tmp_path / "final.jsonl",
-        }
+        assert _output_paths(chat) == [
+            tmp_path / "Final.txt",
+            tmp_path / "final.jsonl",
+        ]
 
 
 def test_late_writer_uses_new_metadata_without_renaming_active_output(tmp_path):
@@ -453,10 +456,10 @@ def test_late_writer_uses_new_metadata_without_renaming_active_output(tmp_path):
         )
         assert next(chat) == second
         chat.title, chat.id = "Three", "three"
-        assert capture_paths(chat) == {
-            ".jsonl": tmp_path / "one.jsonl",
-            ".txt": tmp_path / "Two.txt",
-        }
+        assert _output_paths(chat) == [
+            tmp_path / "one.jsonl",
+            tmp_path / "Two.txt",
+        ]
 
     records = (tmp_path / "one.jsonl").read_text().splitlines()
     assert [json.loads(record) for record in records] == [first, second]

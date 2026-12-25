@@ -19,7 +19,7 @@ from chat_downloader.models import ChatRequest
 from chat_downloader.runtime import capture_checkpoint as checkpoints
 from chat_downloader.runtime.capture_checkpoint import CaptureCheckpoint, _atomic_json
 from chat_downloader.runtime.capture_replay_order import ordered_initial_preroll
-from chat_downloader.runtime.capture_verification import capture_paths, verify_capture
+from chat_downloader.runtime.capture_verification import verify_capture
 from chat_downloader.runtime.chat_pipeline import configure_chat
 from chat_downloader.runtime.cli_bridge import categorize_parameters
 from chat_downloader.runtime.runner import execute_run
@@ -1231,7 +1231,7 @@ def test_verification_rejects_aliased_paths_without_writing(tmp_path, attached, 
     os.link(first, second)
     if attached:
         with pytest.raises(ValueError, match="distinct"):
-            capture_paths(chat)
+            verify_capture(chat)
         chat.close()
     else:
         assert not execute_run(Downloader, **params).success

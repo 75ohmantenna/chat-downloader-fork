@@ -58,16 +58,12 @@ def bind_verification(chat: Chat) -> None:
 
 
 def _capture_pair(chat: Chat) -> dict[str, _OutputArtifact]:
+    """Resolve a distinct pair before output starts and after it closes."""
     dispatcher = chat._output_dispatcher
     outputs = dispatcher.output_artifacts() if dispatcher is not None else []
     paths = [artifact.path for artifact in outputs]
     _require_verification_pair(paths)
     return {artifact.path.suffix.lower(): artifact for artifact in outputs}
-
-
-def capture_paths(chat: Chat) -> dict[str, Path]:
-    """Resolve a distinct pair before output starts and after it closes."""
-    return {suffix: artifact.path for suffix, artifact in _capture_pair(chat).items()}
 
 
 def verify_capture(
