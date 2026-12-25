@@ -1131,13 +1131,12 @@ def test_update_badge_info_skips_malformed_badge_and_keeps_others():
         ]
     ]
 
-    def download(_session_post, query, client_id=None):
+    def download(query):
         items = badges if query[0]["operationName"] == "ChatList_Badges" else []
         return [{"data": {"badges": items, "user": None}}]
 
     badge_info = {}
     badge_client.update_badge_info(
-        session_post=Mock(),
         channel="example",
         download_gql_func=download,
         badge_info=badge_info,

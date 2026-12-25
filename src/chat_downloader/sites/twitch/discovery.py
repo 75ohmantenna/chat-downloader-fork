@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
     from chat_downloader.utils.json_types import JSONAny, JSONDict, JSONList
 
-    from ._protocols import _DownloadGQL, _SessionPost
+    from ._protocols import _DownloadGQL
 
 
 def _iter_discovery_edges(
@@ -64,7 +64,6 @@ def _iter_discovery_edges(
 
 
 def get_user_clips(
-    session_post: _SessionPost,
     download_gql_func: _DownloadGQL,
     username: str,
     limit: int = 100,
@@ -85,7 +84,7 @@ def get_user_clips(
                 },
             },
         ]
-        info = download_gql_func(session_post, query)
+        info = download_gql_func(query)
         if not info:
             return None
         clips: JSONDict | None = multi_get(info, 0, "data", "user", "clips")
@@ -140,7 +139,6 @@ def _extract_user_videos(
 
 
 def get_user_videos(
-    session_post: _SessionPost,
     download_gql_func: _DownloadGQL,
     username: str,
     limit: int | None = None,
@@ -152,7 +150,7 @@ def get_user_videos(
 
     def fetch_page(cursor: str | None, num_to_get: int) -> JSONDict | None:
         query = _build_user_videos_query(username, num_to_get, video_type, sort, cursor)
-        info = download_gql_func(session_post, query)
+        info = download_gql_func(query)
         return _extract_user_videos(info, username)
 
     for edge in _iter_discovery_edges(
@@ -171,7 +169,6 @@ def get_user_videos(
 
 
 def get_top_livestreams(
-    session_post: _SessionPost,
     download_gql_func: _DownloadGQL,
     limit: int = 30,
 ) -> Generator[dict[str, Any], None, None]:
@@ -193,7 +190,7 @@ def get_top_livestreams(
             },
         ]
 
-        info = download_gql_func(session_post, query)
+        info = download_gql_func(query)
         streams_info: JSONDict | None = multi_get(info, 0, "data", "streams")
         if not streams_info:
             log(

@@ -321,7 +321,7 @@ def test_vod_retries_the_current_page_after_advancing(downloader):
     )
     messages = _run(downloader, fetch, request)
     assert [message["message_id"] for message in messages] == ["first", "second"]
-    assert [call.args[3] for call in fetch.call_args_list] == [None, "A", "A"]
+    assert [call.args[2] for call in fetch.call_args_list] == [None, "A", "A"]
     downloader.retry.assert_called_once_with(1, error=error, request=request)
 
 
@@ -566,7 +566,7 @@ def test_replay_retries_empty_page_without_losing_cursor_progress(downloader):
     diagnostics: dict[str, object] = {}
     result = _run(downloader, fetch, diagnostics=diagnostics)
     assert [item["message_id"] for item in result] == ["first", "second"]
-    assert [call.args[3] for call in fetch.call_args_list] == [None, "a", "a", "b"]
+    assert [call.args[2] for call in fetch.call_args_list] == [None, "a", "a", "b"]
     assert "termination_reason" not in diagnostics
 
 
@@ -667,7 +667,7 @@ def test_timed_replay_stops_before_filtered_page_advances(
         }
     )
 
-    def fetch_page(_post, _download, _vod_id, cursor, _content_offset):
+    def fetch_page(_download, _vod_id, cursor, _content_offset):
         if cursor is None:
             entered.set()
             assert release.wait(timeout=2)
@@ -844,11 +844,9 @@ def test_missing_comments_mid_pagination_is_retryable(downloader):
         ],
         [{"data": {"video": {"comments": None}}}],
     ]
-    get_chat_messages_by_vod_id(None, downloader._download_gql, "123", None, 0)
+    get_chat_messages_by_vod_id(downloader._download_gql, "123", None, 0)
     with pytest.raises(ParsingError, match="comments disappeared"):
-        get_chat_messages_by_vod_id(
-            None, downloader._download_gql, "123", "cursor-1", 0
-        )
+        get_chat_messages_by_vod_id(downloader._download_gql, "123", "cursor-1", 0)
 
 
 def test_missing_comments_after_first_page_marks_replay_incomplete(downloader):
@@ -921,9 +919,7 @@ def test_missing_video_mid_pagination_raises(downloader, fallback):
     else:
         downloader._download_gql.return_value = [{"data": {"video": None}}]
     with pytest.raises(ParsingError, match="disappeared"):
-        get_chat_messages_by_vod_id(
-            None, downloader._download_gql, "123", "cursor-1", 0
-        )
+        get_chat_messages_by_vod_id(downloader._download_gql, "123", "cursor-1", 0)
 
 
 def test_checkpoint_limit_at_zero_avoids_fetching_next_twitch_page(

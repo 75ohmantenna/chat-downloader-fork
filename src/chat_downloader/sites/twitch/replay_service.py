@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from chat_downloader.models import ChatRequest
     from chat_downloader.utils.json_types import JSONDict, JSONList
 
+    from ._protocols import _DownloadGQL
     from ._replay_vod_loop import _VodLoopPlan
     from .extractor import TwitchChatDownloader
     from .types import BadgeSet
@@ -60,8 +61,7 @@ class _FetchMessages(Protocol):
 
     def __call__(
         self,
-        session_post: object,
-        download_gql_func: Callable[[JSONList], JSONList],
+        download_gql_func: _DownloadGQL,
         vod_id: str,
         cursor: str | None,
         content_offset_seconds: float | None,
@@ -221,7 +221,6 @@ def iter_vod_chat_messages(  # noqa: C901 — cursor-advance guard, first-iterat
 
     def fetch_page() -> tuple[JSONDict | None, JSONDict | None]:
         return fetch_messages(
-            downloader._session_post,
             downloader._download_gql,
             vod_id,
             cursor or None,

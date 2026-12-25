@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from chat_downloader.errors import SiteError
@@ -100,16 +101,12 @@ class TwitchChatDownloader(BaseChatDownloader):
                 self.badge_cache.channel_badges.pop(
                     next(iter(self.badge_cache.channel_badges))
                 )
-        badge_kwargs = self._client_id_kwargs()
-        if effective_channel_id:
-            badge_kwargs["channel_id"] = effective_channel_id
         update_badge_info(
-            self._session_post,
             channel,
-            _download_gql,
+            partial(_download_gql, self._session_post, **self._client_id_kwargs()),
             self.badge_cache.global_badges,
             self.badge_cache.channel_badges,
-            **badge_kwargs,
+            channel_id=effective_channel_id,
         )
 
     def _gql_auth_token(self) -> str | None:

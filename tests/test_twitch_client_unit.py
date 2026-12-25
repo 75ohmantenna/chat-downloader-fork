@@ -239,7 +239,7 @@ def test_update_badge_info_merges_global_and_channel_badges() -> None:
         "GlobalBadges": badge("moderator", "1", "", "Mod"),
     }
 
-    def download(_session_post, ops, client_id=None):
+    def download(_ops):
         return [
             {
                 "data": {
@@ -252,25 +252,19 @@ def test_update_badge_info_merges_global_and_channel_badges() -> None:
     download_gql_func = Mock(side_effect=download)
 
     update_badge_info(
-        session_post=lambda *a, **k: None,
         channel="xenova",
         download_gql_func=download_gql_func,
         badge_info=badge_info,
         subscriber_badge_info=subscriber_badge_info,
-        client_id="custom-client",
     )
 
-    assert [call.kwargs["client_id"] for call in download_gql_func.call_args_list] == [
-        "custom-client",
-        "custom-client",
-    ]
+    assert download_gql_func.call_count == 2
     assert badge_info[("moderator", "1")]["title"] == "Mod"
     assert subscriber_badge_info["123"][("subscriber", "12")]["title"] == "Sub"
 
 
 def test_get_user_videos_raises_user_not_found_on_empty_user_id() -> None:
     gen = get_user_videos(
-        session_post=Mock(),
         download_gql_func=Mock(
             return_value=[{"data": {"user": {"id": "", "videos": None}}}]
         ),
@@ -294,7 +288,6 @@ def test_get_chat_messages_by_vod_id_selects_cursor_or_offset(cursor, offset, ex
     expected_page = {"edges": [], "pageInfo": {"hasNextPage": False}}
     download = Mock(return_value=[{"data": {"video": {"comments": expected_page}}}])
     comments, info = get_chat_messages_by_vod_id(
-        session_post=Mock(),
         download_gql_func=download,
         vod_id="vod123",
         cursor=cursor,
@@ -320,7 +313,6 @@ def test_get_chat_messages_by_vod_id_selects_cursor_or_offset(cursor, offset, ex
 def test_badge_errors_degrade_only_for_expected_exceptions(exc, expected, caplog):
     with pytest.raises(expected) if expected else nullcontext():
         update_badge_info(
-            session_post=Mock(),
             channel="testchan",
             download_gql_func=Mock(side_effect=exc),
             badge_info={},

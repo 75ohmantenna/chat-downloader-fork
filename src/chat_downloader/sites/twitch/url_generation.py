@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import math
+from functools import partial
 from typing import TYPE_CHECKING
 
 from .constants import TWITCH_HOME, TWITCH_VIDEOS
@@ -32,11 +33,8 @@ def generate_urls(
         math.ceil(clip_limit / livestream_limit) if livestream_limit > 0 else clip_limit
     )
 
-    livestreams = get_top_livestreams(
-        downloader._session_post,
-        _download_gql,
-        livestream_limit,
-    )
+    download_gql_func = partial(_download_gql, downloader._session_post)
+    livestreams = get_top_livestreams(download_gql_func, livestream_limit)
     for livestream in livestreams:
         broadcaster = _parse_user(livestream.get("broadcaster"))
         name = broadcaster.get("name")
@@ -46,8 +44,7 @@ def generate_urls(
         yield f"{TWITCH_HOME}/{name}"
 
         for vod in get_user_videos(
-            downloader._session_post,
-            _download_gql,
+            download_gql_func,
             name,
             num_vods,
         ):
@@ -56,8 +53,7 @@ def generate_urls(
                 yield f"{TWITCH_VIDEOS}/{vod_id}"
 
         for clip in get_user_clips(
-            downloader._session_post,
-            _download_gql,
+            download_gql_func,
             name,
             num_clips,
         ):

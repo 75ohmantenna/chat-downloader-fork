@@ -23,9 +23,8 @@ def _video_payload(comments, **metadata):
     return [{"data": {"video": {"comments": comments, **metadata}}}]
 
 
-def _replay(download, *, cursor=None, offset=0, session_post=None):
+def _replay(download, *, cursor=None, offset=0):
     return get_chat_messages_by_vod_id(
-        session_post=session_post,
         download_gql_func=download,
         vod_id="123",
         cursor=cursor,
@@ -143,7 +142,6 @@ def test_replay_fallback_composes_persisted_and_full_document_requests() -> None
     )
     comments, _info = _replay(
         partial(_download_gql, session_post),
-        session_post=session_post,
         cursor="legacy-cursor",
         offset=4.5,
     )

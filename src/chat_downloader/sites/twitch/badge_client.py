@@ -20,7 +20,7 @@ from .types import _BADGE_CHANNEL_LIMIT
 if TYPE_CHECKING:
     from chat_downloader.utils.json_types import JSONDict, JSONList
 
-    from ._protocols import _DownloadGQL, _SessionPost
+    from ._protocols import _DownloadGQL
 
 
 class _BadgeShapeError(ParsingError):
@@ -92,13 +92,11 @@ def _store_response_collections(
 
 
 def update_badge_info(
-    session_post: _SessionPost,
     channel: str,
     download_gql_func: _DownloadGQL,
     badge_info: dict[tuple[str, str], JSONDict],
     subscriber_badge_info: dict[str, dict[tuple[str, str], JSONDict]],
     channel_id: str | None = None,
-    client_id: str | None = None,
 ) -> None:
     """Update badge caches, keeping handled channel and global failures separate."""
     refreshed_globals: dict[tuple[str, str], JSONDict] = {}
@@ -107,12 +105,10 @@ def update_badge_info(
         try:
             if source_name == "channel":
                 data, forced_channel_id = _download_channel_badges(
-                    session_post, channel, channel_id, download_gql_func, client_id
+                    channel, channel_id, download_gql_func
                 )
             else:
-                data, forced_channel_id = _download_global_badges(
-                    session_post, download_gql_func, client_id
-                )
+                data, forced_channel_id = _download_global_badges(download_gql_func)
         except (
             RequestException,
             JSONDecodeError,
@@ -139,11 +135,9 @@ def update_badge_info(
 
 
 def _download_channel_badges(
-    session_post: _SessionPost,
     channel: str,
     channel_id: str | None,
     download_gql_func: _DownloadGQL,
-    client_id: str | None,
 ) -> tuple[JSONDict, str | None]:
     """Fetch channel badges, falling back to the current ID-based operation."""
     query: JSONList = [
@@ -153,9 +147,7 @@ def _download_channel_badges(
         }
     ]
     try:
-        data = _get_response_data(
-            download_gql_func(session_post, query, client_id=client_id)
-        )
+        data = _get_response_data(download_gql_func(query))
     except _PersistedQueryUnavailable:
         if not channel_id:
             raise
@@ -165,34 +157,22 @@ def _download_channel_badges(
                 "variables": {"userID": channel_id},
             }
         ]
-        data = _get_response_data(
-            download_gql_func(session_post, query, client_id=client_id)
-        )
+        data = _get_response_data(download_gql_func(query))
         return data, channel_id
     return data, None
 
 
 def _download_global_badges(
-    session_post: _SessionPost,
     download_gql_func: _DownloadGQL,
-    client_id: str | None,
 ) -> tuple[JSONDict, str | None]:
     """Fetch global badges, falling back to the current mobile hash."""
     try:
         data = _get_response_data(
-            download_gql_func(
-                session_post,
-                [{"operationName": "GlobalBadges"}],
-                client_id=client_id,
-            )
+            download_gql_func([{"operationName": "GlobalBadges"}])
         )
     except _PersistedQueryUnavailable:
         data = _get_response_data(
-            download_gql_func(
-                session_post,
-                [{"operationName": "GlobalBadgesMobile"}],
-                client_id=client_id,
-            )
+            download_gql_func([{"operationName": "GlobalBadgesMobile"}])
         )
         return data, ""
     return data, None

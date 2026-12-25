@@ -71,9 +71,7 @@ def _mobile_cycle(channel_badges, global_badges):
 def _refresh(download, global_cache=None, channel_cache=None, **kwargs):
     global_cache = {} if global_cache is None else global_cache
     channel_cache = {} if channel_cache is None else channel_cache
-    update_badge_info(
-        object(), "caseoh_", download, global_cache, channel_cache, **kwargs
-    )
+    update_badge_info("caseoh_", download, global_cache, channel_cache, **kwargs)
     return global_cache, channel_cache
 
 
@@ -91,10 +89,8 @@ def test_badge_refresh_falls_back_independently_and_normalizes_mobile_shapes(mal
         )
     )
     download = Mock(side_effect=_mobile_cycle(channel_badges, global_badges))
-    global_cache, channel_cache = _refresh(
-        download, channel_id="123", client_id="client-id"
-    )
-    assert [call.args[1][0] for call in download.call_args_list] == [
+    global_cache, channel_cache = _refresh(download, channel_id="123")
+    assert [call.args[0][0] for call in download.call_args_list] == [
         {"operationName": "ChatList_Badges", "variables": {"channelLogin": "caseoh_"}},
         {"operationName": "BroadcastBadges", "variables": {"userID": "123"}},
         {"operationName": "GlobalBadges"},
@@ -145,7 +141,7 @@ def test_badge_source_failure_is_isolated_without_fallback(source, failure, chan
     )
     download = Mock(side_effect=replies)
     global_cache, channel_cache = _refresh(download, channel_id=channel_id)
-    assert [call.args[1][0]["operationName"] for call in download.call_args_list] == [
+    assert [call.args[0][0]["operationName"] for call in download.call_args_list] == [
         "ChatList_Badges",
         "GlobalBadges",
     ]

@@ -10,7 +10,6 @@ import pytest
 
 from chat_downloader.errors import ParsingError
 from chat_downloader.sites.twitch import discovery, url_generation
-from chat_downloader.sites.twitch.graphql_client import _download_gql
 
 
 def _page(kind, edges, more=False):
@@ -25,10 +24,8 @@ def _page(kind, edges, more=False):
 
 def _discover(kind, download, limit):
     if kind == "streams":
-        return discovery.get_top_livestreams(Mock(), download, limit=limit)
-    return getattr(discovery, f"get_user_{kind}")(
-        Mock(), download, "streamer", limit=limit
-    )
+        return discovery.get_top_livestreams(download, limit=limit)
+    return getattr(discovery, f"get_user_{kind}")(download, "streamer", limit=limit)
 
 
 def _edge(node, cursor="cursor-1"):
@@ -133,11 +130,11 @@ def _mapped_fields(common, fields):
 def test_discovery_remaps_fields(kind, node, expected):
     download = Mock(return_value=_page(kind, [_edge(node)]))
     if kind == "clips":
-        result = list(discovery.get_user_clips(Mock(), download, "streamer", limit=1))
-        assert download.call_args.args[1][0]["operationName"] == "ClipsCards__User"
+        result = list(discovery.get_user_clips(download, "streamer", limit=1))
+        assert download.call_args.args[0][0]["operationName"] == "ClipsCards__User"
     else:
-        result = list(discovery.get_top_livestreams(Mock(), download, limit=1))
-        assert download.call_args.args[1][0]["operationName"] == "BrowsePage_Popular"
+        result = list(discovery.get_top_livestreams(download, limit=1))
+        assert download.call_args.args[0][0]["operationName"] == "BrowsePage_Popular"
     assert result == [expected]
     download.assert_called_once()
 
@@ -148,9 +145,9 @@ def test_stream_discovery_accounts_for_returned_edges_on_short_pages():
     download = Mock(
         side_effect=[_page("streams", first, True), _page("streams", second, True)]
     )
-    result = list(discovery.get_top_livestreams(Mock(), download, limit=31))
+    result = list(discovery.get_top_livestreams(download, limit=31))
     assert [item["id"] for item in result] == [str(index) for index in range(31)]
-    queries = [call.args[1][0]["variables"] for call in download.call_args_list]
+    queries = [call.args[0][0]["variables"] for call in download.call_args_list]
     assert [query["limit"] for query in queries] == [30, 30]
     assert [query["cursor"] for query in queries] == ["", "next"]
 
@@ -179,9 +176,9 @@ def test_stream_discovery_empty_page_never_repeats_its_request(more):
     download = Mock(side_effect=[_page("streams", [], more)])
     if more:
         with pytest.raises(ParsingError, match="pagination cursor"):
-            list(discovery.get_top_livestreams(Mock(), download, limit=31))
+            list(discovery.get_top_livestreams(download, limit=31))
     else:
-        assert list(discovery.get_top_livestreams(Mock(), download, limit=31)) == []
+        assert list(discovery.get_top_livestreams(download, limit=31)) == []
     download.assert_called_once()
 
 
@@ -197,7 +194,7 @@ def test_stream_discovery_limit_does_not_require_an_unused_continuation(cursor, 
             _page("streams", [final_edge], more),
         ]
     )
-    assert list(discovery.get_top_livestreams(Mock(), download, limit=2)) == [
+    assert list(discovery.get_top_livestreams(download, limit=2)) == [
         {"id": "one"},
         {"id": "two"},
     ]
@@ -215,7 +212,7 @@ def test_stream_discovery_terminal_page_does_not_require_a_fresh_cursor(cursor):
             _page("streams", [final_edge]),
         ]
     )
-    assert list(discovery.get_top_livestreams(Mock(), download, limit=31)) == [
+    assert list(discovery.get_top_livestreams(download, limit=31)) == [
         {"id": "one"},
         {"id": "two"},
     ]
@@ -226,9 +223,7 @@ def test_stream_discovery_missing_page_info_terminates():
     download = Mock(
         side_effect=[[{"data": {"streams": {"edges": [_edge({"id": "one"}, "next")]}}}]]
     )
-    assert list(discovery.get_top_livestreams(Mock(), download, limit=31)) == [
-        {"id": "one"}
-    ]
+    assert list(discovery.get_top_livestreams(download, limit=31)) == [{"id": "one"}]
     download.assert_called_once()
 
 
@@ -243,7 +238,7 @@ def test_discovery_quota_counts_malformed_edges_and_empty_nodes(kind):
         ]
     )
     result = list(_discover(kind, download, 4))
-    queries = [call.args[1][0]["variables"] for call in download.call_args_list]
+    queries = [call.args[0][0]["variables"] for call in download.call_args_list]
     assert [query["limit"] for query in queries] == [4, 1]
     assert queries[1]["cursor"] == "cursor-2"
     assert [item.get("id") for item in result] == (
@@ -261,7 +256,7 @@ def test_discovery_preserves_server_overdelivery_without_another_page(kind):
     )
     assert list(_discover(kind, download, 1)) == [{"id": "one"}, {"id": "two"}]
     download.assert_called_once()
-    assert download.call_args.args[1][0]["variables"]["limit"] == 1
+    assert download.call_args.args[0][0]["variables"]["limit"] == 1
 
 
 def test_clip_discovery_uses_returned_cursor_beyond_first_hundred():
@@ -272,9 +267,9 @@ def test_clip_discovery_uses_returned_cursor_beyond_first_hundred():
             _page("clips", [_edge({"id": "100"})]),
         ]
     )
-    result = list(discovery.get_user_clips(Mock(), download, "streamer", limit=200))
+    result = list(discovery.get_user_clips(download, "streamer", limit=200))
     assert [item["id"] for item in result] == [str(index) for index in range(101)]
-    queries = [call.args[1][0]["variables"] for call in download.call_args_list]
+    queries = [call.args[0][0]["variables"] for call in download.call_args_list]
     assert queries[0]["cursor"] == "MA=="
     assert queries[1]["cursor"] == "opaque-next"
     assert [query["limit"] for query in queries] == [100, 100]
@@ -292,15 +287,15 @@ def test_clip_discovery_empty_page_never_repeats_its_request(more):
     download = Mock(return_value=_page("clips", [], more))
     if more:
         with pytest.raises(ParsingError, match="pagination cursor"):
-            list(discovery.get_user_clips(Mock(), download, "streamer", limit=100))
+            list(discovery.get_user_clips(download, "streamer", limit=100))
     else:
-        assert list(discovery.get_user_clips(Mock(), download, "streamer")) == []
+        assert list(discovery.get_user_clips(download, "streamer")) == []
     download.assert_called_once()
 
 
 def test_clip_limit_does_not_require_an_unused_continuation():
     download = Mock(return_value=_page("clips", [_edge({"id": "one"}, "")], True))
-    assert list(discovery.get_user_clips(Mock(), download, "streamer", limit=1)) == [
+    assert list(discovery.get_user_clips(download, "streamer", limit=1)) == [
         {"id": "one"}
     ]
     download.assert_called_once()
@@ -312,12 +307,9 @@ def test_video_discovery_empty_page_never_repeats_its_request(limit, more):
     download = Mock(side_effect=[_page("videos", [], more)])
     if more:
         with pytest.raises(ParsingError, match="pagination cursor"):
-            list(discovery.get_user_videos(Mock(), download, "streamer", limit=limit))
+            list(discovery.get_user_videos(download, "streamer", limit=limit))
     else:
-        assert (
-            list(discovery.get_user_videos(Mock(), download, "streamer", limit=limit))
-            == []
-        )
+        assert list(discovery.get_user_videos(download, "streamer", limit=limit)) == []
     download.assert_called_once()
 
 
@@ -330,7 +322,7 @@ def test_video_discovery_limit_does_not_require_an_unused_continuation(cursor, m
             _page("videos", [_edge({"id": "two"}, cursor)], more),
         ]
     )
-    assert list(discovery.get_user_videos(Mock(), download, "streamer", limit=2)) == [
+    assert list(discovery.get_user_videos(download, "streamer", limit=2)) == [
         {"id": "one"},
         {"id": "two"},
     ]
@@ -345,7 +337,7 @@ def test_video_discovery_terminal_page_does_not_require_a_fresh_cursor(cursor):
             _page("videos", [_edge({"id": "two"}, cursor)]),
         ]
     )
-    assert list(discovery.get_user_videos(Mock(), download, "streamer")) == [
+    assert list(discovery.get_user_videos(download, "streamer")) == [
         {"id": "one"},
         {"id": "two"},
     ]
@@ -372,16 +364,16 @@ def test_discovery_stops_for_zero_limit_or_empty_result(kind, payload, limit):
     )
     kwargs = {} if kind == "streams" else {"username": "streamer"}
     download = Mock(return_value=payload)
-    assert list(discover(Mock(), download, limit=limit, **kwargs)) == []
+    assert list(discover(download, limit=limit, **kwargs)) == []
     assert download.call_count == (1 if limit else 0)
     if kind == "streams" and limit:
-        assert download.call_args.args[1][0]["variables"]["limit"] == 5
+        assert download.call_args.args[0][0]["variables"]["limit"] == 5
 
 
 def test_discovery_get_top_livestreams_logs_warning_when_streams_missing(caplog):
     download = Mock(return_value=[{"data": {"streams": None}}])
     with caplog.at_level(logging.WARNING, logger="chat_downloader"):
-        assert list(discovery.get_top_livestreams(Mock(), download, limit=5)) == []
+        assert list(discovery.get_top_livestreams(download, limit=5)) == []
     assert any(
         "Could not retrieve Twitch livestream data" in r.message for r in caplog.records
     )
@@ -429,7 +421,7 @@ def test_discovery_get_top_livestreams_logs_warning_when_streams_missing(caplog)
 def test_url_generation(
     monkeypatch, limits, broadcasters, videos, clips, expected, per_user
 ):
-    downloader = SimpleNamespace(_session_post=Mock(), _download_gql=Mock())
+    downloader = SimpleNamespace(_session_post=Mock())
     streams = Mock(return_value=[{"broadcaster": user} for user in broadcasters])
     mocks = [Mock(side_effect=pages) for pages in (videos, clips)]
     monkeypatch.setattr(url_generation, "get_top_livestreams", streams)
@@ -437,6 +429,7 @@ def test_url_generation(
     monkeypatch.setattr(url_generation, "get_user_clips", mocks[1])
     monkeypatch.setattr(url_generation, "_parse_user", lambda value: value)
     assert list(url_generation.generate_urls(downloader, *limits)) == expected
-    streams.assert_called_once_with(downloader._session_post, _download_gql, limits[0])
+    streams.assert_called_once()
+    assert streams.call_args.args[1] == limits[0]
     for mock, pages, limit in zip(mocks, (videos, clips), per_user, strict=True):
-        assert [call.args[3] for call in mock.call_args_list] == [limit] * len(pages)
+        assert [call.args[2] for call in mock.call_args_list] == [limit] * len(pages)

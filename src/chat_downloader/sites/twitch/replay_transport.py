@@ -20,9 +20,9 @@ from chat_downloader.utils.timed_generator import _check_polling_cancelled
 from .graphql_client import _PersistedQueryUnavailable
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from chat_downloader.utils.json_types import JSONList
+
+    from ._protocols import _DownloadGQL
 
 
 def _validated_comments(result: JSONAny) -> tuple[JSONDict, JSONDict]:
@@ -44,8 +44,7 @@ def _validated_comments(result: JSONAny) -> tuple[JSONDict, JSONDict]:
 
 
 def get_chat_messages_by_vod_id(
-    session_post: object,  # noqa: ARG001 — the bound GraphQL client owns the POST
-    download_gql_func: Callable[[JSONList], JSONList],
+    download_gql_func: _DownloadGQL,
     vod_id: str,
     cursor: str | None,
     content_offset_seconds: float | None,

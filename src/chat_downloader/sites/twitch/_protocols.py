@@ -46,30 +46,8 @@ class _HTTPResponse(Protocol):
 _SessionPost = Callable[..., _HTTPResponse]
 
 
-class _DownloadGQL(Protocol):
-    """Callable that posts a persisted-query GraphQL request.
-
-    Callers expect a JSON list with one entry per operation. The shared
-    client checks GraphQL errors but leaves response shape and length
-    checks to callers.
-    """
-
-    def __call__(
-        self,
-        session_post: _SessionPost,
-        ops: JSONList,
-        auth_token: str | None = None,
-        client_id: str | None = None,
-    ) -> JSONList: ...
-
-
-if TYPE_CHECKING:
-
-    def _legacy_download_gql_shape(
-        session_post: _SessionPost,
-        ops: JSONList,
-        auth_token: str | None = None,
-        client_id: str | None = None,
-    ) -> JSONList: ...
-
-    _legacy_download_gql_contract: _DownloadGQL = _legacy_download_gql_shape
+# Posts persisted-query operations and returns a JSON list with one entry per
+# operation. The caller binds the session, client ID, and any auth token. The
+# shared client checks GraphQL errors but leaves response shape and length
+# checks to the helpers that use it.
+type _DownloadGQL = Callable[[JSONList], JSONList]

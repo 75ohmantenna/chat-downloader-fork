@@ -180,6 +180,25 @@ def test_badge_refresh_uses_configured_client_id(monkeypatch):
     )
 
 
+def test_url_generation_does_not_send_the_auth_token(monkeypatch):
+    downloader = TwitchChatDownloader()
+    downloader.set_cookie_value(".twitch.tv", "auth-token", "test-token", secure=True)
+    stream = {"node": {"broadcaster": {"id": "1", "login": "streamer"}}}
+    empty = {"edges": [], "pageInfo": {"hasNextPage": False}}
+    pages = [
+        {"streams": {**empty, "edges": [stream]}},
+        {"user": {"id": "1", "videos": empty}},
+        {"user": {"clips": empty}},
+    ]
+    post = Mock(side_effect=[_post([{"data": page}])() for page in pages])
+    monkeypatch.setattr(downloader, "_session_post", post)
+    assert list(downloader.generate_urls(1, 1, 1)) == ["https://www.twitch.tv/streamer"]
+    assert post.call_count == 3
+    assert all(
+        "Authorization" not in call.kwargs["headers"] for call in post.call_args_list
+    )
+
+
 def test_twitch_badge_refresh_reuses_known_channel_id(monkeypatch):
     downloader = TwitchChatDownloader()
     downloader._session_post = object()
@@ -196,7 +215,7 @@ def test_twitch_badge_refresh_reuses_known_channel_id(monkeypatch):
 
 def test_get_user_clips_breaks_when_clips_none():
     download = Mock(return_value=[{"data": {"user": {"clips": None}}}])
-    assert list(get_user_clips(Mock(), download, "testuser")) == []
+    assert list(get_user_clips(download, "testuser")) == []
 
 
 @pytest.mark.parametrize("value", [None, 42, []])
@@ -262,9 +281,7 @@ def test_replay_requests_first_page_at_clip_offset():
         fetch_messages=fetch,
     )
     assert list(messages) == []
-    fetch.assert_called_once_with(
-        downloader._session_post, downloader._download_gql, "12345", None, 10.0
-    )
+    fetch.assert_called_once_with(downloader._download_gql, "12345", None, 10.0)
 
 
 @pytest.mark.parametrize(
