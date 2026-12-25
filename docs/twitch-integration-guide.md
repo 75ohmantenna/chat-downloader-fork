@@ -23,9 +23,10 @@ Primary entry point:
 
 - `src/chat_downloader/sites/twitch/extractor.py`
 
-Public site methods include `get_chat_by_stream_id`, `get_chat_by_vod_id`,
-`get_chat_by_clip_id`, and `generate_urls`. URL matching routes live stream,
-VOD, and clip URLs to those methods through `BaseChatDownloader.matches()`.
+The public chat methods are `get_chat_by_stream_id`, `get_chat_by_vod_id` and
+`get_chat_by_clip_id`. URL matching routes live stream, VOD, and clip URLs to
+them through `BaseChatDownloader.matches()`. `generate_urls` is also public, but
+it only [generates test URLs](#test-url-generation) and takes no part in routing.
 
 Main implementation areas:
 
@@ -100,6 +101,24 @@ page sizes, so short pages do not consume unused limit slots. Continuing pages
 without a new usable cursor, including empty pages and historical cursor cycles,
 raise `ParsingError` before that page is emitted. Terminal pages and satisfied
 finite limits do not require an unused continuation.
+
+### Test URL generation
+
+`generate_urls(livestream_limit, vod_limit, clip_limit)` requests the top
+livestreams. For each named broadcaster it yields the channel URL, then that
+channel's VOD URLs, then its clip URLs.
+
+The VOD and clip limits are targets for the whole run, not limits per channel.
+For a positive `livestream_limit`, each target is divided by that limit and
+rounded up. Limits of 2, 3 and 4 request two VODs and two clips from each of the
+two channels, so the run can yield four VODs. A page with more items than
+requested can also exceed a target.
+
+The divisor is the requested number of livestreams, even if Twitch returns
+fewer. A channel with too few items does not raise the limit for the others, so
+the total can also fall short. A zero VOD or clip limit skips those requests. A
+zero `livestream_limit` sends no requests and yields no URLs, whatever the other
+limits are.
 
 ## Module Guide
 
@@ -531,7 +550,7 @@ GraphQL error handling does not increment the degradation counter.
 The default public Client-ID is defined in `constants.py`. Chat metadata,
 badge and replay requests accept an override via
 `DownloaderConfig(twitch_client_id=...)` or `--twitch_client_id`.
-The `generate_urls` test helper uses the default Client-ID.
+`generate_urls` uses the default Client-ID.
 
 An explicit proxy URL takes precedence over environment proxies for both
 Twitch HTTP and IRC. When no explicit proxy is supplied, standard environment

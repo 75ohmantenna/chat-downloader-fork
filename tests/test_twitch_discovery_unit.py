@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import logging
-from types import SimpleNamespace
+from contextlib import closing
 from unittest.mock import Mock
 
 import pytest
 
 from chat_downloader.errors import ParsingError
-from chat_downloader.sites.twitch import discovery, url_generation
+from chat_downloader.sites.twitch import discovery
+from chat_downloader.sites.twitch.extractor import TwitchChatDownloader
 
 
 def _page(kind, edges, more=False):
@@ -379,57 +380,174 @@ def test_discovery_get_top_livestreams_logs_warning_when_streams_missing(caplog)
     )
 
 
+_OPERATION_KINDS = {
+    "BrowsePage_Popular": "streams",
+    "FilterableVideoTower_Videos": "videos",
+    "ClipsCards__User": "clips",
+}
+
+
+def _generate_urls(monkeypatch, limits, pages):
+    """Run the public iterator on queued pages and record each request."""
+    queues = {key: iter(queue) for key, queue in pages.items()}
+    requests = []
+
+    def post(_url, *, json, headers, **_kwargs):
+        assert "Authorization" not in headers
+        [operation] = json
+        variables = operation["variables"]
+        kind = _OPERATION_KINDS[operation["operationName"]]
+        channel = variables.get("login") or variables.get("channelOwnerLogin")
+        requests.append((kind, channel, variables["limit"], variables.get("cursor")))
+        payload = next(queues[kind, channel])
+        return Mock(status_code=200, text="", json=Mock(return_value=payload))
+
+    with closing(TwitchChatDownloader()) as downloader:
+        monkeypatch.setattr(downloader, "_session_post", post)
+        urls = list(downloader.generate_urls(*limits))
+    assert [key for key, queue in queues.items() if list(queue)] == []
+    return urls, requests
+
+
+def _streams(*logins):
+    return _page("streams", [_edge({"broadcaster": {"login": x}}) for x in logins])
+
+
+def _vods(*ids, more=False):
+    return _page("videos", [_edge({"id": x}) for x in ids], more)
+
+
+def _clips(*slugs, more=False):
+    return _page(
+        "clips", [_edge({"url": f"https://clips.twitch.tv/{x}"}) for x in slugs], more
+    )
+
+
+def test_url_generation_without_livestreams_sends_no_requests(monkeypatch):
+    assert _generate_urls(monkeypatch, (0, 5, 7), {}) == ([], [])
+
+
+def test_url_generation_rounds_targets_up_per_channel(monkeypatch):
+    urls, requests = _generate_urls(
+        monkeypatch,
+        (2, 3, 4),
+        {
+            ("streams", None): [_streams("one", "two")],
+            ("videos", "one"): [_vods("11", "12")],
+            ("clips", "one"): [_clips("a", "b")],
+            ("videos", "two"): [_vods("21", "22")],
+            ("clips", "two"): [_clips("c", "d")],
+        },
+    )
+    assert urls == [
+        "https://www.twitch.tv/one",
+        "https://www.twitch.tv/videos/11",
+        "https://www.twitch.tv/videos/12",
+        "https://clips.twitch.tv/a",
+        "https://clips.twitch.tv/b",
+        "https://www.twitch.tv/two",
+        "https://www.twitch.tv/videos/21",
+        "https://www.twitch.tv/videos/22",
+        "https://clips.twitch.tv/c",
+        "https://clips.twitch.tv/d",
+    ]
+    assert requests == [
+        ("streams", None, 2, ""),
+        ("videos", "one", 2, None),
+        ("clips", "one", 2, "MA=="),
+        ("videos", "two", 2, None),
+        ("clips", "two", 2, "MA=="),
+    ]
+
+
 @pytest.mark.parametrize(
-    ("limits", "broadcasters", "videos", "clips", "expected", "per_user"),
-    [
-        (
-            (2, 3, 4),
-            [{"name": "streamer1"}, {"name": "streamer2"}],
-            [[{"id": "vod1"}, {"id": None}], [{"id": "vod2"}]],
-            [
-                [{"url": "https://clips.twitch.tv/clip1"}, {"url": None}],
-                [{"url": "https://clips.twitch.tv/clip2"}],
-            ],
-            [
-                "https://www.twitch.tv/streamer1",
-                "https://www.twitch.tv/videos/vod1",
-                "https://clips.twitch.tv/clip1",
-                "https://www.twitch.tv/streamer2",
-                "https://www.twitch.tv/videos/vod2",
-                "https://clips.twitch.tv/clip2",
-            ],
-            (2, 2),
-        ),
-        (
-            (0, 5, 7),
-            [{"name": "streamer"}],
-            [[]],
-            [[]],
-            ["https://www.twitch.tv/streamer"],
-            (5, 7),
-        ),
-        (
-            (2, 1, 1),
-            [{}, {"name": "kept"}],
-            [[]],
-            [[]],
-            ["https://www.twitch.tv/kept"],
-            (1, 1),
-        ),
-    ],
+    ("vod_limit", "clip_limit"),
+    [(0, 0), (0, 4), (3, 0)],
 )
-def test_url_generation(
-    monkeypatch, limits, broadcasters, videos, clips, expected, per_user
+def test_url_generation_zero_sublimit_skips_its_requests(
+    monkeypatch, vod_limit, clip_limit
 ):
-    downloader = SimpleNamespace(_session_post=Mock())
-    streams = Mock(return_value=[{"broadcaster": user} for user in broadcasters])
-    mocks = [Mock(side_effect=pages) for pages in (videos, clips)]
-    monkeypatch.setattr(url_generation, "get_top_livestreams", streams)
-    monkeypatch.setattr(url_generation, "get_user_videos", mocks[0])
-    monkeypatch.setattr(url_generation, "get_user_clips", mocks[1])
-    monkeypatch.setattr(url_generation, "_parse_user", lambda value: value)
-    assert list(url_generation.generate_urls(downloader, *limits)) == expected
-    streams.assert_called_once()
-    assert streams.call_args.args[1] == limits[0]
-    for mock, pages, limit in zip(mocks, (videos, clips), per_user, strict=True):
-        assert [call.args[2] for call in mock.call_args_list] == [limit] * len(pages)
+    pages = {("streams", None): [_streams("one", "two")]}
+    urls, expected = [], [("streams", None, 2, "")]
+    for channel in ("one", "two"):
+        urls.append(f"https://www.twitch.tv/{channel}")
+        if vod_limit:
+            pages["videos", channel] = [_vods(f"{channel}-vod")]
+            urls.append(f"https://www.twitch.tv/videos/{channel}-vod")
+            expected.append(("videos", channel, 2, None))
+        if clip_limit:
+            pages["clips", channel] = [_clips(channel)]
+            urls.append(f"https://clips.twitch.tv/{channel}")
+            expected.append(("clips", channel, 2, "MA=="))
+    assert _generate_urls(monkeypatch, (2, vod_limit, clip_limit), pages) == (
+        urls,
+        expected,
+    )
+
+
+def test_url_generation_does_not_reallocate_unused_channel_limits(monkeypatch):
+    urls, requests = _generate_urls(
+        monkeypatch,
+        (3, 5, 5),
+        {
+            # Twitch returns two of the three requested livestreams.
+            ("streams", None): [_streams("one", "two")],
+            ("videos", "one"): [_vods()],
+            ("clips", "one"): [_clips("a")],
+            # A short page that continues is followed within the same channel.
+            ("videos", "two"): [_vods("21", more=True), _vods("22")],
+            ("clips", "two"): [_clips("b", more=True), _clips("c")],
+        },
+    )
+    assert urls == [
+        "https://www.twitch.tv/one",
+        "https://clips.twitch.tv/a",
+        "https://www.twitch.tv/two",
+        "https://www.twitch.tv/videos/21",
+        "https://www.twitch.tv/videos/22",
+        "https://clips.twitch.tv/b",
+        "https://clips.twitch.tv/c",
+    ]
+    assert requests == [
+        ("streams", None, 3, ""),
+        ("videos", "one", 2, None),
+        ("clips", "one", 2, "MA=="),
+        ("videos", "two", 2, None),
+        ("videos", "two", 1, "cursor-1"),
+        ("clips", "two", 2, "MA=="),
+        ("clips", "two", 1, "cursor-1"),
+    ]
+
+
+def test_url_generation_skips_unusable_records(monkeypatch):
+    streams = _page(
+        "streams",
+        [
+            _edge({"broadcaster": None}),
+            _edge({"broadcaster": {"id": "1"}}),
+            _edge({"broadcaster": {"login": "kept"}}),
+        ],
+    )
+    urls, requests = _generate_urls(
+        monkeypatch,
+        (3, 6, 6),
+        {
+            ("streams", None): [streams],
+            ("videos", "kept"): [
+                _page("videos", [_edge({"title": "no ID"}), _edge({"id": "1"})])
+            ],
+            ("clips", "kept"): [
+                _page("clips", [_edge({"url": None}), _edge({"url": "clip-url"})])
+            ],
+        },
+    )
+    assert urls == [
+        "https://www.twitch.tv/kept",
+        "https://www.twitch.tv/videos/1",
+        "clip-url",
+    ]
+    assert requests == [
+        ("streams", None, 3, ""),
+        ("videos", "kept", 2, None),
+        ("clips", "kept", 2, "MA=="),
+    ]

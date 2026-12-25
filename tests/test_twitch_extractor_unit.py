@@ -180,7 +180,7 @@ def test_badge_refresh_uses_configured_client_id(monkeypatch):
     )
 
 
-def test_url_generation_does_not_send_the_auth_token(monkeypatch):
+def test_url_generation_adds_no_authorization_header(monkeypatch):
     downloader = TwitchChatDownloader()
     downloader.set_cookie_value(".twitch.tv", "auth-token", "test-token", secure=True)
     stream = {"node": {"broadcaster": {"id": "1", "login": "streamer"}}}

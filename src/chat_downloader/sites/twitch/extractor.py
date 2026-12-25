@@ -151,12 +151,18 @@ class TwitchChatDownloader(BaseChatDownloader):
         vod_limit: int,
         clip_limit: int,
     ) -> Iterable[str]:
-        """Yield test URLs for top livestreams and their VODs/clips.
+        """Yield test URLs for top livestreams, each followed by its VODs and clips.
+
+        The VOD and clip limits are targets for the whole run. Each is divided
+        by ``livestream_limit`` and rounded up to give a limit per channel, so
+        the run can exceed a target. A channel that returns fewer items does
+        not raise the limit for the others.
 
         Args:
-            livestream_limit: Number of top livestreams.
-            vod_limit: VODs per livestream.
-            clip_limit: Clips per livestream.
+            livestream_limit: Number of top livestreams to request. Zero sends
+                no requests and yields no URLs.
+            vod_limit: Target number of VODs across the requested livestreams.
+            clip_limit: Target number of clips across the requested livestreams.
         """
         yield from generate_twitch_urls(self, livestream_limit, vod_limit, clip_limit)
 
