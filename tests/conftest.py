@@ -18,11 +18,6 @@ _NETWORK_SCOPES = {"network_replay", "network_live", "network_environment"}
 
 
 @pytest.fixture
-def tmp_dir(tmp_path: pathlib.Path) -> str:
-    return str(tmp_path)
-
-
-@pytest.fixture
 def jsonl_path(tmp_path: pathlib.Path) -> str:
     return str(tmp_path / "test.jsonl")
 
