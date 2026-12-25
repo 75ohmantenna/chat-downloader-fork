@@ -581,12 +581,17 @@ It does not throttle changing updates or change either capture file.
   is 128 plus the signal number.
 - Use `timeout --foreground` to limit a capture with GNU `timeout`. For example,
   `timeout --foreground 60s .venv/bin/chat_downloader URL --resume
-  checkpoint.json --output chat.jsonl`, or the same with `uv run --locked
-  chat_downloader`. Without that option, `timeout` signals its child and then
-  the whole process group. The CLI can receive both signals and treat the
-  second as a request to interrupt cleanup, which can leave the checkpoint
-  unsaved and the output unverified. The wrapper returns status `124`
-  whether or not cleanup finished.
+  checkpoint.json --output chat.jsonl`. To launch through `uv`, use
+  `uv run --locked --no-sync timeout --foreground 60s chat_downloader URL` with
+  the same options. Without the foreground option, `timeout` signals its child
+  and then the whole process group. The CLI can receive both signals and treat
+  the second as a request to interrupt cleanup, which can leave the checkpoint
+  unsaved and the output unverified. The wrapper returns status `124` whether
+  or not cleanup finished.
+- Under `timeout --foreground`, Ctrl-C in a terminal signals both `timeout` and
+  the CLI, and `timeout` passes its signal on. The CLI can receive two signals
+  from one key press and interrupt cleanup. To stop the capture before its time
+  limit and let cleanup finish, send one `SIGTERM` to the `timeout` process.
 - For deeper platform behavior, see
   [`youtube-integration-guide.md`](youtube-integration-guide.md),
   [`twitch-integration-guide.md`](twitch-integration-guide.md), and
