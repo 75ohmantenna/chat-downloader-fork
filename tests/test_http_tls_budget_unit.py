@@ -18,7 +18,7 @@ from urllib3.connectionpool import HTTPSConnectionPool
 from urllib3.exceptions import ProtocolError
 from urllib3.util import Timeout
 
-from chat_downloader.sites import http_tls
+from chat_downloader.sites import http_deadline, http_tls
 from chat_downloader.sites.http_deadline import request_budget
 from chat_downloader.utils.timed_generator import TimedGenerator, _PollingCancelled
 from tests.test_http_policy_unit import TLS_FIXTURES
@@ -166,7 +166,7 @@ def test_real_https_proxy_preserves_custom_tls_hook_and_ordinary_request(local_h
         assert response.data == b'{"ok": true}'
         response.release_conn()
         assert len(calls) == 1
-        assert calls[0].gettimeout() > http_tls.READ_QUANTUM
+        assert calls[0].gettimeout() > http_deadline.READ_QUANTUM
         # Exercise the delegated SocketIO ownership path again on keepalive.
         with request_budget(Timeout(total=3)):
             response = manager.request("GET", destination.url)
@@ -264,12 +264,11 @@ class _Socket:
 
 def _wrapped(monkeypatch, actions, remaining):
     clock = SimpleNamespace(now=0.0)
-    monkeypatch.setattr(http_tls, "monotonic", lambda: clock.now)
-    monkeypatch.setattr(
-        http_tls,
-        "current_budget",
-        lambda: SimpleNamespace(remaining=remaining),
-    )
+    monkeypatch.setattr(http_deadline, "monotonic", lambda: clock.now)
+    for module in (http_deadline, http_tls):
+        monkeypatch.setattr(
+            module, "current_budget", lambda: SimpleNamespace(remaining=remaining)
+        )
     sock = _Socket(actions, clock)
     return http_tls._ProxyDeadlineSocket(sock), sock, clock
 
@@ -290,22 +289,24 @@ def test_socket_quantum_preserves_full_inactivity_timeout_and_ownership(
     assert wrapped.recv(10) == payload
     assert clock.now == pytest.approx(0.3)
     assert sock.gettimeout() == timeout
-    assert sock.timeouts[:-1] == [http_tls.READ_QUANTUM] * 3
+    assert sock.timeouts[:-1] == [http_deadline.READ_QUANTUM] * 3
     wrapped._io_refs += 1
     assert sock._io_refs == 1
     assert wrapped.gettimeout() == timeout
 
 
 def test_socket_preserves_nonblocking_semantics(monkeypatch):
+    checks = []
     wrapped, sock, _clock = _wrapped(
         monkeypatch,
         [BlockingIOError()],
-        lambda: 10,
+        lambda: checks.append(None) or 10,
     )
     sock.timeout = 0
     with pytest.raises(BlockingIOError):
         wrapped.recv(10)
     assert sock.gettimeout() == 0
+    assert len(checks) == 1
 
 
 def test_socket_polling_does_not_reset_inactivity_timeout(monkeypatch):

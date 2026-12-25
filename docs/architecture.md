@@ -409,7 +409,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `http_policy.py` | Provider-neutral Requests adapters and response consumption with decoded-body byte limits, completion deadlines, and cooperative read cancellation |
 | `http_content.py` | Bounded decompression with gzip and deflate completion checks |
 | `http_framing.py` | HTTP/1.x status, header, chunk and trailer checks, plus header and text validation shared with Kick's native HTTP transport |
-| `http_deadline.py` | Shared monotonic request budgets, bounded wire consumption, and cooperative socket-read ownership |
+| `http_deadline.py` | Shared monotonic request budgets, budgeted socket waits, bounded wire consumption, and cooperative socket-read ownership |
 | `http_tls.py` | Budget-aware receive boundary beneath HTTPS-proxy nested TLS |
 | `http_socks.py` | Budget-aware SOCKS connection negotiation without process-global socket changes |
 | `http_waits.py` | Cooperative retry delays and bounded pooled-connection acquisition that preserve configured retry and pool policies |

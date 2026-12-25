@@ -100,6 +100,34 @@ def request_budget(timeout: object) -> Generator[None]:
         _REQUEST_BUDGET.reset(token)
 
 
+class SocketWait:
+    """Split one socket operation into waits short enough to notice a stop.
+
+    ``timeout`` limits the whole operation, not each wait. The request's
+    completion budget is checked first and also limits every wait.
+    """
+
+    def __init__(
+        self,
+        timeout: float | None,
+        message: str,
+        budget: _RequestBudget | None = None,
+    ) -> None:
+        """Start the idle limit now; ``message`` describes its expiry."""
+        self._budget = budget if budget is not None else current_budget()
+        self._idle_deadline = monotonic() + timeout if timeout is not None else None
+        self._message = message
+
+    def next_wait(self) -> float:
+        """Return the next socket timeout, or raise when no time is left."""
+        remaining = self._budget.remaining()
+        if self._idle_deadline is not None:
+            remaining = min(remaining, self._idle_deadline - monotonic())
+            if remaining <= 0:
+                raise TimeoutError(self._message)
+        return min(READ_QUANTUM, remaining)
+
+
 class DeadlineReader(io.RawIOBase):
     """Check quotas and deadlines inside headers, framing and decompressor reads."""
 
@@ -132,19 +160,10 @@ class DeadlineReader(io.RawIOBase):
 
     def readinto(self, buffer: WriteableBuffer) -> int:
         """Receive bounded bytes without replacing the configured idle timeout."""
-        idle_deadline = (
-            monotonic() + self._timeout if self._timeout is not None else None
-        )
+        wait = SocketWait(self._timeout, "Provider HTTP read timed out.", self._budget)
         try:
             while True:
-                remaining = self._budget.remaining()
-                if idle_deadline is not None:
-                    idle_remaining = idle_deadline - monotonic()
-                    if idle_remaining <= 0:
-                        msg = "Provider HTTP read timed out."
-                        raise TimeoutError(msg)
-                    remaining = min(remaining, idle_remaining)
-                self._socket.settimeout(min(READ_QUANTUM, remaining))
+                self._socket.settimeout(wait.next_wait())
                 try:
                     size = self._socket.recv_into(buffer)
                 except TimeoutError:

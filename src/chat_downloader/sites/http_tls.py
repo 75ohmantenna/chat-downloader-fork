@@ -4,12 +4,11 @@
 
 from __future__ import annotations
 
-from time import monotonic
 from typing import TYPE_CHECKING, cast
 
 from urllib3.connection import HTTPSConnection
 
-from .http_deadline import READ_QUANTUM, current_budget
+from .http_deadline import SocketWait, current_budget
 
 if TYPE_CHECKING:
     import socket
@@ -43,20 +42,13 @@ class _ProxyDeadlineSocket:
     def recv(self, size: int, flags: int = 0) -> bytes:
         """Poll a receive without shortening the configured inactivity timeout."""
         timeout = self._socket.gettimeout()
-        idle_deadline = monotonic() + timeout if timeout is not None else None
+        if timeout == 0:
+            current_budget().remaining()
+            return self._socket.recv(size, flags)
+        wait = SocketWait(timeout, "Provider HTTPS proxy read timed out.")
         try:
-            budget = current_budget()
             while True:
-                remaining = budget.remaining()
-                if timeout == 0:
-                    return self._socket.recv(size, flags)
-                if idle_deadline is not None:
-                    idle_remaining = idle_deadline - monotonic()
-                    if idle_remaining <= 0:
-                        msg = "Provider HTTPS proxy read timed out."
-                        raise TimeoutError(msg)
-                    remaining = min(remaining, idle_remaining)
-                self._socket.settimeout(min(READ_QUANTUM, remaining))
+                self._socket.settimeout(wait.next_wait())
                 try:
                     return self._socket.recv(size, flags)
                 except TimeoutError:

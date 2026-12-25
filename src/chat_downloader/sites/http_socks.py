@@ -8,7 +8,6 @@ import errno
 import io
 import select
 import socket
-from time import monotonic
 from typing import TYPE_CHECKING, Protocol, cast
 
 import requests
@@ -16,7 +15,7 @@ import socks
 from urllib3.contrib.socks import SOCKSConnection
 from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
 
-from .http_deadline import READ_QUANTUM, DeadlineReader, current_budget
+from .http_deadline import DeadlineReader, SocketWait, current_budget
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -70,16 +69,7 @@ else:
 
 _Address = tuple[str, int] | tuple[str, int, int, int]
 _PENDING = {errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY, errno.EINTR}
-
-
-def _remaining(idle_deadline: float | None) -> float:
-    remaining = current_budget().remaining()
-    if idle_deadline is not None:
-        remaining = min(remaining, idle_deadline - monotonic())
-        if remaining <= 0:
-            msg = "Provider SOCKS connection timed out."
-            raise TimeoutError(msg)
-    return min(READ_QUANTUM, remaining)
+_TIMED_OUT = "Provider SOCKS connection timed out."
 
 
 class _DeadlineSOCKSSocket(_SOCKSSocket):
@@ -113,10 +103,10 @@ class _DeadlineSOCKSSocket(_SOCKSSocket):
     def send(self, data: ReadableBuffer, flags: int = 0) -> int:
         """Bound negotiation writes as well as its buffered binary reads."""
         timeout = self.gettimeout()
-        idle_deadline = monotonic() + timeout if timeout is not None else None
+        wait = SocketWait(timeout, _TIMED_OUT)
         try:
             while True:
-                self.settimeout(_remaining(idle_deadline))
+                self.settimeout(wait.next_wait())
                 try:
                     return super().send(data, flags)
                 except TimeoutError:
@@ -127,17 +117,18 @@ class _DeadlineSOCKSSocket(_SOCKSSocket):
     def connect_proxy(self, address: _Address, destination: tuple[str, int]) -> None:
         """Connect to one resolved proxy address, then reuse PySocks protocols."""
         timeout = self.gettimeout()
-        idle_deadline = monotonic() + timeout if timeout is not None else None
+        wait = SocketWait(timeout, _TIMED_OUT)
         try:
-            _remaining(idle_deadline)
+            wait.next_wait()
             socket.socket.settimeout(self, 0)
             result = socket.socket.connect_ex(self, address)
             while result:
                 if result not in _PENDING:
                     msg = "Unable to connect to provider SOCKS proxy."
                     raise OSError(result, msg)
-                quantum = _remaining(idle_deadline)
-                _, writable, exceptional = select.select([], [self], [self], quantum)
+                _, writable, exceptional = select.select(
+                    [], [self], [self], wait.next_wait()
+                )
                 if writable or exceptional:
                     result = self.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
             current_budget().remaining()

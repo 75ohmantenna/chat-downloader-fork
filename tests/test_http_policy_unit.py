@@ -543,6 +543,16 @@ def test_raw_socket_reader_restores_timeout_after_success_and_failure(timeout):
         peer.close()
 
 
+def test_raw_socket_reader_keeps_the_budget_of_its_request():
+    client, peer = socket.socketpair()
+    with client, peer:
+        with http_deadline.request_budget(5):
+            reader = http_deadline.DeadlineReader(client)
+        with reader:
+            peer.sendall(b"x")
+            assert reader.readinto(bytearray(1)) == 1
+
+
 @pytest.fixture(name="socks_proxy")
 def socks_proxy():
     stop = threading.Event()
