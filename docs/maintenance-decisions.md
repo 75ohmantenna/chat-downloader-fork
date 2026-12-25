@@ -454,6 +454,10 @@ messages. Current pin state is emitted independently of history progress.
 Only frames that name the primary channel count, for injected transports as
 well as negotiated ones. An earlier exception accepted injected frames without
 a channel, so tests could pass on recovery that production never starts.
+The public transport requests this channel through
+`KickPusherTransport.subscribe`, so the subscription and the check share one name
+template. It used to spell the name itself. If the two had differed, chat would
+still have arrived, but startup and reconnect recovery would never have started.
 
 **Evidence:** A public recording's current website ID returned 404 from the
 legacy video endpoint while the web gateway returned valid public metadata.
@@ -481,7 +485,8 @@ failures are recorded for inspection. A curated dense-page fixture preserves
 page order, timestamps and cursors with replaced identities and text.
 
 **Checked by:** `tests/test_kick_history_unit.py`,
-`tests/test_kick_history_recovery_unit.py` and
+`tests/test_kick_history_recovery_unit.py`,
+`tests/test_kick_public_realtime_unit.py` and
 `tests/test_kick_replay_service_unit.py`.
 
 ## Keep optional console compaction separate from capture output

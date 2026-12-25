@@ -55,6 +55,7 @@ from tests.kick_helpers import (
     FakeWebSocket,
     assert_live_delivery,
     load_fixture,
+    message_page,
     pusher_frame,
     raw_message,
 )
@@ -1991,7 +1992,7 @@ def test_public_subscription_cancellation_prevents_other_feed_and_readers():
     transport = pt.KickPublicTransport(username="slug", channel_id="123")
     children = [MagicMock(), MagicMock()]
     transport._transports = children
-    children[0].subscribe_channels.side_effect = lambda *_: transport.request_stop()
+    children[0].subscribe.side_effect = lambda *_: transport.request_stop()
     with pytest.raises(ConnectionError, match="stopped"):
         transport.subscribe("456")
     children[1].subscribe_channels.assert_not_called()
@@ -2231,3 +2232,64 @@ def test_provider_rejection_renegotiates_once_before_it_is_terminal(
     assert chat.diagnostics["pusher_error_count"] == 1 + second_error
     assert chat.diagnostics["pusher_key_recovery_count"] == 1
     assert chat.diagnostics[f"{provider}_connection_count"] == 2
+
+
+class ConfirmingSocket(BlockingSocket):
+    """Confirm each feed that the client requests, then publish one event on it."""
+
+    def __init__(self, event):
+        super().__init__([])
+        self._event = event
+
+    def send(self, payload):
+        super().send(payload)
+        command = json.loads(payload)
+        if "connect" in command:
+            replies = [{"id": command["id"], "connect": {}}]
+        elif "subscribe" in command:
+            feed = command["subscribe"]["channel"]
+            replies = [
+                {"id": command["id"], "subscribe": {}},
+                {"push": {"channel": feed, "pub": {"data": self._event}}},
+            ]
+        else:
+            feed = command["data"]["channel"]
+            replies = [
+                {"event": PUSHER_SUBSCRIPTION_SUCCEEDED, "channel": feed},
+                {**self._event, "channel": feed},
+            ]
+        self._recv_results.extend(json.dumps(reply) for reply in replies)
+
+
+@pytest.mark.timeout(10)
+@pytest.mark.parametrize("provider", ["pusher", "centrifugo"])
+def test_requested_chat_feed_starts_history_recovery(monkeypatch, provider):
+    """The server only echoes feed names, so recovery must expect the same one."""
+    live = raw_message("live", "2026-01-01T00:00:12Z")
+    socket = ConfirmingSocket(pusher_frame("App\\Events\\ChatMessageEvent", live))
+    monkeypatch.setattr(pt, "_default_connector", lambda *_args, **_kwargs: socket)
+    client = MagicMock()
+    client.negotiate.return_value = rc.RealtimeConnection(provider, "wss://chat.test/")
+    client.connection_token.return_value = "token"
+    monkeypatch.setattr(pt, "KickRealtimeClient", lambda **_kwargs: client)
+    monkeypatch.setattr(live_service, "time", lambda: 1_767_225_600.0)
+    monkeypatch.setattr(live_service, "time_ns", lambda: 1_767_225_612_000_000_000)
+    downloader = FakeDownloader()
+    downloader._kick_api_client = MagicMock()
+    downloader._kick_api_client.fetch_channel.return_value = {
+        "id": 123,
+        "chatroom": {"id": 456},
+    }
+    downloader._kick_api_client.fetch_preloaded_chat_state.return_value = None
+    downloader._kick_api_client.fetch_message_page.return_value = message_page(
+        [raw_message("missed", "2026-01-01T00:00:05Z")]
+    )
+    chat = live_service.get_chat_by_channel(
+        downloader, "slug", ChatRequest(message_groups=["messages"])
+    )
+    try:
+        assert next(chat)["message_id"] == "missed"
+        assert next(chat)["message_id"] == "live"
+    finally:
+        chat.close()
+    assert chat.diagnostics["startup_backfill_emitted_count"] == 1

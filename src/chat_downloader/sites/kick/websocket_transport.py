@@ -509,7 +509,7 @@ class KickPusherTransport:
             raise ConnectionError(msg) from error
 
     def subscribe(self, chatroom_id: str) -> None:
-        """Subscribe to a public channel by numeric chatroom ID."""
+        """Subscribe to a chatroom's primary feed, which drives history recovery."""
         channel = CHATROOM_CHANNEL_TEMPLATE.format(chatroom_id=chatroom_id)
         self.subscribe_channels([channel])
 

@@ -229,7 +229,7 @@ class KickPublicTransport:
     def subscribe(self, chatroom_id: str) -> None:
         """Subscribe to public feeds using the website connection scopes."""
         self._check_stopped()
-        self._transports[0].subscribe_channels([f"chatrooms.{chatroom_id}.v2"])
+        self._transports[0].subscribe(chatroom_id)
         self._check_stopped()
         if not self._public_events:
             return
