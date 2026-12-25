@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from chat_downloader.sites.remap import (
     Remapper as r,  # noqa: N813 — compact table-construction alias; used as r("key", ...) throughout remapping tables
 )
-from chat_downloader.utils.color_utils import argb_int_to_rgba, rgba_to_hex
+from chat_downloader.utils.color_utils import argb_to_rgba_hex
 from chat_downloader.utils.dict_utils import move_to_dict as _move_to_dict
 from chat_downloader.utils.dict_utils import try_get_first_key
 from chat_downloader.utils.json_types import (
@@ -103,10 +103,8 @@ def _apply_colour_keys(
     for colour_key in colour_keys:
         colour = item_info.get(colour_key)
         if isinstance(colour, int) and not isinstance(colour, bool):
-            rgba_colour = argb_int_to_rgba(colour)
-            hex_colour = rgba_to_hex(rgba_colour)
             new_key = camel_case_split(colour_key.replace("Color", "Colour"))
-            info[new_key] = hex_colour
+            info[new_key] = argb_to_rgba_hex(colour)
 
 
 def _merge_nested_renderers(

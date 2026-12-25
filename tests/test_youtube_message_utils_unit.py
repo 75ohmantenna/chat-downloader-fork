@@ -434,6 +434,50 @@ def test_parse_item_empty_and_nested_renderer(item_parser):
     assert result["message"] is None
 
 
+@pytest.mark.parametrize(
+    ("argb", "expected"),
+    [
+        (0xFFFF0000, "#ff0000ff"),
+        (0xFF00FF00, "#00ff00ff"),
+        (0xFF0000FF, "#0000ffff"),
+        (0xFFFFFFFF, "#ffffffff"),
+        (0xFF000000, "#000000ff"),
+        (0x12345678, "#34567812"),
+        (0xABCDEF, "#abcdef00"),
+        (0x01020304, "#02030401"),
+        (0, "#00000000"),
+        (-1, "#ffffffff"),
+        (-0x01000000, "#000000ff"),
+        (0x9_1234_5678, "#34567812"),
+    ],
+    ids=[
+        "red",
+        "green",
+        "blue",
+        "white",
+        "black",
+        "distinct-components",
+        "lowercase-zero-alpha",
+        "leading-zeros",
+        "zero",
+        "negative-one",
+        "negative-signed-black",
+        "above-32-bits",
+    ],
+)
+def test_parser_converts_packed_argb_colours(argb, expected):
+    parsed = _parse_item({"liveChatPaidMessageRenderer": {"bodyBackgroundColor": argb}})
+    assert parsed["body_background_colour"] == expected
+
+
+@pytest.mark.parametrize("value", [True, False, "4278190080", 1.0, None])
+def test_parser_ignores_non_integer_colours(value):
+    parsed = _parse_item(
+        {"liveChatPaidMessageRenderer": {"bodyBackgroundColor": value}}
+    )
+    assert "body_background_colour" not in parsed
+
+
 @pytest.mark.parametrize("icons", [None, [{"url": "badge"}]])
 def test_custom_author_badge_roles(icons):
     badge = {"icon_name": "custom"}
