@@ -15,7 +15,7 @@ from chat_downloader.errors import (
     RetriesExceeded,
 )
 from chat_downloader.sites.youtube.client_requests_errors import (
-    _apply_retry_or_raise,
+    _ContinuationAttempt,
     _handle_http_error,
     _handle_json_api_error,
     _is_retryable_status,
@@ -28,9 +28,9 @@ from chat_downloader.utils.retry_utils import RetryPolicy
 from tests.youtube_third_helpers import http_response
 
 
-@pytest.fixture
-def policy():
-    return RetryPolicy(max_attempts=3, retry_timeout=0, interruptible_retry=False)
+def _attempt(number=1):
+    policy = RetryPolicy(max_attempts=3, retry_timeout=0, interruptible_retry=False)
+    return _ContinuationAttempt("https://my.endpoint/chat", number, policy)
 
 
 def _make_response(status_code=200, json_body=None, text=""):
@@ -44,19 +44,15 @@ def _make_response(status_code=200, json_body=None, text=""):
         _make_response(503, text="Please verify you are human to continue."),
     ],
 )
-def test_http_challenge_raises(response, policy) -> None:
+def test_http_challenge_raises(response) -> None:
     with pytest.raises(CaptchaChallengeRequired):
-        _handle_http_error(response, "https://example.com/", 1, 3, policy)
+        _handle_http_error(response, _attempt())
 
 
-def test_json_challenge_raises(policy) -> None:
+def test_json_challenge_raises() -> None:
     with pytest.raises(CaptchaChallengeRequired):
         _handle_json_api_error(
-            {"code": 403, "message": "recaptcha challenge required"},
-            "https://example.com/",
-            1,
-            3,
-            policy,
+            {"code": 403, "message": "recaptcha challenge required"}, _attempt()
         )
 
 
@@ -69,38 +65,31 @@ def test_json_challenge_raises(policy) -> None:
     ],
 )
 def test_retryable_error_waits_and_continues(handler, payload) -> None:
-    policy = MagicMock(spec=RetryPolicy)
+    policy = MagicMock(spec=RetryPolicy, max_attempts=3)
     policy.can_retry.return_value = True
-    assert handler(payload, "https://example.com/", 1, 3, policy) is True
+    assert handler(payload, _ContinuationAttempt("https://url/", 1, policy)) is True
     policy.wait.assert_called_once()
 
 
-def test_http_error_exhausts_retries(policy) -> None:
+def test_http_error_exhausts_retries() -> None:
     with pytest.raises(RetriesExceeded):
-        _handle_http_error(_make_response(500), "https://example.com/", 3, 3, policy)
+        _handle_http_error(_make_response(500), _attempt(3))
 
 
-def test_terminal_http_error_returns_false(policy) -> None:
-    assert (
-        _handle_http_error(_make_response(400), "https://example.com/", 1, 3, policy)
-        is False
-    )
+def test_terminal_http_error_returns_false() -> None:
+    assert _handle_http_error(_make_response(400), _attempt()) is False
 
 
 def test_retry_wait_is_not_interruptible() -> None:
-    policy = MagicMock(spec=RetryPolicy)
+    policy = MagicMock(spec=RetryPolicy, max_attempts=3)
     policy.can_retry.return_value = True
-    _apply_retry_or_raise(
-        policy, 1, "https://example.com/", "some error", RetriesExceeded
-    )
+    _ContinuationAttempt("https://url/", 1, policy).wait_or_raise("some error")
     policy.wait.assert_called_once_with(1, interruptible=False, server_minimum=None)
 
 
-def test_exhausted_retry_error_includes_reason_and_url(policy) -> None:
+def test_exhausted_retry_error_includes_reason_and_url() -> None:
     with pytest.raises(RetriesExceeded) as exc:
-        _apply_retry_or_raise(
-            policy, 3, "https://my.endpoint/chat", "some error", RetriesExceeded
-        )
+        _attempt(3).wait_or_raise("some error")
     assert "some error" in str(exc.value)
     assert "https://my.endpoint/chat" in str(exc.value)
 

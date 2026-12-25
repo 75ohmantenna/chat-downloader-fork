@@ -22,7 +22,7 @@ from chat_downloader.utils.retry_utils import (
 )
 
 from .client_requests_errors import (
-    _apply_retry_or_raise,
+    _ContinuationAttempt,
     _handle_http_error,
     _validate_continuation_body,
 )
@@ -82,33 +82,28 @@ def _get_continuation_info(
     for attempt_number in range(1, max_attempts + 1):
         add_count(counters, "continuation_request_count")
         add_count(counters, "continuation_retry_count", int(attempt_number > 1))
+        attempt = _ContinuationAttempt(continuation_url, attempt_number, retry_policy)
         response_text = ""
-        server_minimum = None
         try:
             response = session_post(continuation_url, **post_kwargs)
             reject_redirect(response)
-            server_minimum = parse_retry_after(getattr(response, "headers", None))
+            attempt.server_minimum = parse_retry_after(
+                getattr(response, "headers", None)
+            )
             response_text = getattr(response, "text", "")
             add_count(counters, "http_error_count", int(response.status_code >= 400))
 
             if response.status_code >= 400 and _handle_http_error(
                 response,
-                continuation_url,
-                attempt_number,
-                max_attempts,
-                retry_policy,
+                attempt,
                 allow_terminal_error=require_live_chat_continuation,
             ):
                 continue
 
             json_response = _validate_continuation_body(
                 _decode_body(response),
+                attempt,
                 require_live_chat_continuation=require_live_chat_continuation,
-                attempt_number=attempt_number,
-                max_attempts=max_attempts,
-                retry_policy=retry_policy,
-                continuation_url=continuation_url,
-                server_minimum=server_minimum,
             )
             if json_response is None:
                 continue
@@ -120,14 +115,8 @@ def _get_continuation_info(
                 f"Unable to parse JSON (attempt {attempt_number}/"
                 f"{max_attempts}); response length={len(response_text)} characters.",
             )
-            _apply_retry_or_raise(
-                retry_policy,
-                attempt_number,
-                continuation_url,
-                "Unable to parse JSON; "
-                f"response length={len(response_text)} characters",
-                RetriesExceeded,
-                server_minimum=server_minimum,
+            attempt.wait_or_raise(
+                f"Unable to parse JSON; response length={len(response_text)} characters"
             )
             continue
 
@@ -142,14 +131,8 @@ def _get_continuation_info(
                 "error",
                 f"Network error (attempt {attempt_number}/{max_attempts}): {detail}",
             )
-            _apply_retry_or_raise(
-                retry_policy,
-                attempt_number,
-                continuation_url,
-                detail,
-                RetriesExceeded,
-                server_minimum=get_retry_after(exc),
-            )
+            attempt.server_minimum = get_retry_after(exc)
+            attempt.wait_or_raise(detail)
             continue
 
         else:

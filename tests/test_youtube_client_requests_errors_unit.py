@@ -14,20 +14,20 @@ from chat_downloader.errors import (
     RetriesExceeded,
 )
 from chat_downloader.sites.youtube.client_requests_errors import (
+    _ContinuationAttempt,
     _handle_http_error,
     _handle_json_api_error,
     _handle_missing_live_chat_continuation,
 )
 from chat_downloader.utils.retry_utils import RetryPolicy
 
-_POLICY_CAN_RETRY = RetryPolicy(
-    max_attempts=2, retry_timeout=0.0, interruptible_retry=False
-)
-_POLICY_EXHAUSTED = RetryPolicy(
-    max_attempts=1, retry_timeout=0.0, interruptible_retry=False
-)
 
-_URL = "http://example.com/api"
+def _attempt(max_attempts: int = 2) -> _ContinuationAttempt:
+    """Return the first of ``max_attempts`` attempts."""
+    policy = RetryPolicy(
+        max_attempts=max_attempts, retry_timeout=0.0, interruptible_retry=False
+    )
+    return _ContinuationAttempt("http://example.com/api", 1, policy)
 
 
 def _fake_response(
@@ -50,21 +50,12 @@ def _fake_response(
     ("status", "expected"), [(429, True), (503, True), (400, False), (404, False)]
 )
 def test_handle_http_error_routes_status(status, expected) -> None:
-    assert (
-        _handle_http_error(
-            _fake_response(status),
-            _URL,
-            1,
-            2,
-            _POLICY_CAN_RETRY,
-        )
-        is expected
-    )
+    assert _handle_http_error(_fake_response(status), _attempt()) is expected
 
 
 def test_handle_http_error_403_budget_exhausted_raises() -> None:
     with pytest.raises(RetriesExceeded):
-        _handle_http_error(_fake_response(403), _URL, 1, 1, _POLICY_EXHAUSTED)
+        _handle_http_error(_fake_response(403), _attempt(1))
 
 
 @pytest.mark.parametrize(
@@ -76,7 +67,7 @@ def test_handle_http_error_403_budget_exhausted_raises() -> None:
 )
 def test_handle_http_error_challenge_raises_captcha(response) -> None:
     with pytest.raises(CaptchaChallengeRequired):
-        _handle_http_error(response, _URL, 1, 2, _POLICY_CAN_RETRY)
+        _handle_http_error(response, _attempt())
 
 
 @pytest.mark.parametrize(
@@ -89,7 +80,7 @@ def test_handle_http_error_challenge_raises_captcha(response) -> None:
     ],
 )
 def test_handle_json_api_error_routes_response(error, expected) -> None:
-    assert _handle_json_api_error(error, _URL, 1, 2, _POLICY_CAN_RETRY) is expected
+    assert _handle_json_api_error(error, _attempt()) is expected
 
 
 @pytest.mark.parametrize(
@@ -105,18 +96,15 @@ def test_handle_json_api_error_routes_response(error, expected) -> None:
 )
 def test_handle_json_api_error_raises(error, exception) -> None:
     with pytest.raises(exception):
-        _handle_json_api_error(error, _URL, 1, 1, _POLICY_EXHAUSTED)
+        _handle_json_api_error(error, _attempt(1))
 
 
 def _missing_continuation(body, *, required=True, error=None, attempts=2):
     return _handle_missing_live_chat_continuation(
         body,
+        _attempt(attempts),
         require_live_chat_continuation=required,
         error=error,
-        attempt_number=1,
-        max_attempts=attempts,
-        retry_policy=_POLICY_CAN_RETRY if attempts == 2 else _POLICY_EXHAUSTED,
-        continuation_url=_URL,
     )
 
 

@@ -4,7 +4,11 @@
 
 from __future__ import annotations
 
+from json import JSONDecodeError
+from unittest.mock import Mock
+
 import pytest
+from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import ProxyError
 
 from chat_downloader.errors import (
@@ -16,11 +20,11 @@ from chat_downloader.sites.youtube.client_requests_continuation import (
     _get_continuation_info,
 )
 from chat_downloader.sites.youtube.client_requests_errors import (
-    _apply_retry_or_raise,
+    _ContinuationAttempt,
     _is_retryable_status,
-    _retry_or_raise_exhausted,
 )
 from chat_downloader.utils.retry_utils import RetryPolicy
+from tests.youtube_third_helpers import http_response
 
 
 def test_proxy_reply_is_omitted_when_continuation_retries_exhaust(caplog):
@@ -81,32 +85,25 @@ def test_is_retryable_status(code: object, expected: bool) -> None:
     assert _is_retryable_status(code) == expected
 
 
-@pytest.mark.parametrize("exc_cls", [RetriesExceeded, ValueError])
-def test_apply_retry_or_raise_preserves_error_context(exc_cls) -> None:
+def test_exhausted_attempt_preserves_error_context() -> None:
     policy = RetryPolicy(max_attempts=1, retry_timeout=0)
-    with pytest.raises(exc_cls, match="http://url") as caught:
-        _apply_retry_or_raise(policy, 1, "http://url", "network failed", exc_cls)
+    with pytest.raises(RetriesExceeded, match="http://url") as caught:
+        _ContinuationAttempt("http://url", 1, policy).wait_or_raise("network failed")
     assert "network failed" in str(caught.value)
 
 
 @pytest.mark.parametrize("exc_cls", [RetriesExceeded, IncompleteContinuationError])
-def test_retry_or_raise_exhausted_preserves_error_context(exc_cls) -> None:
+def test_exhausted_retry_preserves_error_context(exc_cls) -> None:
     policy = RetryPolicy(max_attempts=1, retry_timeout=0)
     with pytest.raises(exc_cls, match="http://url") as caught:
-        _retry_or_raise_exhausted(
-            1,
-            1,
-            policy,
-            "http://url",
-            "reason",
-            "test-label",
-            exc_cls=exc_cls,
+        _ContinuationAttempt("http://url", 1, policy).retry(
+            "reason", "test-label", exc_cls
         )
     assert "reason" in str(caught.value)
 
 
 @pytest.mark.parametrize("incomplete", [False, True])
-def test_retry_helpers_wait_before_retrying(monkeypatch, incomplete) -> None:
+def test_attempt_waits_before_retrying(monkeypatch, incomplete) -> None:
     waits = []
     monkeypatch.setattr(
         RetryPolicy,
@@ -114,19 +111,46 @@ def test_retry_helpers_wait_before_retrying(monkeypatch, incomplete) -> None:
         lambda self, attempt, **kwargs: waits.append((attempt, kwargs)),
     )
     policy = RetryPolicy(max_attempts=2, retry_timeout=0)
+    attempt = _ContinuationAttempt("http://url", 1, policy)
     if incomplete:
         assert (
-            _retry_or_raise_exhausted(
-                1,
-                2,
-                policy,
-                "http://url",
+            attempt.retry(
                 "reason",
                 "incomplete continuation response",
-                exc_cls=IncompleteContinuationError,
+                IncompleteContinuationError,
             )
             is True
         )
     else:
-        _apply_retry_or_raise(policy, 1, "http://url", "reason", RetriesExceeded)
+        attempt.wait_or_raise("reason")
     assert waits == [(1, {"interruptible": False, "server_minimum": None})]
+
+
+@pytest.mark.parametrize("failure", ["http", "api", "json", "network"])
+def test_continuation_retry_waits_as_long_as_the_server_asks(
+    monkeypatch, failure
+) -> None:
+    waits = []
+    monkeypatch.setattr(
+        RetryPolicy,
+        "wait",
+        lambda self, attempt, **kwargs: waits.append((attempt, kwargs)),
+    )
+    page = {"continuationContents": {"liveChatContinuation": {"actions": []}}}
+    first = http_response(
+        429 if failure == "http" else 200,
+        {"error": {"code": 429, "message": "slow down"}} if failure == "api" else page,
+    )
+    first.headers = {"Retry-After": "7"}
+    if failure == "json":
+        first.json.side_effect = JSONDecodeError("malformed", "", 0)
+    error = RequestsConnectionError("offline")
+    error.retry_after = 7
+    post = Mock(
+        side_effect=[error if failure == "network" else first, http_response(200, page)]
+    )
+
+    result = _get_continuation_info("http://url", post, {"max_attempts": 2})
+
+    assert result == page
+    assert waits == [(1, {"interruptible": False, "server_minimum": 7.0})]
