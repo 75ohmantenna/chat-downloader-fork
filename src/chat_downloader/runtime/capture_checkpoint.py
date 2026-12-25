@@ -25,6 +25,7 @@ from chat_downloader.utils.filename_utils import (
     output_path_identity,
     requested_output_names,
 )
+from chat_downloader.utils.json_types import add_count
 
 from .capture_evidence import (
     CheckpointEvidence,
@@ -427,12 +428,7 @@ class CaptureCheckpoint:
                         if offset == self._prior_offset:
                             last_offset = offset
                             overlap[identity] -= 1
-                        chat.diagnostics["checkpoint_overlap_suppressed"] = (
-                            cast(
-                                "int", chat.diagnostics["checkpoint_overlap_suppressed"]
-                            )
-                            + 1
-                        )
+                        add_count(chat.diagnostics, "checkpoint_overlap_suppressed")
                         continue
                     if offset != boundary_offset:
                         boundary_offset = offset
