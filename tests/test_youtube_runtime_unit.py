@@ -37,6 +37,7 @@ from chat_downloader.sites.youtube.continuation_helpers import (
     derive_live_offset_milliseconds,
     enrich_live_message_timing,
 )
+from chat_downloader.sites.youtube.continuations import ContinuationParseResult
 from chat_downloader.sites.youtube.extractor import YouTubeChatDownloader
 from chat_downloader.sites.youtube.message_pipeline import (
     NonEmissionReason,
@@ -236,7 +237,6 @@ def test_successful_response_capture_opt_in_and_limit(monkeypatch, enabled):
 @pytest.mark.usefixtures("_disable_youtube_poll_sleep")
 def test_advance_continuation_loop(
     _disable_youtube_poll_sleep,  # noqa: PT019 - value asserted below
-    monkeypatch,
     terminal,
     is_replay,
     interval,
@@ -247,16 +247,15 @@ def test_advance_continuation_loop(
     ctx = _context(
         time_filter=time_filter, is_replay=is_replay, replay_poll_interval=interval
     )
-    state = ctx.loop_state
-    if not terminal:
-        _returns(
-            monkeypatch,
-            "parse_continuation_response",
-            _build_result(timeout_ms=timeout_ms, is_end=False),
-        )
-        _patch(monkeypatch, "update_state_from_result", lambda state, _result: state)
-    assert _advance_continuation_loop(ctx, _response(continuations=[])) is terminal
-    assert ctx.loop_state is state
+    result = ContinuationParseResult(
+        next_continuation=None if terminal else "next",
+        timeout_ms=timeout_ms,
+        is_end=terminal,
+    )
+    assert _advance_continuation_loop(ctx, result) is terminal
+    assert ctx.loop_state == ContinuationLoopState(
+        continuation="token" if terminal else "next"
+    )
     assert _disable_youtube_poll_sleep.call_args_list == (
         [] if terminal else [call(delay)]
     )
@@ -333,7 +332,9 @@ def test_chat_iteration_rejects_invalid_initial_request(
     ("offset", "tracking", "expected_offset"),
     [(12345, "ctp", 7345), (2000, None, 0), (None, None, None)],
 )
-def test_build_continuation_params_live_offset(offset, tracking, expected_offset):
+def test_build_continuation_params_offset_and_tracking(
+    offset, tracking, expected_offset
+):
     params = build_continuation_params(
         {"client": {"visitorData": "visitor"}},
         ContinuationLoopState(
@@ -341,7 +342,6 @@ def test_build_continuation_params_live_offset(offset, tracking, expected_offset
             click_tracking_params=tracking,
             offset_milliseconds=offset,
         ),
-        is_replay=False,
     )
     expected = {
         "context": {"client": {"visitorData": "visitor"}},
@@ -701,6 +701,77 @@ def test_chat_iteration_replay_processes_actions_and_ends_page(monkeypatch, poll
     ] == ["live-token", "first-token", "last-token"]
     assert polling.sleep.call_args_list == [call(0.75), call(0.75)]
     assert time_filter.end_page.call_args_list == [call(), call()]
+
+
+@pytest.mark.parametrize(
+    ("status", "start_time", "message_seconds", "player_offsets", "delay"),
+    [
+        ("live", None, (12, 10), [None, 7000, 7000], 2.0),
+        # Replay pages carry no timeoutMs, so they use the one-second fallback.
+        ("past", 20, (30, 40), [15000, 15000, 15000], 1.0),
+        ("past", None, (30, 40), [None, None, None], 1.0),
+    ],
+    ids=["live", "replay-from-start-time", "replay-from-beginning"],
+)
+def test_request_bodies_keep_live_and_replay_positions(
+    monkeypatch, polling, status, start_time, message_seconds, player_offsets, delay
+):
+    _returns(monkeypatch, "get_live_start_time_ms", 0)
+    is_replay = status == "past"
+
+    def page(seconds, token):
+        action = item_action(
+            "liveChatTextMessageRenderer",
+            {
+                "id": token,
+                "message": {"runs": [{"text": token}]},
+                "timestampUsec": str(seconds * 1_000_000),
+            },
+        )
+        if is_replay:
+            action = {
+                "replayChatItemAction": {
+                    "actions": [action],
+                    "videoOffsetTimeMsec": str(seconds * 1000),
+                }
+            }
+        kind, hint = (
+            ("liveChatReplayContinuationData", "timeUntilLastMessageMsec")
+            if is_replay
+            else ("timedContinuationData", "timeoutMs")
+        )
+        return _response(
+            [action], continuations=[{kind: {"continuation": token, hint: 2000}}]
+        )
+
+    polling.fetch.side_effect = [
+        page(message_seconds[0], "second"),
+        page(message_seconds[1], "third"),
+        _response(continuations=[]),
+    ]
+    messages = list(
+        _messages(polling.downloader, _video_info(status), start_time=start_time)
+    )
+    assert [message["message"] for message in messages] == ["second", "third"]
+
+    bodies = [entry.kwargs["json"] for entry in polling.fetch.call_args_list]
+    context = bodies[0]["context"]
+    assert context["client"]["visitorData"] == "visitor"
+    assert bodies == [
+        {
+            "context": context,
+            "continuation": token,
+            **(
+                {}
+                if player_offset is None
+                else {"currentPlayerState": {"playerOffsetMs": player_offset}}
+            ),
+        }
+        for token, player_offset in zip(
+            ["live-token", "second", "third"], player_offsets, strict=True
+        )
+    ]
+    assert polling.sleep.call_args_list == [call(delay), call(delay)]
 
 
 def test_replay_progress_rejects_repeated_stale_action_pages():

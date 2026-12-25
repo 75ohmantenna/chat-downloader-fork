@@ -53,8 +53,6 @@ class ContinuationLoopState:
 def build_continuation_params(
     innertube_context: JSONDict,
     state: ContinuationLoopState,
-    *,
-    is_replay: bool,  # noqa: ARG001 — reserved; continuation body is the same for live and replay
 ) -> JSONDict:
     """Build the JSON POST body for the next live-chat continuation request."""
     # Shallow-copy context so callers' dict is never mutated between calls.

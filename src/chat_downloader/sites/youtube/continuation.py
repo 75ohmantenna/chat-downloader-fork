@@ -286,12 +286,9 @@ def _log_continuation_debug_info(cont_result: ContinuationParseResult) -> None:
 
 def _advance_continuation_loop(
     ctx: _ChatContext,
-    yt_info: JSONDict,
-    cont_result: ContinuationParseResult | None = None,
+    cont_result: ContinuationParseResult,
 ) -> bool:
     """Advance continuation state and return True when iteration should stop."""
-    if cont_result is None:
-        cont_result = parse_continuation_response(yt_info)
     _log_continuation_debug_info(cont_result)
     ctx.loop_state = update_state_from_result(ctx.loop_state, cont_result)
 
@@ -680,9 +677,7 @@ class _ContinuationLoop:
         """Request one page; None means that the request must be made again."""
         ctx = self.ctx
         continuation_params = build_continuation_params(
-            ctx.innertube_context,
-            ctx.loop_state,
-            is_replay=ctx.is_replay,
+            ctx.innertube_context, ctx.loop_state
         )
         self._refresh_continuation_auth()
         try:
@@ -757,7 +752,7 @@ class _ContinuationLoop:
                     observe_live(active=not cont_result.is_end, delivered=False)
 
             _report_unknown_continuations(yt_info, self._reported_unknown_continuations)
-            if _advance_continuation_loop(ctx, yt_info, cont_result):
+            if _advance_continuation_loop(ctx, cont_result):
                 break
 
             if not bounded:
