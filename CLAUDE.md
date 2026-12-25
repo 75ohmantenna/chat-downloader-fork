@@ -1,8 +1,8 @@
-# CLAUDE.md
+@AGENTS.md
 
-Follow [`AGENTS.md`](AGENTS.md) for project structure, commands, testing,
-style, and commit conventions. When working in a provider package, also follow
-its scoped `AGENTS.md`. Use the
+# Claude Code notes
+
+When working in a provider package, also follow its scoped `AGENTS.md`. Use the
 [documentation source map](docs/development-workflow-guide.md#documentation-ownership)
 to check prose against the implementation.
 

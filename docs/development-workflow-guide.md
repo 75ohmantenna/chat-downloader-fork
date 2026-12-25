@@ -576,6 +576,39 @@ detectors, not substitutes for design judgment.
 non-obvious choices. It separates the behavior to protect from the design,
 which can be simplified.
 
+Source conventions:
+
+- Python modules use `from __future__ import annotations`. Ruff enforces the
+  88-column, double-quoted format. Put type-only imports under `TYPE_CHECKING`.
+- Add user-facing init, request or runtime fields to the matching dataclass in
+  `src/chat_downloader/models/` first. CLI help comes from dataclass metadata,
+  while `cli_args.py` registers each flag explicitly.
+- Keep `chat_downloader.py` a thin facade and put orchestration in `runtime/`.
+- Preserve documented public import paths, including compatibility re-exports.
+  Use direct imports inside the package, and avoid forwarding methods that add
+  no behavior.
+- Avoid `Any` for raw payloads. Reserve `dict[str, Any]` for heterogeneous
+  records that the code assembles.
+- McCabe complexity is capped at 10. Use `# noqa: C901` only for an
+  intrinsically branchy function and include a short rationale.
+- Use `--logging debug` or `--verbose` to investigate parsers and transports.
+  `--testing` also pauses on debug conditions. Reserve `debug_log()` for
+  unexpected data-quality conditions.
+- `.git-blame-ignore-revs` records the repository-wide formatting commit. Set
+  `git config blame.ignoreRevsFile .git-blame-ignore-revs` to skip it in blame.
+
+Name tests `test_<behavior>.py` or `test_<area>_unit.py`. Coverage pragmas are
+only for defensive or unreachable branches and require a one-line reason.
+
+`make ci` enforces line coverage only. After changing control flow, review the
+branches that the offline suite leaves untaken:
+
+```bash
+uv run --locked coverage run --branch -m pytest -q -p no:rerunfailures \
+  -m "not network"
+uv run --locked coverage report --fail-under=0
+```
+
 Keep detailed diagnostic CLI scenario matrices in-process, restoring logger
 state and asserting return codes, stdout, stderr, and content-free errors.
 Retain subprocess representatives for script entry points, process exit codes,
@@ -786,15 +819,8 @@ and update refs.
 
 GitHub Actions is the only supported hosted CI platform. The workflow defines
 a `test` job for `make ci` on Python 3.12, 3.13, and 3.14 on branch and tag pushes,
-pull requests targeting `master`, and manual dispatch. A native Windows x64 job
-builds and checks the installed wheel and exercises output locking, rollback,
-checkpoint resume, manifest publication, and console behavior on Python 3.14.
-The console test starts a child process with its own Windows console and checks
-that buffered text stays in order when written through either the project or
-Python's standard stream. The screen-buffer reader may return a replacement
-character for emoji. The console unit tests cover exact encoding, redirected
-streams, and partial write failures.
-The separate
+pull requests targeting `master`, and manual dispatch. The
+[Windows job](#windows-job) has the same triggers. The separate
 Python 3.14 `network-replay` job runs stable replay contracts on the weekly
 schedule, on manual dispatch, and on branch and tag pushes to
 `75ohmantenna/chat-downloader-fork`. All jobs use locked dependencies, read-only
@@ -804,4 +830,20 @@ inspect every commit after its recorded baseline. Repository-level Actions
 settings control whether these jobs execute; check actual run results before
 claiming hosted validation.
 
-Do not add Gitea, Forgejo, Codeberg, or Woodpecker CI configuration.
+Preserve these triggers, the locked sync, the read-only permission, the
+concurrency cancellation and the job timeouts when editing the workflow. Do not
+add Gitea, Forgejo, Codeberg, or Woodpecker CI configuration.
+
+### Windows job
+
+The `windows-smoke` job runs on native Windows x64 with Python 3.14. It builds
+and checks the installed wheel and exercises output locking, rollback,
+checkpoint resume, manifest publication, and console behavior.
+The console test starts a child process with its own Windows console and checks
+that buffered text stays in order when written through either the project or
+Python's standard stream. The screen-buffer reader may return a replacement
+character for emoji. The console unit tests cover exact encoding, redirected
+streams, and partial write failures.
+
+The [installation guide](../README.md#installation) covers Windows support for
+users. The MCP server and `make ci` need Linux.
