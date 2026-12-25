@@ -6,7 +6,7 @@ import pytest
 from chat_downloader.request_profiles import (
     REQUEST_PROFILE_INNERTUBE_CONTEXTS,
     REQUEST_PROFILES,
-    get_next_request_profile,
+    get_next_youtube_profile,
     get_request_profile_headers,
     get_request_profile_innertube_client_id,
     get_request_profile_innertube_context,
@@ -28,20 +28,17 @@ def test_unknown_profile(profile):
 
 
 @pytest.mark.parametrize(
-    ("site", "profile", "expected"),
+    ("profile", "expected"),
     [
-        ("youtube", None, "youtube_android"),
-        ("youtube", "youtube_web", "youtube_android"),
-        ("youtube", "youtube_android", "youtube_ios"),
-        ("youtube", "youtube_ios", None),
-        ("twitch", None, "twitch_web"),
-        ("twitch", "twitch_web", None),
-        ("unknown", "youtube_web", None),
-        ("youtube", "twitch_web", "youtube_android"),
+        (None, "youtube_android"),
+        ("youtube_web", "youtube_android"),
+        ("youtube_android", "youtube_ios"),
+        ("youtube_ios", None),
+        ("twitch_web", "youtube_android"),
     ],
 )
-def test_profile_progression(site, profile, expected):
-    assert get_next_request_profile(profile, site=site) == expected
+def test_profile_progression(profile, expected):
+    assert get_next_youtube_profile(profile) == expected
 
 
 def test_youtube_profiles_match_current_innertube_clients():

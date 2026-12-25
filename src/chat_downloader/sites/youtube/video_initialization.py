@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from chat_downloader.debugging import log
 from chat_downloader.errors import ParsingError
-from chat_downloader.request_profiles import get_next_request_profile
+from chat_downloader.request_profiles import get_next_youtube_profile
 from chat_downloader.sites.base import request_diagnostics_scope
 from chat_downloader.utils.dict_utils import multi_get
 from chat_downloader.utils.json_types import get_dict, get_str
@@ -218,7 +218,7 @@ class YouTubeVideoInitializationMixin:
                 return details, ytcfg
 
             next_profile = (
-                get_next_request_profile(proto._request_profile, site="youtube")
+                get_next_youtube_profile(proto._request_profile)
                 if getattr(proto, "_auto_profile_fallback", False)
                 and (unknown_status or generic_unplayable)
                 else None

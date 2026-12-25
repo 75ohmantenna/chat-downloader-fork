@@ -22,7 +22,7 @@ from chat_downloader.errors import (
     NoContinuation,
 )
 from chat_downloader.redaction import BoundedSampleCapture, capture_debug_sample
-from chat_downloader.request_profiles import get_next_request_profile
+from chat_downloader.request_profiles import get_next_youtube_profile
 from chat_downloader.sites.base import CaptureDiagnostics, get_request_diagnostics
 from chat_downloader.utils.dict_utils import multi_get
 from chat_downloader.utils.json_types import add_count, get_dict, get_str
@@ -519,10 +519,7 @@ class _ContinuationLoop:
         downloader = self.downloader
         if not downloader._auto_profile_fallback:
             return False
-        next_profile = get_next_request_profile(
-            downloader._request_profile,
-            site="youtube",
-        )
+        next_profile = get_next_youtube_profile(downloader._request_profile)
         if next_profile is None or not downloader.apply_request_profile(next_profile):
             return False
         add_count(self.diagnostics, "continuation_profile_switch_count")

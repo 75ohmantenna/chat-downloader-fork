@@ -195,8 +195,8 @@ def test_attempt_profile_fallback(
     monkeypatch, enabled, next_profile, applied, expected
 ):
     monkeypatch.setattr(
-        "chat_downloader.sites.youtube.continuation.get_next_request_profile",
-        lambda profile, site: next_profile,
+        "chat_downloader.sites.youtube.continuation.get_next_youtube_profile",
+        lambda profile: next_profile,
     )
     downloader = SimpleNamespace(
         _auto_profile_fallback=enabled,

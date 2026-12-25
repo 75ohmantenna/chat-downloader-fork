@@ -41,7 +41,7 @@ def test_fallback_applies_next_profile_and_returns_true() -> None:
     """Returns True when a next profile exists and applies successfully."""
     dl = _FakeDownloader(auto_fallback=True, profile="youtube_web")
     with patch(
-        "chat_downloader.sites.youtube.continuation.get_next_request_profile",
+        "chat_downloader.sites.youtube.continuation.get_next_youtube_profile",
         return_value="youtube_android",
     ):
         result = _attempt_fallback(dl)
@@ -50,10 +50,10 @@ def test_fallback_applies_next_profile_and_returns_true() -> None:
 
 
 def test_fallback_returns_false_when_no_next_profile() -> None:
-    """When get_next_request_profile returns None the function returns False."""
+    """When get_next_youtube_profile returns None the function returns False."""
     dl = _FakeDownloader(auto_fallback=True)
     with patch(
-        "chat_downloader.sites.youtube.continuation.get_next_request_profile",
+        "chat_downloader.sites.youtube.continuation.get_next_youtube_profile",
         return_value=None,
     ):
         result = _attempt_fallback(dl)

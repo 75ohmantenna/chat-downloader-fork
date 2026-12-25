@@ -43,7 +43,6 @@ _YOUTUBE_FALLBACK_ORDER: Final[list[str]] = [
     "youtube_android",
     "youtube_ios",
 ]
-_TWITCH_FALLBACK_ORDER: Final[list[str]] = ["twitch_web"]
 
 REQUEST_PROFILE_INNERTUBE_CONTEXTS: Final[dict[str, dict[str, Any]]] = {
     "youtube_web": {
@@ -115,29 +114,12 @@ def get_request_profile_innertube_client_id(profile_name: object) -> int | None:
     return _YOUTUBE_PROFILE_INNERTUBE_CLIENT_IDS.get(profile)
 
 
-def get_next_request_profile(
-    current_profile: object,
-    *,
-    site: str,
-) -> str | None:
-    """Return the next fallback profile for a site, if any."""
-    if site == "youtube":
-        sequence = _YOUTUBE_FALLBACK_ORDER
-        default_next = "youtube_android"
-    elif site == "twitch":
-        sequence = _TWITCH_FALLBACK_ORDER
-        default_next = "twitch_web"
-    else:
-        return None
-
+def get_next_youtube_profile(current_profile: object) -> str | None:
+    """Return the next YouTube fallback profile, or None after the last one."""
     current = normalize_request_profile(current_profile)
-    if current is None:
-        return default_next
-    if current not in sequence:
-        return default_next
-
-    index = sequence.index(current)
-    next_index = index + 1
-    if next_index >= len(sequence):
+    if current not in _YOUTUBE_FALLBACK_ORDER:
+        return "youtube_android"
+    next_index = _YOUTUBE_FALLBACK_ORDER.index(current) + 1
+    if next_index >= len(_YOUTUBE_FALLBACK_ORDER):
         return None
-    return sequence[next_index]
+    return _YOUTUBE_FALLBACK_ORDER[next_index]
