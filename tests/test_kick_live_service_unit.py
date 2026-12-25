@@ -1311,6 +1311,84 @@ def test_repeated_recovery_failures_are_terminal(transports, frame, error, match
     assert all(transport.close_count >= 1 for transport in created)
 
 
+@pytest.mark.parametrize(
+    ("failure", "error"),
+    [
+        (ConnectionError("drop"), RetriesExceeded),
+        (pusher_frame(PUSHER_ERROR, {"message": "rejected"}), KickError),
+    ],
+    ids=["disconnect", "provider-error"],
+)
+@pytest.mark.parametrize(
+    ("frames", "ids", "refills"),
+    [
+        (
+            [primary_frame(CHAT_MESSAGE_EVENT, raw_message(name)) for name in "ab"],
+            ["a", "b"],
+            {RetriesExceeded, KickError},
+        ),
+        (
+            [pusher_frame("App\\Events\\FutureEvent", {})] * 2,
+            [],
+            {RetriesExceeded},
+        ),
+        ([primary_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})] * 2, [], set()),
+        (
+            [
+                {
+                    "event": "kick:viewer_count",
+                    "data": [{"viewers": viewers}],
+                    "source": "public_rest",
+                }
+                for viewers in (1, 2)
+            ],
+            ["kick-viewer_count"] * 2,
+            set(),
+        ),
+    ],
+    ids=["chat", "unknown-event", "acknowledgement", "rest-snapshot"],
+)
+def test_only_socket_progress_refills_a_retry_budget(
+    transports, frames, ids, refills, failure, error
+):
+    """Two attempts allow one failure in a row; the frames come in between."""
+    created, factory = transports
+    late = primary_frame(CHAT_MESSAGE_EVENT, raw_message("late"))
+    delivered, raised = [], None
+    with _live_chat(
+        [*([frame, failure] for frame in frames), [late]],
+        *[_empty_response() for _ in range(6)],
+        transport_factory=factory,
+        request_kwargs={"message_groups": ["all"]},
+    ) as chat:
+        try:
+            for message in chat.chat:
+                # The ID of a snapshot ends with its time.
+                identity, _, _time = message["message_id"].partition(":")
+                delivered.append(identity)
+        except (RetriesExceeded, KickError) as ending:
+            raised = type(ending)
+    assert (delivered, raised, len(created)) == (
+        ([*ids, "late"], None, 3) if error in refills else (ids, error, 2)
+    )
+
+
+def test_disconnects_and_provider_errors_use_separate_retry_budgets(transports):
+    created, factory = transports
+    with _live_chat(
+        [
+            [ConnectionError("drop")],
+            [pusher_frame(PUSHER_ERROR, {"message": "rejected"})],
+            [primary_frame(CHAT_MESSAGE_EVENT, raw_message("late"))],
+        ],
+        transport_factory=factory,
+    ) as chat:
+        assert [message["message_id"] for message in chat.chat] == ["late"]
+    assert len(created) == 3
+    assert chat.diagnostics["websocket_reconnect_count"] == 1
+    assert chat.diagnostics["pusher_key_recovery_count"] == 1
+
+
 def test_backfill_gap_diagnostics_accumulate_lost_window() -> None:
     diagnostics = live_service._KickLiveDiagnostics()
     diagnostics.record_backfill_gap(0)

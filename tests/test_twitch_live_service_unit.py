@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from contextlib import closing, nullcontext
+from itertools import islice
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -23,7 +24,7 @@ from chat_downloader.sites.twitch.types import (
     BadgeSet,
 )
 from tests.twitch_third_helpers import ScriptedLiveIRC as _FakeIRC
-from tests.twitch_third_helpers import irc_frame, parse_irc
+from tests.twitch_third_helpers import irc_control, irc_frame, parse_irc
 from tests.twitch_third_helpers import live_downloader as _downloader
 from tests.twitch_third_helpers import live_messages as _live
 from tests.twitch_third_helpers import live_request as _request
@@ -245,6 +246,45 @@ def test_untagged_reconnect_drains_received_chat_then_reopens_socket(split_at_cr
         keepalive_ping_received_count=1,
         parsed_irc_message_count=4,
         live_emitted_count=3,
+    )
+
+
+@pytest.mark.parametrize(
+    ("dropped", "ids", "error", "requested"),
+    [
+        (
+            [[irc_frame("id=a;"), None], [irc_frame("id=b;"), None]],
+            ["a", "b", "late"],
+            None,
+            0,
+        ),
+        ([[irc_control("RECONNECT")]] * 2, [], RetriesExceeded, 2),
+    ],
+    ids=["messages", "reconnect-commands"],
+)
+def test_only_messages_refill_the_reconnect_budget(dropped, ids, error, requested):
+    """Two attempts allow one lost connection in a row; None ends a socket."""
+    ircs = [_FakeIRC(chunks) for chunks in [*dropped, [irc_frame("id=late;")]]]
+    diagnostics = live_service._TwitchLiveDiagnostics()
+    messages = _live(
+        request=_request(max_attempts=2),
+        irc_factory=_irc_factory(*ircs),
+        diagnostics=diagnostics,
+    )
+    delivered, raised = [], None
+    with closing(messages):
+        try:
+            # The last socket stays open, so stop at the last scripted message.
+            for message in islice(messages, len(ids) or 1):
+                delivered.append(message["message_id"])  # noqa: PERF401 — iteration raises
+        except RetriesExceeded as ending:
+            raised = type(ending)
+    assert (delivered, raised) == (ids, error)
+    _assert_summary(
+        diagnostics,
+        connection_success_count=2 if error else 3,
+        reconnect_count=2,
+        server_reconnect_requested_count=requested,
     )
 
 
