@@ -49,6 +49,13 @@ def test_dedicated_script_bootstraps_initial_config_and_player():
     assert player == {"videoDetails": {"videoId": "abcdefghijk"}}
 
 
+def test_page_without_ytcfg_gives_an_empty_config():
+    _initial, config, _player = _read_page(
+        """<script>ytInitialData = {"title":"page"};</script>"""
+    )
+    assert config == {}
+
+
 def test_script_assignments_preserve_title_and_chat_continuation():
     html = FIXTURE.with_name("initial_data_assignments.html").read_text()
     title = "script }; var metadata in title"

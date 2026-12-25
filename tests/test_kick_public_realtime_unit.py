@@ -215,6 +215,7 @@ def test_anonymous_negotiation_keeps_origin_and_client_identity(
     assert body["client"]["id"] == session.calls[1][1]["json"]["client_id"]
     assert session.calls[0][0].endswith("/channels/123/chat/connection")
     assert session.calls[0][1]["allow_redirects"] is False
+    assert [options["timeout"] for _url, options in session.calls] == [(2, 3)] * 2
     client.close()
     client.close()
     assert session.close_calls == 1
