@@ -53,7 +53,7 @@ from .errors import (
     KickServerError,
     disconnect_details,
 )
-from .history import iter_reverse_history
+from .history import _epoch_microseconds, iter_reverse_history
 from .live_counters import DELIVERY_COUNTERS, LIVE_COUNTER_DEFAULTS, LIVE_OUTCOMES
 from .live_iterator import KickLiveIterator
 from .live_recovery import LiveHistoryRecovery, provider_timestamp
@@ -94,13 +94,9 @@ def _stream_start_time(value: object) -> int | None:
     if not isinstance(value, str) or len(value) < 19 or value[10] not in {"T", " "}:
         return None
     try:
-        parsed = datetime.fromisoformat(value)
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=UTC)
-        delta = parsed.astimezone(UTC) - _EPOCH
+        return _epoch_microseconds(datetime.fromisoformat(value))
     except (ValueError, OverflowError):
         return None
-    return (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
 
 
 def _successful_frame_labels(message: JSONDict) -> list[str]:
