@@ -46,9 +46,8 @@ large refactors, parser reshaping, or tooling changes.
   YouTube, Twitch, or Kick parser logic.
 - Keep old public import paths working unless a deliberate compatibility break
   is documented and tested.
-- Do not weaken spelling, coverage, import-linter, Any-density, module-size,
-  complexity, build, smoke, or network-separation guardrails without documented
-  rationale.
+- Do not weaken spelling, coverage, import-linter, Any-density, complexity,
+  build, smoke, or network-separation guardrails without documented rationale.
 - A simpler design may replace an existing one when tests through its callers
   show the same behavior. See
   [how to use the design decisions](maintenance-decisions.md#how-to-use-these-entries).

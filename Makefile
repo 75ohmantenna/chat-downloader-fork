@@ -1,7 +1,7 @@
 UV ?= uv
 UV_RUN ?= $(UV) run --locked
 
-.PHONY: setup setup-hooks lock lock-check test lint spell fmt fmt-check typecheck coverage build smoke ci check clean
+.PHONY: setup setup-hooks lock lock-check test lint spell fmt fmt-check typecheck module-report coverage build smoke ci check clean
 
 setup: setup-hooks
 	$(UV) sync
@@ -33,6 +33,9 @@ fmt-check:
 
 typecheck:
 	$(UV_RUN) ty check
+
+module-report:
+	$(UV_RUN) python scripts/report_module_changes.py
 
 coverage:
 	$(UV_RUN) coverage erase

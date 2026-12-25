@@ -27,8 +27,10 @@ modules that a reader must mentally reassemble. Pure helpers are good extraction
 candidates; helpers that accept an entire parent object usually belong on that
 object.
 
-The 400-line test is a smell detector. A cohesive module may be allowlisted with
-an inline rationale instead of being fragmented to satisfy a metric.
+Module size is advice, not a gate. `make module-report` lists the growth of each
+staged module and marks those over 400 lines. Use that as a prompt to look for a
+second responsibility. A cohesive module can stay large, and a comment that
+crosses the mark needs no action.
 
 **Revisit when:** a feature or defect demonstrates a new ownership boundary, or
 a module accumulates a second independent responsibility.

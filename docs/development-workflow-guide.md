@@ -469,6 +469,7 @@ uv run pytest -v -rs -m network --run-network
 | `make spell` | Run codespell over every tracked file and filename |
 | `make fmt` / `make fmt-check` | Apply or check Ruff formatting |
 | `make typecheck` | Run ty |
+| `make module-report` | Compare staged source modules with HEAD for review |
 | `make coverage` | Run the offline suite with 100% line coverage enforced |
 | `make build` | Build the wheel and source distribution |
 | `make smoke` | Build and install the wheel in an isolated environment, check the CLI version and typing marker, and render a message with a bundled format. Check the MCP command of the same wheel without the `[mcp]` extra, and with it in a second environment |
@@ -569,8 +570,8 @@ from an environment with an older trust store.
 ## Architecture and test guardrails
 
 [`AGENTS.md`](../AGENTS.md) defines the binding rules;
-[`architecture.md`](architecture.md) lists the enforced layer, API, size,
-complexity, typing, coverage, and inventory checks. Treat them as change
+[`architecture.md`](architecture.md) lists the layer, API, size, complexity,
+typing, coverage, and inventory checks. Treat them as change
 detectors, not substitutes for design judgment.
 [`maintenance-decisions.md`](maintenance-decisions.md) gives the rationale for
 non-obvious choices. It separates the behavior to protect from the design,

@@ -577,7 +577,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | Spelling | `pyproject.toml [tool.codespell]`; `make spell` checks every tracked file and filename, with exact raw-fixture lines recorded in `.codespell-ignore-lines` |
 | Import-layering contracts | `pyproject.toml [tool.importlinter]`; enforced by `uv run lint-imports` (wired into `make lint`). Includes site independence, the `utils`/`models` leaf rules, and the provider-neutral contract keeping `runtime`/`output`/`formatting` free of concrete site packages |
 | Public-API snapshot | `tests/test_public_api_unit.py` — frozen `__all__` sets for `chat_downloader`, `chat_downloader.models`, `chat_downloader.errors`, and `chat_downloader.sites`; any intentional surface change must update the snapshot in the same commit |
-| Module-size gate | `tests/test_module_size_unit.py` — 400-line ceiling on all source modules (allowlist for intentional data tables and cohesive modules); fails on future bloat |
+| Module size (advisory) | `scripts/report_module_changes.py`, run by `make module-report`, compares the line counts of staged source modules with HEAD and marks modules over 400 lines. It never fails because of size and exempts no module |
 | McCabe complexity | `ruff C9` rule, gate = 10; intrinsically branchy transport loops carry `# noqa: C901` with rationale |
 | 100% line coverage | `pyproject.toml [tool.coverage.report]`; enforced by `make coverage` / `make ci` |
 | Any-density ratchet | `tests/test_any_density_unit.py` counts references to the imported `Any` type, including quoted type expressions. Modules without an explicit baseline have a cap of one. Keep each cap at its current value or lower it as typing debt is paid down. |

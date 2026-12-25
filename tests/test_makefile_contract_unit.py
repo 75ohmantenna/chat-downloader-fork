@@ -29,6 +29,13 @@ def test_make_lint_includes_import_linter_contracts() -> None:
     assert "$(UV_RUN) lint-imports" in makefile
 
 
+def test_make_module_report_stays_outside_the_gates() -> None:
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+
+    assert "$(UV_RUN) python scripts/report_module_changes.py" in makefile
+    assert makefile.count("module-report") == 2  # .PHONY and the target itself
+
+
 def test_make_smoke_checks_one_wheel_with_and_without_the_mcp_extra() -> None:
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
     isolated = '$(UV) run --isolated --no-project --with "$$whl'
