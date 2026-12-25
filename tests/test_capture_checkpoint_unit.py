@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -16,6 +17,7 @@ import pytest
 from chat_downloader.errors import ChatDownloaderError
 from chat_downloader.formatting import format as format_module
 from chat_downloader.models import ChatRequest
+from chat_downloader.output import writers
 from chat_downloader.runtime import capture_checkpoint as checkpoints
 from chat_downloader.runtime.capture_checkpoint import CaptureCheckpoint, _atomic_json
 from chat_downloader.runtime.capture_replay_order import ordered_initial_preroll
@@ -494,6 +496,90 @@ def test_new_checkpoint_refuses_existing_outputs_and_links(tmp_path) -> None:
 def saved_capture(params):
     assert execute_run(Downloader, **params, max_messages=1).success
     return params
+
+
+@pytest.fixture
+def synced(monkeypatch, params):
+    """Run captures and record each output sync with the checkpoint at that time."""
+    checkpoint = Path(params["resume"])
+    outputs = [Path(name) for name in params["output"]]
+    trace = SimpleNamespace(syncs=[], exhausted=False, fail=None)
+    sync = os.fsync
+
+    class Replay(Downloader):
+        def get_chat(self, **kwargs):
+            chat = super().get_chat(**kwargs)
+            source = chat.chat
+
+            def observed():
+                yield from source
+                trace.exhausted = True
+
+            chat.chat = observed()
+            return chat
+
+    def saved():
+        return checkpoint.read_bytes() if checkpoint.exists() else None
+
+    def record(descriptor):
+        info = os.fstat(descriptor)
+        for path in outputs:
+            if path.exists() and os.path.samestat(path.stat(), info):
+                # Interval syncs follow a record, so the source has not ended.
+                stage = "final" if trace.exhausted else "interval"
+                trace.syncs.append((stage, path.suffix, info.st_size, saved()))
+                if (stage, path.suffix) == ("final", trace.fail):
+                    raise OSError(errno.EIO, "final sync failed")
+        sync(descriptor)
+
+    def run(**options):
+        trace.syncs.clear()
+        trace.exhausted = False
+        return execute_run(Replay, **params, **options)
+
+    monkeypatch.setattr(os, "fsync", record)
+    trace.run, trace.saved = run, saved
+    return trace
+
+
+@pytest.mark.parametrize("interval", [float("inf"), 0.0], ids=["never", "always"])
+@pytest.mark.parametrize("resumed", [False, True])
+def test_outputs_are_synced_completely_before_the_checkpoint_is_saved(
+    synced, params, monkeypatch, resumed, interval
+):
+    if resumed:
+        assert synced.run(max_messages=1).success
+    before = synced.saved()
+    assert (before is not None) == resumed
+    monkeypatch.setattr(writers, "_FSYNC_INTERVAL_SECONDS", interval)
+    result = synced.run()
+    assert result.success, result.error_message
+    assert load_json(Path(params["resume"]))["total"] == 4
+    assert sorted(entry for entry in synced.syncs if entry[0] == "final") == [
+        ("final", Path(name).suffix, Path(name).stat().st_size, before)
+        for name in params["output"]
+    ]
+    intervals = 0 if interval else 2 * result.message_count
+    assert len(synced.syncs) == 2 + intervals
+
+
+@pytest.mark.parametrize("suffix", [".jsonl", ".txt"])
+@pytest.mark.parametrize("resumed", [False, True])
+def test_a_failed_final_sync_leaves_the_checkpoint_unchanged(synced, resumed, suffix):
+    if resumed:
+        assert synced.run(max_messages=1).success
+    before = synced.saved()
+    assert (before is not None) == resumed
+    synced.fail = suffix
+    result = synced.run()
+    assert (result.success, result.failure_stage, result.parity_status) == (
+        False,
+        "shutdown",
+        "not_run",
+    )
+    assert result.error_message == "1 output writer(s) reported errors during close"
+    assert [entry[:2] for entry in synced.syncs].count(("final", suffix)) == 1
+    assert synced.saved() == before
 
 
 @pytest.mark.parametrize("checkpoint", [False, True])
