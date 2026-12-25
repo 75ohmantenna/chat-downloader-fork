@@ -608,10 +608,10 @@ def test_centrifugo_refreshes_anonymous_lease_without_login(monkeypatch):
     assert len(ws.sent) == 2
     now[0] = 125.0
     assert transport.recv() is None
-    assert [list(json.loads(command)) for command in ws.sent] == [
-        ["id", "connect"],
-        ["id", "refresh"],
-        ["id", "refresh"],
+    assert [set(json.loads(command)) for command in ws.sent] == [
+        {"id", "connect"},
+        {"id", "refresh"},
+        {"id", "refresh"},
     ]
     assert client.connection_token.call_count == 3
 
