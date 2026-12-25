@@ -67,7 +67,7 @@ def local_http():
                 stop=threading.Event(),
                 accepted=threading.Event(),
                 disconnected=threading.Event(),
-                response_delay=0,
+                before_response=lambda: None,
             )
 
             class Handler(BaseHTTPRequestHandler):
@@ -106,7 +106,7 @@ def local_http():
                     )
                     state.accepted.set()
                     mode = state.mode
-                    state.stop.wait(state.response_delay)
+                    state.before_response()
                     try:
                         if mode == "raw":
                             self.close_connection = True
@@ -202,6 +202,37 @@ def closed_responses(monkeypatch):
 
 def _http(**kwargs):
     return ChatDownloaderSession(proxy="", **kwargs)
+
+
+def _assert_redirects_share_one_deadline(server, monkeypatch, get):
+    """Spend one 60 second budget on two redirect hops through real sockets.
+
+    Only the server moves the deadline clock, once per response, so host load
+    cannot change the result. ``get`` must allow 10 seconds to connect and 50 to
+    read. Either hop alone would fit that budget.
+    """
+    clock = SimpleNamespace(now=1000.0, hop=0.0)
+    monkeypatch.setattr(http_deadline, "monotonic", lambda: clock.now)
+
+    def spend_hop():
+        clock.now += clock.hop
+
+    server.mode = "redirect"
+    server.before_response = spend_hop
+
+    clock.hop = 25.0
+    assert get().json() == {"ok": True}
+    assert [path for path, *_ in server.requests] == ["/", "/final"]
+
+    server.requests.clear()
+    clock.hop = 35.0
+    started = clock.now
+    with pytest.raises(
+        requests.exceptions.Timeout, match="completion deadline exceeded"
+    ):
+        get()
+    assert [path for path, *_ in server.requests] == ["/", "/final"]
+    assert clock.now - started == 70.0
 
 
 @pytest.mark.parametrize("encoding", ["identity", "gzip", "x-gzip", "deflate", ""])
@@ -614,21 +645,19 @@ def test_socks_proxy_uses_stable_bounded_connection_classes(
         http.close()
 
 
-def test_initial_page_redirects_share_one_absolute_deadline(local_http):
+def test_initial_page_redirects_share_one_absolute_deadline(local_http, monkeypatch):
     server = local_http(tls=True)
-    server.mode = "redirect"
-    server.response_delay = 0.35
-    http = _http(connect_timeout=0.1, read_timeout=0.5)
-    started = time.monotonic()
+    http = _http(connect_timeout=10, read_timeout=50)
     try:
-        with pytest.raises(requests.exceptions.RequestException):
-            http.get(
+        _assert_redirects_share_one_deadline(
+            server,
+            monkeypatch,
+            lambda: http.get(
                 server.url,
                 allow_redirects=True,
                 verify=str(TLS_FIXTURES / "certificate.pem"),
-            )
-        assert time.monotonic() - started < 1.2
-        assert len(server.requests) == 2
+            ),
+        )
     finally:
         http.close()
 
@@ -647,17 +676,17 @@ def test_tls_verification_failure_does_not_poison_reusable_session(local_http):
         http.close()
 
 
-def test_exposed_session_redirect_chain_keeps_one_completion_budget(local_http):
+def test_exposed_session_redirect_chain_keeps_one_completion_budget(
+    local_http, monkeypatch
+):
     server = local_http()
-    server.mode = "redirect"
-    server.response_delay = 0.35
     http = _http()
-    started = time.monotonic()
     try:
-        with pytest.raises(requests.exceptions.RequestException):
-            http.session.get(server.url, timeout=(0.1, 0.5))
-        assert len(server.requests) == 2
-        assert time.monotonic() - started < 1.2
+        _assert_redirects_share_one_deadline(
+            server,
+            monkeypatch,
+            lambda: http.session.get(server.url, timeout=(10, 50)),
+        )
     finally:
         http.close()
 
