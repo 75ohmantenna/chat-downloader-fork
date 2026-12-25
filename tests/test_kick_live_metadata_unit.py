@@ -5,11 +5,14 @@
 from __future__ import annotations
 
 import json
+import time
+from datetime import UTC, datetime
 
 import pytest
 
 from chat_downloader.runtime.capture_manifest import RunManifest
 from chat_downloader.runtime.runner import RunResult
+from chat_downloader.sites.kick.vod_metadata import _parse_vod_start
 from tests.kick_helpers import (
     FakeDownloader,
     FakeKickSession,
@@ -50,6 +53,31 @@ def test_live_stream_start_time_reaches_manifest(tmp_path, timestamp, expected):
     result.observe_provider(chat, None)
     RunManifest(str(path), None).write(chat, result)
     assert json.loads(path.read_text())["recording"]["start_time"] == expected
+
+
+@pytest.fixture
+def _five_hours_behind_utc(monkeypatch):
+    """Expose local-time mistakes that a machine on UTC would hide."""
+    if not hasattr(time, "tzset"):
+        pytest.skip("the time zone cannot change in a running process")
+    with monkeypatch.context() as patch:
+        patch.setenv("TZ", "EST5")
+        time.tzset()
+        yield
+    time.tzset()
+
+
+@pytest.mark.usefixtures("_five_hours_behind_utc")
+def test_start_times_without_a_zone_are_utc_on_any_machine():
+    start_time = "2026-10-13 19:31:13"
+    data = load_fixture("channel_live.json")
+    data["livestream"]["start_time"] = start_time
+    with session_patch(FakeKickSession([FakeResponse(payload=data)])):
+        chat = build_live_chat(FakeDownloader())
+    assert chat.start_time == 1_791_919_873_000_000
+    assert _parse_vod_start({"start_time": start_time}, "someone") == datetime(
+        2026, 10, 13, 19, 31, 13, tzinfo=UTC
+    )
 
 
 def test_offline_channel_has_no_stream_start_time():

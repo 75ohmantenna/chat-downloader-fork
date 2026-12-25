@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import math
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from chat_downloader.debugging import log
@@ -13,6 +13,7 @@ from chat_downloader.utils.json_types import JSONDict, get_dict, get_str
 
 from .constants import is_numeric_id, is_video_id
 from .errors import KickError, KickVideoNotFound
+from .history import _as_utc
 from .request_retry import fetch_with_retry
 
 if TYPE_CHECKING:
@@ -137,10 +138,8 @@ def _parse_vod_start(livestream: JSONDict, username: str) -> datetime:
         msg = f"Kick video for {username!r} has an unparsable start_time: {error}"
         raise KickError(msg) from error
 
-    if start_dt.tzinfo is None:
-        return start_dt.replace(tzinfo=UTC)
     try:
-        return start_dt.astimezone(UTC)
+        return _as_utc(start_dt)
     except (ValueError, OverflowError) as error:
         msg = f"Kick video for {username!r} has an unusable start_time."
         raise KickError(msg) from error
