@@ -661,6 +661,18 @@ def test_a_malformed_kick_event_makes_a_sample_partial(web: Web) -> None:
     assert outcome(result) == ("duration_reached", True, True)
 
 
+@pytest.mark.parametrize(
+    ("before", "lost"), [([], False), (["not json"], True)], ids=["valid", "invalid"]
+)
+def test_an_invalid_kick_frame_makes_a_sample_partial(
+    web: Web, before: list[str], lost: bool
+) -> None:
+    kick_live_chat(web, *before, kick_frame(1))
+    result = ask("monitor_chat", KICK_LIVE, duration_seconds=SETTLED["kick"])
+    assert texts(result) == ["hello"]
+    assert outcome(result) == ("duration_reached", lost, lost)
+
+
 def test_a_reconnect_leaves_a_gap(web: Web) -> None:
     twitch_live(web, [irc_message(0), None], [irc_message(1)])
     result = ask("monitor_chat", TWITCH_LIVE, duration_seconds=3)
