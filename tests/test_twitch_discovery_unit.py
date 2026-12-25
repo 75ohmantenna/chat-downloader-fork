@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from contextlib import closing
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -551,3 +553,81 @@ def test_url_generation_skips_unusable_records(monkeypatch):
         ("videos", "kept", 2, None),
         ("clips", "kept", 2, "MA=="),
     ]
+
+
+def _null_id_vod_page():
+    path = Path(__file__).parent / "fixtures/twitch/discovery_null_vod_id.json"
+    return json.loads(path.read_text())["response"]
+
+
+def test_video_discovery_keeps_a_record_with_a_null_id():
+    download = Mock(return_value=_null_id_vod_page())
+    assert list(discovery.get_user_videos(download, "streamer", limit=1)) == [
+        {"id": None, "duration": 60, "title": "VOD without an ID", "views": 5}
+    ]
+    download.assert_called_once()
+
+
+def test_video_discovery_converts_non_null_ids_to_strings():
+    download = Mock(return_value=_vods(12, "0042", "None", ""))
+    assert list(discovery.get_user_videos(download, "streamer", limit=4)) == [
+        {"id": "12"},
+        {"id": "0042"},
+        {"id": "None"},
+        {"id": ""},
+    ]
+
+
+def test_url_generation_skips_a_null_vod_id_and_continues(monkeypatch):
+    urls, requests = _generate_urls(
+        monkeypatch,
+        (1, 3, 1),
+        {
+            ("streams", None): [_streams("one")],
+            ("videos", "one"): [_null_id_vod_page(), _vods(12, "0042")],
+            ("clips", "one"): [_clips("a")],
+        },
+    )
+    assert urls == [
+        "https://www.twitch.tv/one",
+        "https://www.twitch.tv/videos/12",
+        "https://www.twitch.tv/videos/0042",
+        "https://clips.twitch.tv/a",
+    ]
+    assert requests == [
+        ("streams", None, 1, ""),
+        ("videos", "one", 3, None),
+        ("videos", "one", 2, "after-null"),
+        ("clips", "one", 1, "MA=="),
+    ]
+
+
+def test_url_generation_does_not_replace_a_null_vod_id_at_the_limit(monkeypatch):
+    urls, requests = _generate_urls(
+        monkeypatch,
+        (1, 1, 1),
+        {
+            ("streams", None): [_streams("one")],
+            ("videos", "one"): [_null_id_vod_page()],
+            ("clips", "one"): [_clips("a")],
+        },
+    )
+    assert urls == ["https://www.twitch.tv/one", "https://clips.twitch.tv/a"]
+    assert requests == [
+        ("streams", None, 1, ""),
+        ("videos", "one", 1, None),
+        ("clips", "one", 1, "MA=="),
+    ]
+
+
+def test_url_generation_skips_empty_but_not_other_string_vod_ids(monkeypatch):
+    urls, requests = _generate_urls(
+        monkeypatch,
+        (1, 2, 0),
+        {
+            ("streams", None): [_streams("one")],
+            ("videos", "one"): [_vods("", "None")],
+        },
+    )
+    assert urls == ["https://www.twitch.tv/one", "https://www.twitch.tv/videos/None"]
+    assert requests == [("streams", None, 1, ""), ("videos", "one", 2, None)]

@@ -1,0 +1,29 @@
+{
+  "provenance": {
+    "source": "Synthetic GraphQL response example",
+    "curation": "One FilterableVideoTower_Videos page whose only VOD has a null ID and which reports another page. This is a reconstructed case, not a captured Twitch response."
+  },
+  "response": [
+    {
+      "data": {
+        "user": {
+          "id": "123",
+          "videos": {
+            "edges": [
+              {
+                "cursor": "after-null",
+                "node": {
+                  "id": null,
+                  "lengthSeconds": 60,
+                  "title": "VOD without an ID",
+                  "viewCount": 5
+                }
+              }
+            ],
+            "pageInfo": {"hasNextPage": true}
+          }
+        }
+      }
+    }
+  ]
+}

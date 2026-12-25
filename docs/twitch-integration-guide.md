@@ -120,6 +120,11 @@ the total can also fall short. A zero VOD or clip limit skips those requests. A
 zero `livestream_limit` sends no requests and yields no URLs, whatever the other
 limits are.
 
+A VOD whose ID is missing, null or empty yields no URL. It still counts as one of
+the VODs requested for that channel, and no replacement is requested.
+`get_user_videos` in `discovery.py` still returns the record and keeps a null ID
+as `None`.
+
 ## Module Guide
 
 ### Site entry and orchestration

@@ -336,7 +336,8 @@ def build_video_remapping() -> dict[str, Any]:
     from .parsing.messages import _parse_game, _parse_user
 
     return {
-        "id": r("id", str_or_none),
+        # str_or_none(None) returns "None", which would pass as a usable VOD ID.
+        "id": r("id", lambda v: None if v is None else str_or_none(v)),
         "animatedPreviewURL": "animated_preview_url",
         "game": r("game", _parse_game),
         "lengthSeconds": "duration",

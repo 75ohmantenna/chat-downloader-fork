@@ -13,6 +13,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 - Skip YouTube playlist items without a usable video ID in `generate_urls()`.
   A missing ID raised `KeyError` and stopped iteration before later videos. An
   empty or non-string ID produced an invalid watch URL.
+- Skip Twitch VODs with a null ID in `generate_urls()`. They produced the URL
+  `https://www.twitch.tv/videos/None`.
 
 ### Compatibility
 
