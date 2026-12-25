@@ -53,7 +53,6 @@ from .constants import (
     PUSHER_SUBSCRIBE,
 )
 from .errors import KickError, KickRealtimeDisconnect, resource_limit
-from .pusher_discovery import _HttpClient, get_pusher_ws_url
 from .resource_limits import (
     MAX_WEBSOCKET_MESSAGE_BYTES,
     MAX_WEBSOCKET_MESSAGE_FRAMES,
@@ -109,14 +108,12 @@ class _PusherConnector(Protocol):
 
 
 class _KickTransport(Protocol):
-    """Live feed lifecycle shared by legacy and negotiated transports."""
+    """Live feed lifecycle shared by negotiated and injected transports."""
 
     # Input, or the end of the feed, that a retrieval policy counts as outstanding.
     delivery: DeliveryHold
 
-    def connect(
-        self, timeout: float | None, *, force_discover: bool = False
-    ) -> None: ...
+    def connect(self, timeout: float | None) -> None: ...
     def subscribe(self, chatroom_id: str) -> None: ...
     def set_timeout(self, timeout: float | None) -> float | None: ...
     def recv(self) -> JSONDict | None: ...
@@ -429,26 +426,23 @@ class KickPusherTransport:
     def __init__(
         self,
         *,
+        url: str,
         connector: _PusherConnector | None = None,
-        url: str | None = None,
         proxy_url: str | None = None,
-        pusher_http_client: _HttpClient | None = None,
         diagnostic_callback: Callable[[str], None] | None = None,
     ) -> None:
         """Initialize the transport.
 
         Args:
+            url: Secure WebSocket endpoint, normally from anonymous negotiation.
             connector: Opens ``(url, timeout, proxy_url=...)``; defaults to
                 ``websocket-client``. Tests may inject a fake.
-            url: Defaults to the cached or compiled-in Pusher URL.
             proxy_url: Optional HTTP, HTTPS, or SOCKS proxy URL.
-            pusher_http_client: HTTP client used to discover the Pusher key.
             diagnostic_callback: Optional counter callback for malformed frames.
         """
         self._connector = connector or _default_connector
         self._url = url
         self._proxy_url = proxy_url
-        self._pusher_http_client = pusher_http_client
         self._diagnostic_callback = diagnostic_callback
         self._ws: _WebSocketConnection | None = None
         # Under a policy, the input of the connection until its reader settles it.
@@ -462,29 +456,19 @@ class KickPusherTransport:
         if self._diagnostic_callback is not None:
             self._diagnostic_callback(name)
 
-    def connect(
-        self,
-        timeout: float | None,
-        *,
-        force_discover: bool = False,
-    ) -> None:
+    def connect(self, timeout: float | None) -> None:
         """Open the WebSocket connection.
 
         Args:
             timeout: Initial socket timeout in seconds, or ``None`` to block.
-            force_discover: Refresh the Pusher key if no endpoint URL was supplied.
 
         Raises:
             ConnectionError: If the underlying connection attempt fails.
         """
         self.close()
         try:
-            url = self._url or get_pusher_ws_url(
-                force_discover=force_discover,
-                http_client=self._pusher_http_client,
-            )
             websocket = self._connector(
-                url,
+                self._url,
                 timeout,
                 proxy_url=self._proxy_url,
             )

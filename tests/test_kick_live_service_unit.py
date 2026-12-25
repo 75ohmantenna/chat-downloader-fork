@@ -1036,8 +1036,6 @@ def test_pusher_error_requests_fresh_transport_without_assuming_cause(
         ]
 
     assert len(created) == 2
-    assert created[0].force_discover is False
-    assert created[1].force_discover is True
     assert "Reopened the Kick realtime transport after a provider error." in caplog.text
     assert "cached application key" not in caplog.text
     assert chat.diagnostics["pusher_key_recovery_count"] == 1

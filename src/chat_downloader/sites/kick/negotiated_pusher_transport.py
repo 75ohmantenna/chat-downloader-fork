@@ -27,7 +27,7 @@ class _NegotiatedPusherTransport(KickPusherTransport):
     def __init__(
         self,
         *,
-        url: str | None = None,
+        url: str,
         proxy_url: str | None = None,
         connector: _PusherConnector | None = None,
         diagnostic_callback: Callable[[str], None] | None = None,

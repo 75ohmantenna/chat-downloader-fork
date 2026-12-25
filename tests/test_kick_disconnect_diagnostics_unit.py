@@ -56,7 +56,9 @@ def _wire_websocket(wire: bytes) -> wt._BoundedWebSocket:
 
 
 def _transport(connection, scope=None) -> wt.KickPusherTransport:
-    transport = wt.KickPusherTransport(connector=lambda *_args, **_kwargs: connection)
+    transport = wt.KickPusherTransport(
+        url="wss://example.test/", connector=lambda *_args, **_kwargs: connection
+    )
     transport.scope = scope
     transport.connect(1)
     return transport

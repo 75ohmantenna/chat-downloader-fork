@@ -151,9 +151,8 @@ class KickPublicTransport:
         for transport in self._transports:
             transport.request_stop()
 
-    def connect(self, timeout: float | None, *, force_discover: bool = False) -> None:
+    def connect(self, timeout: float | None) -> None:
         """Negotiate chat and global descriptors separately, including regional URLs."""
-        del force_discover
         try:
             self._check_stopped()
             proxy = self._configured_proxy

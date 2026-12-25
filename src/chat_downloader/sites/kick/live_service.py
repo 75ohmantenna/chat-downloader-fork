@@ -294,7 +294,6 @@ def _open_subscribed_transport(  # noqa: C901 — retry, cancellation, and clean
     request: ChatRequest,
     transport_factory: Callable[[], _KickTransport],
     *,
-    force_discover: bool = False,
     control: KickLiveIterator | None = None,
 ) -> _KickTransport:
     """Open and subscribe a fresh transport using request retry/recv settings.
@@ -304,8 +303,6 @@ def _open_subscribed_transport(  # noqa: C901 — retry, cancellation, and clean
         chatroom_id: Numeric chatroom identifier to subscribe to.
         request: Chat request carrying retry and receive-timeout settings.
         transport_factory: Factory producing a fresh transport.
-        force_discover: Bypass the cached key on the legacy Pusher transport.
-            The public transport always negotiates fresh connection descriptors.
         control: Optional owner for interrupting an active receive on cancellation.
     """
     control = control or KickLiveIterator()
@@ -315,9 +312,7 @@ def _open_subscribed_transport(  # noqa: C901 — retry, cancellation, and clean
         if control.close_if_stopped(transport):
             return transport
         try:
-            transport.connect(
-                downloader._http_timeout[0], force_discover=force_discover
-            )
+            transport.connect(downloader._http_timeout[0])
             if control.close_if_stopped(transport):
                 return transport
             transport.subscribe(chatroom_id)
@@ -550,7 +545,7 @@ def _iter_reconnect_backfill(
         yield pinned_message
 
 
-def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths are intrinsic to the stream loop
+def _iter_chat_messages(  # noqa: C901 — live reconnect and provider-error paths are intrinsic to the stream loop
     downloader: KickChatDownloader,
     username: str,
     channel_id: str,
@@ -732,8 +727,8 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                 if isinstance(error, (KickRealtimeRejected, KickResourceLimit)):
                     diagnostics.summary["history_complete"] = False
                     raise
-                force_discover = isinstance(error, KickError)
-                if force_discover:
+                provider_error = isinstance(error, KickError)
+                if provider_error:
                     pusher_error_recoveries += 1
                     if pusher_error_recoveries > 1:
                         raise
@@ -755,8 +750,8 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and key-refresh paths 
                 wait_for_reconnect(
                     failure_count, error=error, request=request, provider=provider
                 )
-                transport = open_transport(force_discover=force_discover)
-                if force_discover:
+                transport = open_transport()
+                if provider_error:
                     log(
                         "warning",
                         "Reopened the Kick realtime transport after a provider error.",

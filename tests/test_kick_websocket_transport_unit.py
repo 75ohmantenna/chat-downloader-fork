@@ -109,25 +109,27 @@ def test_direct_connector_supplies_socket_despite_environment_proxy(monkeypatch)
 )
 def test_connect_failure(error, match):
     transport = KickPusherTransport(
-        connector=MagicMock(side_effect=error, return_value=None)
+        url="wss://fake.test/",
+        connector=MagicMock(side_effect=error, return_value=None),
     )
     with pytest.raises(ConnectionError, match=match):
         transport.connect(1.0)
 
 
-def test_connect_can_force_key_rediscovery(monkeypatch):
-    resolver = MagicMock(return_value="wss://fresh.example/app/key")
+@pytest.mark.parametrize("proxy", [None, "http://proxy.test:8080"])
+def test_connect_opens_the_given_endpoint_through_its_proxy(proxy):
     connector = MagicMock(return_value=FakeWebSocket())
-    monkeypatch.setattr(wt, "get_pusher_ws_url", resolver)
-    KickPusherTransport(connector=connector).connect(1.0, force_discover=True)
-    resolver.assert_called_once_with(force_discover=True, http_client=None)
-    assert connector.call_args.args[0] == "wss://fresh.example/app/key"
+    url = "wss://negotiated.example/app/key"
+    KickPusherTransport(url=url, connector=connector, proxy_url=proxy).connect(1.0)
+    connector.assert_called_once_with(url, 1.0, proxy_url=proxy)
 
 
 @pytest.mark.parametrize("broken", [False, True])
 def test_timeout_and_close_before_and_after_connection(broken):
     ws = FakeWebSocket()
-    transport = KickPusherTransport(connector=lambda *_args, **_kwargs: ws)
+    transport = KickPusherTransport(
+        url="wss://fake.test/", connector=lambda *_args, **_kwargs: ws
+    )
     transport.set_timeout(2.0)
     transport.close()
     assert ws.timeout is None
@@ -175,7 +177,9 @@ def test_outbound_frames(operation, args, event, data):
 )
 def test_io_without_connection_or_with_broken_sender(operation, connected):
     ws = FakeWebSocket(send_error=OSError("broken"))
-    transport = _connected(ws) if connected else KickPusherTransport()
+    transport = (
+        _connected(ws) if connected else KickPusherTransport(url="wss://fake.test/")
+    )
     with pytest.raises(ConnectionError):
         getattr(transport, operation)()
 

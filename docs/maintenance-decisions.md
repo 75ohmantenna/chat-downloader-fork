@@ -188,20 +188,25 @@ Each generator still owns final transport cleanup.
 
 Kick live orchestration accepts a structural feed lifecycle rather than a
 concrete Pusher parent. The public owner configures negotiated protocol
-transports through construction, including each endpoint's proxy and origin;
-legacy discovery remains explicit in standalone Pusher construction. Injected
-transports use the same cancellation owner as production. Setup retains HTTP
-client ownership until its reader starts successfully, and checks cancellation
-after blocking negotiation and connection operations before advancing setup.
+transports through construction, including each endpoint's proxy and origin.
+Every Pusher or Centrifugo transport requires an endpoint URL. The package keeps
+no compiled Pusher key and does not scan Kick's scripts for one, because
+negotiation supplies the key for each connection.
+
+Injected transports use the same cancellation owner as production. Setup retains
+HTTP client ownership until its reader starts successfully, and checks
+cancellation after blocking negotiation and connection operations before
+advancing setup.
 
 Early termination must propagate `close()` through runtime wrappers before
 writers are finalized. Reconnect loops remain bounded and reset failure streaks
 only after useful traffic.
 
-Provider-specific credential refresh is bounded too. In particular, a rejected
-Kick Pusher application key may force one fresh discovery and reconnect, but a
-repeated rejection is terminal. This keeps recovery close to the protocol that
-defines the signal and prevents infinite reconnect loops.
+Recovery from provider rejection is bounded too. A `pusher:error` on either Kick
+protocol permits one reconnect with fresh negotiation. A second error before
+another socket event parses into a message is terminal. This keeps recovery
+close to the protocol that defines the signal and prevents infinite reconnect
+loops.
 
 Kick's low-level WebSocket module also owns pre-payload frame/fragment
 reservations and installation of the bounded dependency frame buffer.

@@ -19,8 +19,8 @@ Scope: `src/chat_downloader/sites/kick/`.
 - Keep endpoint status classification in `api_client.py`, transport construction
   in `http_session.py`, anonymous connection negotiation in
   `realtime_connection.py`, and public-feed orchestration in
-  `public_transport.py`. Keep legacy Pusher key discovery in
-  `pusher_discovery.py`.
+  `public_transport.py`. Build Pusher and Centrifugo transports from negotiated
+  endpoints; do not add a compiled Pusher key or scan Kick pages for one.
 - Run focused checks after edits: `uv run pytest -q tests/test_kick_*`.
 
 Canonical references:

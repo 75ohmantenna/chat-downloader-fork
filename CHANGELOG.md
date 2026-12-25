@@ -8,6 +8,14 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ## Unreleased
 
+### Compatibility
+
+- Remove the unused `chat_downloader.sites.kick.pusher_discovery` module with its
+  compiled Pusher key and homepage scan. `KickPusherTransport` now requires
+  `url` and no longer accepts `pusher_http_client`, and `connect()` no longer
+  accepts `force_discover`. Kick captures do not change because they already
+  negotiate each Pusher or Centrifugo connection.
+
 ## 2.10.0 — 2026-12-24
 
 ### Features

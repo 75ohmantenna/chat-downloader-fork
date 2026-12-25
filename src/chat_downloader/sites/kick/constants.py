@@ -7,8 +7,8 @@ definitions, emote parsing patterns, and Cloudflare/challenge markers for the
 Kick site.
 
 These values encode the endpoints and payload shapes that the implementation
-expects. Kick changes to endpoints, the Pusher application key, WebSocket
-details, or event payloads may require corresponding updates here.
+expects. Kick changes to endpoints, WebSocket details, or event payloads may
+require corresponding updates here.
 """
 
 from __future__ import annotations

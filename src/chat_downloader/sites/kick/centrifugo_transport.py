@@ -77,7 +77,7 @@ class KickCentrifugoTransport(KickPusherTransport):
         self,
         *,
         client: KickRealtimeClient,
-        url: str | None = None,
+        url: str,
         proxy_url: str | None = None,
         connector: _PusherConnector | None = None,
         diagnostic_callback: Callable[[str], None] | None = None,
@@ -111,7 +111,7 @@ class KickCentrifugoTransport(KickPusherTransport):
         )
         self._send({"id": self._next_id, kind: data})
 
-    def connect(self, timeout: float | None, *, force_discover: bool = False) -> None:
+    def connect(self, timeout: float | None) -> None:
         """Open the socket and authenticate only its anonymous connection."""
         self._commands.clear()
         self._frames.clear()
@@ -122,7 +122,7 @@ class KickCentrifugoTransport(KickPusherTransport):
         self._refresh_at = float("inf")
         self._heartbeat_seconds = 180.0
         self._pong_required = False
-        super().connect(timeout, force_discover=force_discover)
+        super().connect(timeout)
         self._ack_timeout = max(timeout or 10.0, 1.0)
         self._heartbeat_at = time.monotonic() + self._heartbeat_seconds
         self._command(

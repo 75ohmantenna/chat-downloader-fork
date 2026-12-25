@@ -290,8 +290,6 @@ the edges of the window.
 - `constants.py`: URL patterns, REST endpoints, Pusher/event name constants,
   event-to-message-type and
   message-type-to-group maps, emote patterns, and Cloudflare markers.
-- `pusher_discovery.py`: default-first Pusher application-key selection,
-  best-effort refresh, cache ownership, and WebSocket URL construction.
 - `errors.py` defines `KickError` and its subclasses for resource limits,
   access restrictions, protocol rejections and transient server errors.
   [HTTP response handling](#http-response-handling) depends on the caller.
@@ -389,12 +387,9 @@ that every rare event occurred during the sample. Curated fixtures distinguish
 observed wire contracts from examples reconstructed from website bindings.
 
 Pusher uses negotiated application keys and empty public subscription auth.
-Production reconnects perform fresh anonymous negotiation. The standalone
-Pusher transport can still refresh the compiled key. Its owned Requests
-session uses the shared HTTP reader. Discovery considers at most 15 script
-references, allowing HTTPS on `kick.com` and its subdomains on port 443.
-It skips malformed replies and accepts lowercase hexadecimal keys up to
-128 characters. Failed discovery restores the compiled key.
+Every connection and reconnect performs fresh anonymous negotiation. The
+downloader has no compiled application key and does not search Kick's pages
+for one.
 
 Centrifugo translates newline-batched replies and publications into the same
 internal event envelope. Command acknowledgement waits are bounded. The
@@ -593,13 +588,12 @@ or protocol appears as `unknown`. The exception message follows these
 fields. Built-in WebSocket close handling omits the peer's reason text.
 
 A recoverable provider error allows one reconnect within the retry budget
-until another socket event parses into a message. The legacy Pusher transport
-requests fresh key discovery on that reconnect. The public transport
-renegotiates the primary chat connection. It also renegotiates the global
-connection if the filter accepts any non-text event type, including when
-all types are selected. Reopening the transport does not establish that a
-cached key caused the error. Recovery waits for the primary chat feed
-acknowledgement or a primary text message.
+until another socket event parses into a message. A second provider error
+before then ends the capture. The reconnect renegotiates the primary chat
+connection. It also renegotiates the global connection if the filter accepts
+any non-text event type, including when all types are selected. A successful
+reconnect does not identify the cause of the error. Recovery waits for the
+primary chat feed acknowledgement or a primary text message.
 
 Both startup and reconnect use the later of local confirmation time and
 estimated provider time as the inclusive query end. Each primary message
@@ -996,7 +990,8 @@ behavior. Set `proxy=""` to disable it. When configured with a cookie file,
 
 The Kick stack is most sensitive to changes in:
 
-- the Pusher application key (rotated when Kick rebuilds the frontend)
+- anonymous realtime negotiation, which supplies each Centrifugo endpoint or
+  Pusher application key and cluster
 - Pusher event names and the double-encoded `data` payload shapes
 - Cloudflare bot-protection on the REST endpoints
 - channel/video metadata structure (`chatroom.id`, `livestream`, `start_time`,
@@ -1018,9 +1013,6 @@ When debugging Kick breakage, inspect modules in this order:
 5. `constants.py` — endpoints and event/group maps
 6. `live_service.py` or `replay_service.py` — service-layer orchestration
 7. `parsing/events.py` and per-event parsers — dispatch and field assembly
-
-For failures in the legacy standalone Pusher transport, also inspect
-`pusher_discovery.py` for compiled-key selection and bundle discovery.
 
 ## Debug Sample Capture
 

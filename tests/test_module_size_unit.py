@@ -25,7 +25,7 @@ ALLOWLIST: frozenset[str] = frozenset(
         # continuation token, profile fallback, and replay progress state.
         "sites/youtube/continuation.py",
         # Cohesive Kick live service: metadata resolution, preloaded-history
-        # assembly, and the bounded WebSocket/key-refresh loop form one stream
+        # assembly, and the bounded WebSocket reconnect loop form one stream
         # lifecycle. Splitting those phases would obscure their shared retry,
         # deduplication, and transport-close invariants.
         "sites/kick/live_service.py",

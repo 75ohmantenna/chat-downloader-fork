@@ -25,6 +25,7 @@ from chat_downloader.sites.kick.centrifugo_transport import KickCentrifugoTransp
 from chat_downloader.sites.kick.constants import (
     EVENT_NAME_MAP,
     PUSHER_CONNECTION_ESTABLISHED,
+    PUSHER_ERROR,
     PUSHER_PING,
     PUSHER_SUBSCRIPTION_SUCCEEDED,
 )
@@ -808,7 +809,7 @@ def test_deadline_interrupts_blocked_live_receive_without_late_reconnect():
 
 
 def test_pusher_requires_each_subscription_acknowledgement():
-    transport = pt._NegotiatedPusherTransport()
+    transport = pt._NegotiatedPusherTransport(url="wss://example.test/")
     ws = FakeWebSocket(
         [
             json.dumps({"event": PUSHER_SUBSCRIPTION_SUCCEEDED, "channel": "one"}),
@@ -904,7 +905,7 @@ def test_public_transport_owns_independent_connections_and_all_public_feeds(
         trust_env=False,
         proxy={"https": "http://proxy.test"},
     )
-    transport.connect(1, force_discover=True)
+    transport.connect(1)
     transport.subscribe("456")
     try:
         transport.set_timeout(99)
@@ -1862,7 +1863,7 @@ def test_public_proxy_resolution_honors_each_negotiated_host(
 
 
 def test_shared_socket_cancellation_and_explicit_origin(monkeypatch):
-    transport = KickPusherTransport()
+    transport = KickPusherTransport(url="wss://example.test/")
     ws = MagicMock()
     transport._ws = ws
     ws.abort.side_effect = OSError("already closed")
@@ -2111,3 +2112,77 @@ def test_default_live_capture_composes_negotiation_protocols_and_cancellation(
         call.args[0].split("/")[2] for call in connector.call_args_list
     ] == expected_hosts
     assert connector.call_args.kwargs["origin"] == "https://kick.com"
+
+
+@pytest.mark.timeout(10)
+@pytest.mark.parametrize("second_error", [False, True])
+@pytest.mark.parametrize("provider", ["pusher", "centrifugo"])
+def test_provider_rejection_renegotiates_once_before_it_is_terminal(
+    monkeypatch, provider, second_error
+):
+    feed = "chatrooms.456.v2"
+    rejection = pusher_frame(PUSHER_ERROR, {"message": "rejected"})
+    delivered = pusher_frame(
+        "App\\Events\\ChatMessageEvent",
+        raw_message("after", "2026-01-01T00:00:00Z", "restored"),
+    )
+
+    def socket(event):
+        frames = (
+            [
+                {"event": PUSHER_CONNECTION_ESTABLISHED},
+                {"event": PUSHER_SUBSCRIPTION_SUCCEEDED, "channel": feed},
+                {**event, "channel": feed},
+            ]
+            if provider == "pusher"
+            else [
+                {"id": 1, "connect": {}},
+                {"id": 2, "subscribe": {}},
+                {"push": {"channel": feed, "pub": {"data": event}}},
+            ]
+        )
+        return BlockingSocket([json.dumps(frame) for frame in frames])
+
+    sockets = [socket(rejection), socket(rejection if second_error else delivered)]
+    connector = MagicMock(side_effect=sockets)
+    monkeypatch.setattr(pt, "_default_connector", connector)
+    urls = [f"wss://negotiation-{index}.test/" for index in range(2)]
+    clients = [MagicMock(), MagicMock()]
+    clients_closed = [Event(), Event()]
+    for client, url, closed in zip(clients, urls, clients_closed, strict=True):
+        client.negotiate.return_value = rc.RealtimeConnection(provider, url)
+        client.connection_token.return_value = "token"
+        client.close.side_effect = closed.set
+    monkeypatch.setattr(pt, "KickRealtimeClient", MagicMock(side_effect=clients))
+    downloader = FakeDownloader()
+    downloader._kick_api_client = MagicMock()
+    downloader._kick_api_client.fetch_channel.return_value = {
+        "id": 123,
+        "chatroom": {"id": 456},
+    }
+    downloader._kick_api_client.fetch_preloaded_chat_state.return_value = None
+    downloader._kick_api_client.fetch_message_page.return_value = {
+        "data": {"messages": []}
+    }
+    chat = live_service.get_chat_by_channel(
+        downloader,
+        "slug",
+        ChatRequest(
+            message_groups=["messages"], retry_timeout=0, interruptible_retry=False
+        ),
+    )
+    try:
+        if second_error:
+            with pytest.raises(KickError, match="protocol failure"):
+                next(chat)
+        else:
+            assert next(chat)["message_id"] == "after"
+    finally:
+        chat.close()
+    assert [call.args[0] for call in connector.call_args_list] == urls
+    assert all(socket.closed for socket in sockets)
+    # Each reader thread closes its own client and can outlive chat.close().
+    assert all(closed.wait(2) for closed in clients_closed)
+    assert chat.diagnostics["pusher_error_count"] == 1 + second_error
+    assert chat.diagnostics["pusher_key_recovery_count"] == 1
+    assert chat.diagnostics[f"{provider}_connection_count"] == 2
