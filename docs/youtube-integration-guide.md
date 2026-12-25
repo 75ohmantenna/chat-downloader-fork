@@ -275,6 +275,13 @@ Channel discovery skips non-video lockups and lockups without a usable video ID.
 Malformed thumbnail badges are ignored while valid live/upcoming badges remain
 available for classification.
 
+`generate_urls` yields watch URLs for integration tests from YouTube's live
+discovery page. The videos on the page come first, each ID once. The items of
+each linked playlist follow and can repeat earlier URLs. Items whose `video_id`
+is missing, empty or not a string are skipped. `get_user_videos` and
+`get_playlist_items` can still return such items when they come from legacy
+`videoRenderer` and `playlistVideoRenderer` entries.
+
 ### Chat-page continuation recovery
 
 Page bootstrap attempts to load the live chat or replay page when the watch

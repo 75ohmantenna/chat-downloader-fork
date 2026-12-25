@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -15,6 +16,7 @@ from chat_downloader.errors import (
     NoVideos,
     ParsingError,
     UserNotFound,
+    VideoNotFound,
 )
 from chat_downloader.models import ChatRequest
 from chat_downloader.sites.youtube import discovery, discovery_playlists, helpers
@@ -23,7 +25,7 @@ from chat_downloader.sites.youtube.discovery import YouTubeDiscoveryMixin
 from chat_downloader.sites.youtube.discovery_playlists import (
     YouTubePlaylistDiscoveryMixin,
 )
-from tests.youtube_third_helpers import returns, wrap
+from tests.youtube_third_helpers import http_response, returns, wrap
 
 PLAYLIST = "https://www.youtube.com/playlist?list=PL123"
 
@@ -414,6 +416,74 @@ def test_generate_watch_urls():
     assert list(owner.generate_urls()) == [
         f"https://www.youtube.com/watch?v={v}" for v in ("abc123", "def456")
     ]
+
+
+def _serve_testing_pages(monkeypatch, site, content, playlists):
+    """Serve the live page and its playlists as HTML, with 404 for other URLs."""
+    pages = {discovery._LIVE_PLAYLIST_URL: _browse([_tab(content)])}
+    for playlist_id, items in playlists.items():
+        pages[f"https://www.youtube.com/playlist?list={playlist_id}"] = _browse(
+            [_tab(_section([wrap("playlistVideoListRenderer.contents", items)]))]
+        )
+
+    def get(url, **_kwargs):
+        if url not in pages:
+            return http_response(404)
+        return http_response(
+            text='<script>ytcfg.set({"INNERTUBE_API_KEY": "key"});</script>'
+            f'<script id="yt-initial-data">{json.dumps(pages[url])}</script>'
+        )
+
+    monkeypatch.setattr(site, "_session_get", get)
+
+
+@pytest.mark.parametrize(
+    "bad_id",
+    [{}, {"videoId": None}, {"videoId": ""}, {"videoId": 123}, {"videoId": ["x"]}],
+)
+def test_generate_urls_skips_playlist_items_without_a_usable_id(monkeypatch, bad_id):
+    from chat_downloader.sites.youtube.extractor import YouTubeChatDownloader
+
+    bad = {"playlistVideoRenderer": {"title": {"simpleText": "No ID"}, **bad_id}}
+    good = [wrap("playlistVideoRenderer.videoId", v) for v in ("three", "one")]
+    content = _section(
+        [
+            *(wrap("videoRenderer.videoId", v) for v in ("one", "two", "one")),
+            _shelf("/playlist?list=PL1"),
+            _shelf("/playlist?list=PL2"),
+        ]
+    )
+    with closing(YouTubeChatDownloader()) as site:
+        _serve_testing_pages(
+            monkeypatch, site, content, {"PL1": [bad, *good], "PL2": good}
+        )
+        listed = list(
+            site.get_playlist_items("https://www.youtube.com/playlist?list=PL1")
+        )
+        urls = list(site.generate_urls())
+
+    # The listing API keeps the item that URL generation cannot use.
+    assert [item["title"] for item in listed if "title" in item] == ["No ID"]
+    assert [item["video_id"] for item in listed[1:]] == ["three", "one"]
+    # Page videos appear once. Playlist entries can repeat them and each other.
+    assert urls == [
+        f"https://www.youtube.com/watch?v={v}"
+        for v in ("one", "two", "three", "one", "three", "one")
+    ]
+
+
+def test_generate_urls_still_raises_playlist_errors(monkeypatch):
+    from chat_downloader.sites.youtube.extractor import YouTubeChatDownloader
+
+    content = _section(
+        [wrap("videoRenderer.videoId", "one"), _shelf("/playlist?list=PLgone")]
+    )
+    with closing(YouTubeChatDownloader()) as site:
+        _serve_testing_pages(monkeypatch, site, content, {})
+        urls = site.generate_urls()
+        assert next(urls) == "https://www.youtube.com/watch?v=one"
+        with pytest.raises(VideoNotFound):
+            next(urls)
 
 
 def test_continuation_view_models():

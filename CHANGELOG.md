@@ -8,6 +8,12 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ## Unreleased
 
+### Fixes
+
+- Skip YouTube playlist items without a usable video ID in `generate_urls()`.
+  A missing ID raised `KeyError` and stopped iteration before later videos. An
+  empty or non-string ID produced an invalid watch URL.
+
 ### Compatibility
 
 - Remove the unused `chat_downloader.sites.kick.pusher_discovery` module with its

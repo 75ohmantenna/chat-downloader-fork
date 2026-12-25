@@ -198,9 +198,11 @@ class YouTubeDiscoveryMixin:
     """Enumerate channel videos and generate provider test URLs."""
 
     def generate_urls(self, **kwargs: Any) -> Iterator[str]:  # noqa: ARG002 — base class contract
-        """Generate URLs for provider integration tests."""
+        """Generate URLs for provider integration tests, skipping unusable IDs."""
         for item in self._get_testing_items():
-            yield f"{_YT_HOME}/watch?v={item['video_id']}"
+            video_id = item.get("video_id")
+            if isinstance(video_id, str) and video_id:
+                yield f"{_YT_HOME}/watch?v={video_id}"
 
     def _get_testing_items(self) -> Iterator[dict[str, Any]]:
         """Get test items from YouTube's live discovery channel."""
