@@ -10,12 +10,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from chat_downloader.errors import ParsingError
 from chat_downloader.sites.kick.parsing.common_fields import (
     _opt_str,
     _parse_author,
-    _parse_timestamp,
+    _start_event,
 )
+from chat_downloader.utils.json_types import get_str
 
 
 def _parse_subscription_meta(raw_meta: object) -> dict[str, Any]:
@@ -96,31 +96,14 @@ def parse_subscription_event(raw: object) -> dict[str, Any]:
     Raises:
         ParsingError: If ``raw`` is not an object or lacks an ``id``.
     """
-    if not isinstance(raw, dict):
-        msg = "Kick subscription event payload was not a JSON object."
-        raise ParsingError(msg)
+    event, info = _start_event(raw, "subscription", "subscription")
+    info["message"] = get_str(event, "content")
 
-    message_id = _opt_str(raw.get("id"))
-    if message_id is None:
-        msg = "Kick subscription event payload was missing an id."
-        raise ParsingError(msg)
-
-    content = raw.get("content")
-    info: dict[str, Any] = {
-        "message_id": message_id,
-        "message_type": "subscription",
-        "message": content if isinstance(content, str) else "",
-    }
-
-    timestamp = _parse_timestamp(raw.get("created_at"))
-    if timestamp is not None:
-        info["timestamp"] = timestamp
-
-    author = _parse_author(raw.get("sender"))
+    author = _parse_author(event.get("sender"))
     if author:
         info["author"] = author
 
-    metadata_raw = raw.get("metadata")
+    metadata_raw = event.get("metadata")
     if isinstance(metadata_raw, dict):
         sub_meta = _parse_subscription_meta(metadata_raw.get("subscription"))
         if sub_meta:
@@ -142,31 +125,14 @@ def parse_gifted_subscriptions_event(raw: object) -> dict[str, Any]:
     Raises:
         ParsingError: If ``raw`` is not an object or lacks an ``id``.
     """
-    if not isinstance(raw, dict):
-        msg = "Kick gifted-subscriptions event payload was not a JSON object."
-        raise ParsingError(msg)
+    event, info = _start_event(raw, "gifted-subscriptions", "gifted_subscriptions")
+    info["message"] = get_str(event, "content")
 
-    message_id = _opt_str(raw.get("id"))
-    if message_id is None:
-        msg = "Kick gifted-subscriptions event payload was missing an id."
-        raise ParsingError(msg)
-
-    content = raw.get("content")
-    info: dict[str, Any] = {
-        "message_id": message_id,
-        "message_type": "gifted_subscriptions",
-        "message": content if isinstance(content, str) else "",
-    }
-
-    timestamp = _parse_timestamp(raw.get("created_at"))
-    if timestamp is not None:
-        info["timestamp"] = timestamp
-
-    author = _parse_author(raw.get("sender"))
+    author = _parse_author(event.get("sender"))
     if author:
         info["author"] = author
 
-    metadata_raw = raw.get("metadata")
+    metadata_raw = event.get("metadata")
     if isinstance(metadata_raw, dict):
         gift_meta = _parse_gifted_meta(metadata_raw.get("gifted_subscriptions"))
         if gift_meta:

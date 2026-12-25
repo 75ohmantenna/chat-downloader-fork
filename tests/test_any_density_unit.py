@@ -108,10 +108,10 @@ BASELINE: dict[str, int] = {
     "sites/kick/parsing/events.py": 2,
     "sites/kick/http_session.py": 3,  # optional curl-cffi and cloudscraper sessions
     "sites/kick/parsing/emotes.py": 3,
-    "sites/kick/parsing/subscriptions.py": 8,
-    "sites/kick/parsing/moderation.py": 12,
-    "sites/kick/parsing/pins.py": 5,
-    "sites/kick/parsing/hosts.py": 4,
+    "sites/kick/parsing/subscriptions.py": 6,
+    "sites/kick/parsing/moderation.py": 8,
+    "sites/kick/parsing/pins.py": 3,
+    "sites/kick/parsing/hosts.py": 3,
     "sites/kick/replay_service.py": 1,
     "sites/kick/extractor.py": 6,  # request parameter dictionaries
 }

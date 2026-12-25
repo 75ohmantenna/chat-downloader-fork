@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from chat_downloader.errors import ParsingError
-from chat_downloader.sites.kick.parsing.common_fields import _opt_str
+from chat_downloader.sites.kick.parsing.common_fields import _require_event
 from chat_downloader.utils.json_types import get_dict, get_list, get_str
 
 if TYPE_CHECKING:
@@ -73,16 +73,8 @@ def _parse_poll_metadata(poll: JSONDict) -> JSONDict:
 
 def parse_poll_update_event(raw: object) -> JSONDict:
     """Normalize one poll-state update with its options and countdown."""
-    if not isinstance(raw, dict):
-        msg = "Kick poll-update event payload was not a JSON object."
-        raise ParsingError(msg)
-
-    message_id = _opt_str(raw.get("id"))
-    if message_id is None:
-        msg = "Kick poll-update event payload was missing an id."
-        raise ParsingError(msg)
-
-    poll = get_dict(raw, "poll")
+    event, message_id = _require_event(raw, "poll-update")
+    poll = get_dict(event, "poll")
     if not poll:
         msg = "Kick poll-update event payload was missing poll data."
         raise ParsingError(msg)
@@ -101,15 +93,7 @@ def parse_poll_update_event(raw: object) -> JSONDict:
 
 def parse_poll_deleted_event(raw: object) -> JSONDict:
     """Normalize a poll-deleted state signal, whose payload is not semantic."""
-    if not isinstance(raw, dict):
-        msg = "Kick poll-deleted event payload was not a JSON object."
-        raise ParsingError(msg)
-
-    message_id = _opt_str(raw.get("id"))
-    if message_id is None:
-        msg = "Kick poll-deleted event payload was missing an id."
-        raise ParsingError(msg)
-
+    _event, message_id = _require_event(raw, "poll-deleted")
     return {
         "message_id": message_id,
         "message_type": "poll_deleted",

@@ -8,15 +8,17 @@ Handles ``App\Events\StreamHostEvent`` Pusher payloads.
 from __future__ import annotations
 
 import contextlib
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from chat_downloader.errors import ParsingError
 from chat_downloader.sites.kick.parsing.common_fields import (
     _opt_str,
     _parse_author,
-    _parse_timestamp,
+    _start_event,
 )
 from chat_downloader.utils.json_types import get_dict, get_int, get_str
+
+if TYPE_CHECKING:
+    from chat_downloader.utils.json_types import JSONDict
 
 
 def normalize_compact_host(payload: object, received_timestamp: int) -> object:
@@ -84,6 +86,11 @@ def _extract_host_metadata(raw_meta: object) -> dict[str, Any]:
     return host_meta
 
 
+def _nonempty_event_id(raw: JSONDict) -> str | None:
+    """Return the event id, treating an empty one as missing."""
+    return _opt_str(raw.get("id")) or None
+
+
 def parse_stream_host_event(raw: object) -> dict[str, Any]:
     """Normalize a Kick stream-host event.
 
@@ -97,31 +104,14 @@ def parse_stream_host_event(raw: object) -> dict[str, Any]:
     Raises:
         ParsingError: If ``raw`` is not an object or lacks an ``id``.
     """
-    if not isinstance(raw, dict):
-        msg = "Kick stream-host event payload was not a JSON object."
-        raise ParsingError(msg)
+    event, info = _start_event(raw, "stream-host", "stream_host", _nonempty_event_id)
+    info["message"] = get_str(event, "content")
 
-    message_id = _opt_str(raw.get("id"))
-    if not message_id:
-        msg = "Kick stream-host event payload was missing an id."
-        raise ParsingError(msg)
-
-    content = raw.get("content")
-    info: dict[str, Any] = {
-        "message_id": message_id,
-        "message_type": "stream_host",
-        "message": content if isinstance(content, str) else "",
-    }
-
-    timestamp = _parse_timestamp(raw.get("created_at"))
-    if timestamp is not None:
-        info["timestamp"] = timestamp
-
-    author = _parse_author(raw.get("sender"))
+    author = _parse_author(event.get("sender"))
     if author:
         info["author"] = author
 
-    raw_metadata = raw.get("metadata")
+    raw_metadata = event.get("metadata")
     if isinstance(raw_metadata, dict):
         host_meta = _extract_host_metadata(raw_metadata.get("stream_host"))
         if host_meta:

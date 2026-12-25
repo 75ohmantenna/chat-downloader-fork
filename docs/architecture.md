@@ -535,7 +535,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `errors.py` | Terminal, transient, and validated history-fallback error classifications |
 | `parsing/events.py` | Public event dispatch to typed parsers |
 | `parsing/public_events.py` | Complete public lifecycle payload preservation and compact gifted-subscription chunks |
-| `parsing/common_fields.py` | Shared scalar, timestamp, author, and badge normalization for Kick events |
+| `parsing/common_fields.py` | Shared id checks, base records, timestamps, authors, and badges for Kick events |
 | `parsing/messages.py` | Chat message normalization (text messages) |
 | `parsing/emotes.py` | Inline emote marker parsing and structured metadata |
 | `parsing/subscriptions.py` | Subscription and gifted-subscription event normalization |

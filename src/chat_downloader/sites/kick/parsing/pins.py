@@ -9,13 +9,14 @@ Handles ``App\Events\PinnedMessageCreatedEvent`` and
 from __future__ import annotations
 
 import contextlib
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from chat_downloader.errors import ParsingError
 from chat_downloader.sites.kick.parsing.common_fields import (
     _opt_str,
     _parse_author,
     _parse_timestamp,
+    _start_event,
 )
 
 if TYPE_CHECKING:
@@ -91,36 +92,24 @@ def parse_pinned_message_created_event(raw: object) -> dict[str, Any]:
         ParsingError: If ``raw`` is not an object or has no usable ``id`` or
             nested ``message.id``.
     """
-    if not isinstance(raw, dict):
-        msg = "Kick pinned-message-created event payload was not a JSON object."
-        raise ParsingError(msg)
-
-    message_id = _resolve_event_id(raw, "pin")
-    if message_id is None:
-        msg = "Kick pinned-message-created event payload was missing an id."
-        raise ParsingError(msg)
-
-    info: dict[str, Any] = {
-        "message_id": message_id,
-        "message_type": "pinned_message",
-        "message": "",
-    }
-
-    timestamp = _parse_timestamp(raw.get("created_at"))
-    if timestamp is not None:
-        info["timestamp"] = timestamp
+    event, info = _start_event(
+        raw,
+        "pinned-message-created",
+        "pinned_message",
+        partial(_resolve_event_id, prefix="pin"),
+    )
 
     metadata: dict[str, object] = {}
 
-    _extract_pinned_message(raw.get("message"), info, metadata)
-    _extract_pinner(raw, metadata)
+    _extract_pinned_message(event.get("message"), info, metadata)
+    _extract_pinner(event, metadata)
 
-    duration = raw.get("duration")
-    if duration is not None:
-        with contextlib.suppress(ValueError, TypeError, OverflowError):
+    duration = event.get("duration")
+    if isinstance(duration, (str, int, float)):
+        with contextlib.suppress(ValueError, OverflowError):
             metadata["duration"] = int(duration)
 
-    finish_at = _parse_timestamp(raw.get("finish_at"))
+    finish_at = _parse_timestamp(event.get("finish_at"))
     if finish_at is not None:
         metadata["pinned_message_expires_at"] = finish_at
 
@@ -144,26 +133,14 @@ def parse_pinned_message_deleted_event(raw: object) -> dict[str, Any]:
         ParsingError: If ``raw`` is not an object or has no usable ``id`` or
             nested ``message.id``.
     """
-    if not isinstance(raw, dict):
-        msg = "Kick pinned-message-deleted event payload was not a JSON object."
-        raise ParsingError(msg)
+    event, info = _start_event(
+        raw,
+        "pinned-message-deleted",
+        "pinned_message_deleted",
+        partial(_resolve_event_id, prefix="unpin"),
+    )
 
-    message_id = _resolve_event_id(raw, "unpin")
-    if message_id is None:
-        msg = "Kick pinned-message-deleted event payload was missing an id."
-        raise ParsingError(msg)
-
-    info: dict[str, Any] = {
-        "message_id": message_id,
-        "message_type": "pinned_message_deleted",
-        "message": "",
-    }
-
-    timestamp = _parse_timestamp(raw.get("created_at"))
-    if timestamp is not None:
-        info["timestamp"] = timestamp
-
-    raw_message = raw.get("message")
+    raw_message = event.get("message")
     if isinstance(raw_message, dict):
         unpinned_msg_id = _opt_str(raw_message.get("id"))
         if unpinned_msg_id is not None:

@@ -248,8 +248,8 @@ the edges of the window.
 
 ### Parsing and shared Kick data
 
-- `parsing/common_fields.py`: scalar, timestamp, author, and badge normalization
-  shared by Kick event parsers.
+- `parsing/common_fields.py`: the id check, base record, timestamp, author, and
+  badge normalization shared by Kick event parsers.
 - `parsing/public_events.py`: complete public lifecycle payloads and gift chunks.
 - `parsing/events.py`: public frame dispatch. Maps raw event names to
   normalized message types via `EVENT_NAME_MAP`, then to parser functions via

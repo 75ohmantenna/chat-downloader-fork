@@ -1,18 +1,21 @@
 # SPDX-License-Identifier: MIT
 
-"""Normalize scalar, timestamp, author, and badge fields shared by Kick events."""
+"""Normalize the ids, timestamps, authors, and badges that Kick events share."""
 
 from __future__ import annotations
 
 import contextlib
 from copy import deepcopy
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from chat_downloader.errors import ParsingError
 from chat_downloader.utils.json_types import get_str
 from chat_downloader.utils.time_utils import timestamp_to_microseconds
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from chat_downloader.utils.json_types import JSONDict
 
 
 def _opt_str(value: object) -> str | None:
@@ -149,3 +152,50 @@ def _parse_timestamp(value: object) -> int | None:
     with contextlib.suppress(ValueError, TypeError):
         return timestamp_to_microseconds(value)
     return None
+
+
+def _event_id(raw: JSONDict) -> str | None:
+    """Return the event's own id."""
+    return _opt_str(raw.get("id"))
+
+
+def _require_event(
+    raw: object,
+    label: str,
+    find_id: Callable[[JSONDict], str | None] = _event_id,
+) -> tuple[JSONDict, str]:
+    """Return a decoded event and its id; ``label`` names it in errors.
+
+    Raises:
+        ParsingError: If ``raw`` is not an object or ``find_id`` finds no id.
+    """
+    if not isinstance(raw, dict):
+        msg = f"Kick {label} event payload was not a JSON object."
+        raise ParsingError(msg)
+    message_id = find_id(raw)
+    if message_id is None:
+        msg = f"Kick {label} event payload was missing an id."
+        raise ParsingError(msg)
+    return raw, message_id
+
+
+def _start_event(
+    raw: object,
+    label: str,
+    message_type: str,
+    find_id: Callable[[JSONDict], str | None] = _event_id,
+) -> tuple[JSONDict, dict[str, Any]]:
+    """Return a decoded event and its record with id, type, and timestamp.
+
+    The record's text is empty. Errors are those of ``_require_event``.
+    """
+    event, message_id = _require_event(raw, label, find_id)
+    info: JSONDict = {
+        "message_id": message_id,
+        "message_type": message_type,
+        "message": "",
+    }
+    timestamp = _parse_timestamp(event.get("created_at"))
+    if timestamp is not None:
+        info["timestamp"] = timestamp
+    return event, info

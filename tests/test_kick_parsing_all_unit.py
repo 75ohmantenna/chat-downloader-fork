@@ -42,13 +42,28 @@ def parser(request):
     return request.param
 
 
+def _event_name(parser):
+    return parser.__name__.removeprefix("parse_").removesuffix("_event")
+
+
 @pytest.mark.parametrize(
     "payload",
     [None, {}, 3.14, "not a dict", 42, [], ""],
 )
 def test_event_parsers_reject_invalid_payloads(parser, payload):
-    with pytest.raises(ParsingError):
+    label = _event_name(parser).replace("_", "-")
+    problem = "was missing an id" if payload == {} else "was not a JSON object"
+    with pytest.raises(ParsingError) as caught:
         parser(payload)
+    assert str(caught.value) == f"Kick {label} event payload {problem}."
+
+
+def test_only_host_and_pin_events_reject_an_empty_id(parser):
+    if _event_name(parser).startswith(("stream_host", "pinned_message")):
+        with pytest.raises(ParsingError, match="was missing an id"):
+            parser({"id": ""})
+    else:
+        assert parser({"id": ""})["message_id"] == ""
 
 
 @pytest.mark.parametrize("created_at", ["", "not-a-date", 123])
@@ -57,7 +72,7 @@ def test_event_parsers_omit_invalid_timestamps(parser, created_at):
 
 
 def test_event_parsers_missing_optional_fields(parser):
-    kind = parser.__name__.removeprefix("parse_").removesuffix("_event")
+    kind = _event_name(parser)
     if kind == "pinned_message_created":
         kind = "pinned_message"
     msg = parser({"id": "x"})

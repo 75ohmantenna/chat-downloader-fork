@@ -11,10 +11,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from chat_downloader.errors import ParsingError
 from chat_downloader.sites.kick.parsing.common_fields import (
     _opt_str,
     _parse_timestamp,
+    _start_event,
 )
 from chat_downloader.utils.json_types import get_bool, get_int, get_list
 
@@ -66,36 +66,19 @@ def parse_user_banned_event(raw: object) -> dict[str, Any]:
     Raises:
         ParsingError: If ``raw`` is not an object or lacks an ``id``.
     """
-    if not isinstance(raw, dict):
-        msg = "Kick user-banned event payload was not a JSON object."
-        raise ParsingError(msg)
-
-    message_id = _opt_str(raw.get("id"))
-    if message_id is None:
-        msg = "Kick user-banned event payload was missing an id."
-        raise ParsingError(msg)
-
-    info: dict[str, Any] = {
-        "message_id": message_id,
-        "message_type": "user_banned",
-        "message": "",
-    }
-
-    timestamp = _parse_timestamp(raw.get("created_at"))
-    if timestamp is not None:
-        info["timestamp"] = timestamp
+    event, info = _start_event(raw, "user-banned", "user_banned")
 
     metadata: dict[str, Any] = {}
 
-    target = _parse_moderator(raw.get("user"))
+    target = _parse_moderator(event.get("user"))
     if target:
         metadata["user"] = target
 
-    banned_by = _parse_moderator(raw.get("banned_by"))
+    banned_by = _parse_moderator(event.get("banned_by"))
     if banned_by:
         metadata["banned_by"] = banned_by
 
-    metadata.update(_parse_ban_timing(raw))
+    metadata.update(_parse_ban_timing(event))
 
     if metadata:
         info["metadata"] = metadata
@@ -109,32 +92,15 @@ def parse_user_unbanned_event(raw: object) -> dict[str, Any]:
     Raises:
         ParsingError: If ``raw`` is not an object or lacks an ``id``.
     """
-    if not isinstance(raw, dict):
-        msg = "Kick user-unbanned event payload was not a JSON object."
-        raise ParsingError(msg)
-
-    message_id = _opt_str(raw.get("id"))
-    if message_id is None:
-        msg = "Kick user-unbanned event payload was missing an id."
-        raise ParsingError(msg)
-
-    info: dict[str, Any] = {
-        "message_id": message_id,
-        "message_type": "user_unbanned",
-        "message": "",
-    }
-
-    timestamp = _parse_timestamp(raw.get("created_at"))
-    if timestamp is not None:
-        info["timestamp"] = timestamp
+    event, info = _start_event(raw, "user-unbanned", "user_unbanned")
 
     metadata: dict[str, Any] = {}
 
-    target = _parse_moderator(raw.get("user"))
+    target = _parse_moderator(event.get("user"))
     if target:
         metadata["user"] = target
 
-    unbanned_by = _parse_moderator(raw.get("unbanned_by"))
+    unbanned_by = _parse_moderator(event.get("unbanned_by"))
     if unbanned_by:
         metadata["unbanned_by"] = unbanned_by
 
@@ -152,41 +118,24 @@ def parse_message_deleted_event(raw: object) -> dict[str, Any]:
     Raises:
         ParsingError: If ``raw`` is not an object or lacks an ``id``.
     """
-    if not isinstance(raw, dict):
-        msg = "Kick message-deleted event payload was not a JSON object."
-        raise ParsingError(msg)
-
-    message_id = _opt_str(raw.get("id"))
-    if message_id is None:
-        msg = "Kick message-deleted event payload was missing an id."
-        raise ParsingError(msg)
-
-    info: dict[str, Any] = {
-        "message_id": message_id,
-        "message_type": "message_deleted",
-        "message": "",
-    }
-
-    timestamp = _parse_timestamp(raw.get("created_at"))
-    if timestamp is not None:
-        info["timestamp"] = timestamp
+    event, info = _start_event(raw, "message-deleted", "message_deleted")
 
     metadata: dict[str, object] = {}
 
-    raw_message = raw.get("message")
+    raw_message = event.get("message")
     if isinstance(raw_message, dict):
         deleted_msg_id = _opt_str(raw_message.get("id"))
         if deleted_msg_id is not None:
             metadata["deleted_message_id"] = deleted_msg_id
 
-    ai_moderated = raw.get("aiModerated")
+    ai_moderated = event.get("aiModerated")
     if isinstance(ai_moderated, bool):
         metadata["ai_moderated"] = ai_moderated
 
-    raw_rules = raw.get("violatedRules")
+    raw_rules = event.get("violatedRules")
     if isinstance(raw_rules, list):
         metadata["violated_rules"] = [
-            rule for rule in get_list(raw, "violatedRules") if isinstance(rule, str)
+            rule for rule in get_list(event, "violatedRules") if isinstance(rule, str)
         ]
 
     if metadata:
@@ -201,26 +150,9 @@ def parse_chat_clear_event(raw: object) -> dict[str, Any]:
     Raises:
         ParsingError: If ``raw`` is not an object or lacks an ``id``.
     """
-    if not isinstance(raw, dict):
-        msg = "Kick chat-clear event payload was not a JSON object."
-        raise ParsingError(msg)
+    event, info = _start_event(raw, "chat-clear", "chat_clear")
 
-    message_id = _opt_str(raw.get("id"))
-    if message_id is None:
-        msg = "Kick chat-clear event payload was missing an id."
-        raise ParsingError(msg)
-
-    info: dict[str, Any] = {
-        "message_id": message_id,
-        "message_type": "chat_clear",
-        "message": "",
-    }
-
-    timestamp = _parse_timestamp(raw.get("created_at"))
-    if timestamp is not None:
-        info["timestamp"] = timestamp
-
-    chatroom_id = raw.get("chatroom_id")
+    chatroom_id = event.get("chatroom_id")
     if chatroom_id is not None:
         info["metadata"] = {"chatroom_id": chatroom_id}
 

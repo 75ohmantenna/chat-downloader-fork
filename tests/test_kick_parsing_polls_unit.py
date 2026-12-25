@@ -64,28 +64,31 @@ def test_poll_update_optional_fields(poll, metadata):
 
 
 @pytest.mark.parametrize(
-    "parser",
-    [parse_poll_update_event, parse_poll_deleted_event],
+    ("parser", "label"),
+    [
+        (parse_poll_update_event, "poll-update"),
+        (parse_poll_deleted_event, "poll-deleted"),
+    ],
 )
 @pytest.mark.parametrize("raw", [None, [], "bad"])
-def test_poll_parsers_require_object(parser, raw):
-    with pytest.raises(ParsingError):
+def test_poll_parsers_require_object(parser, label, raw):
+    with pytest.raises(ParsingError, match=f"Kick {label} event payload was not a"):
         parser(raw)
 
 
 @pytest.mark.parametrize(
-    ("parser", "raw"),
+    ("parser", "raw", "problem"),
     [
-        (parse_poll_update_event, {"poll": {"title": "Poll"}}),
-        (parse_poll_deleted_event, {}),
+        (parse_poll_update_event, {"poll": {"title": "Poll"}}, "an id"),
+        (parse_poll_deleted_event, {}, "an id"),
         *[
-            (parse_poll_update_event, {"id": "poll", "poll": poll})
+            (parse_poll_update_event, {"id": "poll", "poll": poll}, "poll data")
             for poll in [None, [], {}]
         ],
     ],
 )
-def test_poll_parsers_require_id_and_poll_data(parser, raw):
-    with pytest.raises(ParsingError):
+def test_poll_parsers_require_id_and_poll_data(parser, raw, problem):
+    with pytest.raises(ParsingError, match=f"was missing {problem}"):
         parser(raw)
 
 
