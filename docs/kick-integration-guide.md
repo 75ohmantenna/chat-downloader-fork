@@ -304,8 +304,33 @@ chat and channel feeds. For endpoint selection and fallback rules, see
 Kick documents sending and deleting messages in its [Chat API](https://docs.kick.com/apis/chat).
 When investigating parser drift, compare official webhook fields with the
 captured website event before changing its parser. See the
-[official API documentation](https://docs.kick.com/) and the
-[Public API watchlist](maintenance-backlog.md#kick-official-public-api).
+[official API documentation](https://docs.kick.com/) and its
+[source repository](https://github.com/KickEngineering/KickDevDocs).
+
+### Public API watch criteria
+
+No capture path uses the official API, and nothing published so far justifies a
+change. Its operations need an OAuth token, while the current capture needs no account.
+An official source would therefore start as an optional authenticated path.
+
+Assess each capture path separately. An operation that covers one row does not
+justify replacing the source of another. The middle column records the
+[OpenAPI description](https://api.kick.com/swagger/doc.yaml) and the webhook
+documentation as read on 2026-12-25.
+
+| Capture path | What the official API offers | Reconsider when it offers |
+| --- | --- | --- |
+| Live chat | `chat.message.sent` and other webhooks, delivered to a public URL that the app operator hosts. The Chat API only sends and deletes messages | A read stream that a local client can open, covering chat and the other [public feeds](#public-realtime-transports) |
+| Offline channel chat | The documentation does not say whether chat webhooks arrive while the channel is offline | A read stream documented to continue without an active livestream |
+| Preloaded history | No operation reads past messages or the current pin | Recent messages with stable IDs and timestamps, plus the current pin |
+| Startup and reconnect backfill | No history operation, and no documented redelivery of missed webhooks | A time or cursor query whose pages cover a requested interval without gaps |
+| VODs | No recording metadata and no replay chat | Recording identity, start time and duration, plus complete chat for that window |
+| Clips | No clip operation | Clip identity and its interval in the source recording, plus complete chat for that interval |
+
+Before adopting an operation, compare it with the current path on the same
+channel or recording. Check message IDs, timestamps, order and gaps, and keep
+the behavior described under [live capture](#live-capture-details) and
+[replay capture](#replay-capture-details).
 
 ## Live Capture Details
 

@@ -180,9 +180,8 @@ identifies where to verify each kind of claim.
 - [`docs/architecture.md`](docs/architecture.md) — package ownership,
   lifecycle, and dependency rules
 - [`CHANGELOG.md`](CHANGELOG.md) — user-visible changes grouped by release
-- [`docs/maintenance-backlog.md`](docs/maintenance-backlog.md) and
-  [`docs/maintenance-decisions.md`](docs/maintenance-decisions.md) — current
-  watch items and durable design rationale
+- [`docs/maintenance-decisions.md`](docs/maintenance-decisions.md) — durable
+  design rationale
 
 ## Credit
 

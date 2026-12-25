@@ -35,8 +35,7 @@ Important locations:
 - `docs/architecture.md`: module inventory and dependency guardrails.
 - `docs/capability-inventory.md`: behavior-preservation checklist.
 - `docs/development-workflow-guide.md`: full local and release workflow.
-- `docs/maintenance-backlog.md` and `docs/maintenance-decisions.md`: open work
-  and durable design decisions.
+- `docs/maintenance-decisions.md`: durable design decisions.
 
 `--compact_console` is a runtime-only, opt-in stdout policy. Provider capability
 methods select eligible state updates; file writers, captured-message counts,

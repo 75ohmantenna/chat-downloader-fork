@@ -582,5 +582,4 @@ parsing subpackages. The Kick table lists individual parsers.
 | 100% line coverage | `pyproject.toml [tool.coverage.report]`; enforced by `make coverage` / `make ci` |
 | Any-density ratchet | `tests/test_any_density_unit.py` counts references to the imported `Any` type, including quoted type expressions. Modules without an explicit baseline have a cap of one. Keep each cap at its current value or lower it as typing debt is paid down. |
 
-Current targets: [`docs/maintenance-backlog.md`](maintenance-backlog.md).
 Durable rationale: [`docs/maintenance-decisions.md`](maintenance-decisions.md).

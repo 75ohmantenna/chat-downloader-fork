@@ -607,7 +607,7 @@ code only for a separately established bug or requested behavior change, with
 the relevant regression test. Tests verify behavior and protect intended
 contracts; fixtures and upstream documentation provide evidence to investigate,
 not definitions of this fork's behavior. Historical changelog entries describe
-the code at their release; backlog proposals must be clearly identified as
+the code at their release; proposals must be clearly identified as
 unimplemented. Workflow policies and design rationale record decisions rather
 than establish runtime behavior.
 
@@ -639,13 +639,18 @@ specific assertions; review narrative claims against code as well.
 | `docs/cli-usage.md` | CLI recipes, flags, output behavior, user troubleshooting |
 | `docs/mcp-server-guide.md` | MCP installation, client setup, archives, tools, limits, privacy |
 | `docs/python-api-reference.md` | Public Python objects, configuration, exports |
-| Site integration guide | Provider flow, fragility points, drift workflow |
+| Site integration guide | Provider flow, fragility points, drift workflow, open provider watch items |
 | `docs/architecture.md` | Module ownership and dependency rules |
 | `docs/capability-inventory.md` | Behavior-preservation checklist |
-| `docs/maintenance-backlog.md` | Open maintainability work only |
 | `docs/maintenance-decisions.md` | Current design rationale and reopen criteria |
 | `CHANGELOG.md` | User-observable and release-relevant changes |
 | `AGENTS.md` / nested `AGENTS.md` | Binding agent workflow constraints |
+
+Record open maintenance work in the document that owns the area. State the
+observed failure or recurring cost, the source area, and a completion signal
+that can be tested or inspected. Kick's
+[Public API watch criteria](kick-integration-guide.md#public-api-watch-criteria)
+are an example.
 
 The changelog is not a commit diary. Internal refactors, test churn, and doc
 maintenance belong in Git history unless they materially change behavior,
