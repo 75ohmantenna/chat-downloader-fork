@@ -22,6 +22,7 @@ from chat_downloader.sites.kick.live_recovery import HistoryWindow
 from chat_downloader.utils.retry_utils import RetryPolicy
 from chat_downloader.utils.timed_generator import TimedGenerator
 from tests.kick_helpers import (
+    PRIMARY_CHANNEL,
     FakeDownloader,
     FakeKickSession,
     FakeResponse,
@@ -30,8 +31,10 @@ from tests.kick_helpers import (
     empty_response,
     load_fixture,
     message_page,
+    primary_frame,
     pusher_frame,
     raw_message,
+    recovery_clock,
     request,
     session_patch,
 )
@@ -135,7 +138,7 @@ def test_startup_recovers_capture_start_after_slow_connection_without_preload(pr
             FakeDownloader(),
             transport_factory=FakeTransport,
             frame_iterator=lambda _transport: iter(
-                [{"event": PUSHER_SUBSCRIPTION_SUCCEEDED}]
+                [primary_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})]
             ),
         )
         assert [row["message_id"] for row in chat.chat] == ["boundary", "during-setup"]
@@ -162,7 +165,7 @@ def test_stop_during_backfill_leaves_one_confirming_live_event_pending():
         chat = build_live_chat(
             FakeDownloader(),
             transport_factory=FakeTransport,
-            frame_iterator=lambda _: iter([pusher_frame(CHAT_MESSAGE_EVENT, live)]),
+            frame_iterator=lambda _: iter([primary_frame(CHAT_MESSAGE_EVENT, live)]),
         )
         assert next(chat.chat)["message_id"] == "first"
         chat.close()
@@ -215,7 +218,7 @@ def test_preload_duplicates_advance_startup_recovery_but_pins_do_not(
             FakeDownloader(),
             transport_factory=FakeTransport,
             frame_iterator=lambda _: iter(
-                [pusher_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})]
+                [primary_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})]
             ),
             request_kwargs={"message_groups": ["messages", "pins"]},
         )
@@ -264,6 +267,122 @@ def test_negotiated_capture_waits_for_scoped_primary_confirmation(monkeypatch):
 
     assert [row["message_id"] for row in messages] == ["untagged", "retained"]
     assert chat.diagnostics["startup_backfill_emitted_count"] == 1
+
+
+def _chat_frame(kind, second, **envelope):
+    if kind == "ack":
+        return {**pusher_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {}), **envelope}
+    row = raw_message(f"at-{second}", f"2026-01-01T00:00:{second:02d}Z")
+    return {**pusher_frame(CHAT_MESSAGE_EVENT, row), **envelope}
+
+
+@pytest.mark.parametrize("confirming", ["ack", "text"])
+@pytest.mark.parametrize(
+    ("kind", "envelope"),
+    [
+        ("ack", {}),
+        ("text", {}),
+        ("ack", {"channel": "channel.12345"}),
+        ("text", {"channel": "chatrooms.54321"}),
+        ("text", {"channel": "chatrooms.99999.v2"}),
+        ("text", {"channel": PRIMARY_CHANNEL, "source": "public_rest"}),
+    ],
+    ids=[
+        "untagged-ack",
+        "untagged-text",
+        "global-ack",
+        "other-feed-text",
+        "other-chatroom-text",
+        "public-rest-text",
+    ],
+)
+def test_injected_and_default_transports_recover_from_primary_frames_only(
+    monkeypatch, kind, envelope, confirming
+):
+    """Other frames never open a window or advance progress on either path."""
+    epoch = 1_767_225_600
+
+    def capture(**transport):
+        session = FakeKickSession(
+            [
+                FakeResponse(200, load_fixture("channel_live.json")),
+                empty_response(),
+                FakeResponse(
+                    200, message_page([raw_message("setup", "2026-01-01T00:00:05Z")])
+                ),
+                empty_response(),
+                FakeResponse(
+                    200, message_page([raw_message("missed", "2026-01-01T00:00:12Z")])
+                ),
+                empty_response(),
+            ]
+        )
+        requests = []
+        connections = iter(
+            [
+                [
+                    _chat_frame(kind, 10, **envelope),
+                    _chat_frame(confirming, 11, channel=PRIMARY_CHANNEL),
+                    _chat_frame(kind, 16, **envelope),
+                    ConnectionError("drop"),
+                ],
+                [
+                    _chat_frame(kind, 17, **envelope),
+                    _chat_frame(confirming, 18, channel=PRIMARY_CHANNEL),
+                ],
+            ]
+        )
+
+        def frames(_transport):
+            for frame in next(connections):
+                if isinstance(frame, Exception):
+                    raise frame
+                yield frame
+                requests.append(len(session.calls))
+
+        with (
+            session_patch(session),
+            recovery_clock((10, 11, 16, 17, 18)),
+            patch.object(
+                live_service,
+                "iter_reverse_history",
+                wraps=live_service.iter_reverse_history,
+            ) as history,
+        ):
+            chat = build_live_chat(FakeDownloader(), frame_iterator=frames, **transport)
+            delivered = [row["message_id"] for row in chat.chat]
+        windows = [
+            tuple(int(bound.timestamp()) - epoch for bound in call.args[2:4])
+            for call in history.call_args_list
+        ]
+        return requests, windows, delivered, session.calls, chat.diagnostics
+
+    monkeypatch.setattr(
+        live_service, "KickPublicTransport", lambda **_: FakeTransport()
+    )
+    injected, default = capture(transport_factory=FakeTransport), capture()
+    assert injected == default
+
+    requests, windows, delivered, _calls, diagnostics = injected
+    # Only the second frame of each connection may request history.
+    assert requests == [2, 4, 4, 4, 6]
+    # Progress comes from the primary message, or else from startup history.
+    text = confirming == "text"
+    assert windows == [(0, 11), (11 if text else 8, 18)]
+    stray = kind == "text"
+    assert delivered == [
+        *["at-10"] * stray,
+        "setup",
+        *["at-11"] * text,
+        *["at-16", "at-17"] * stray,
+        "missed",
+        *["at-18"] * text,
+    ]
+    assert diagnostics["startup_backfill_emitted_count"] == 1
+    assert diagnostics["reconnect_backfill_emitted_count"] == 1
+    assert diagnostics["reconnect_backfill_truncated_microseconds"] == (
+        0 if text else 3_000_000
+    )
 
 
 def test_failed_recovery_sorts_partial_pages_and_records_failure():

@@ -2512,7 +2512,7 @@ def test_kick_batch_is_delivered_before_the_token_is_renewed():
 @pytest.mark.parametrize("bounded_call", [False, True])
 def test_kick_only_an_acknowledgement_confirms_the_chat(bounded_call):
     channel = "chatrooms.456.v2"
-    confirms = LiveHistoryRecovery("456", allow_untagged=False).confirms_chat
+    confirms = LiveHistoryRecovery("456").confirms_chat
     event = json.dumps({"event": PUSHER_SUBSCRIPTION_SUCCEEDED, "data": {}})
     published = {"push": {"channel": channel, "pub": {"data": event}}}
     reply = {"id": 1, "subscribe": {}}
@@ -3394,7 +3394,7 @@ def test_kick_unconfirmed_connection_sets_no_boundary(monkeypatch):
 
 
 def test_kick_boundary_excludes_its_whole_second():
-    recovery = LiveHistoryRecovery("456", allow_untagged=False)
+    recovery = LiveHistoryRecovery("456")
     frame = {"event": "message", "channel": "chatrooms.456.v2"}
     second = 1_767_225_605 * 1_000_000
 
@@ -3867,7 +3867,7 @@ def test_kick_known_disconnect_behind_a_full_queue_ends_observation(ending):
     connection.subscribe_channels([channel])
     owner = pt.KickPublicTransport(username="slug", channel_id="123")
     owner._queue = pt.PublicationBuffer(max_items=2)
-    confirms = LiveHistoryRecovery("456", allow_untagged=True).confirms_chat
+    confirms = LiveHistoryRecovery("456").confirms_chat
     with bounded_retrieval() as bounded:
         reader = threading.Thread(target=owner._read, args=(connection,), daemon=True)
         reader.start()

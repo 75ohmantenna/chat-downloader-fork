@@ -46,6 +46,7 @@ from tests.kick_helpers import (
     load_fixture,
     make_frame_iterator,
     message_page,
+    primary_frame,
     pusher_frame,
     raw_message,
     recovery_clock,
@@ -154,7 +155,7 @@ def test_cooperative_cancellation_at_live_lifecycle_boundaries(when):
 
 
 def _reply_frame(message_id):
-    return pusher_frame(
+    return primary_frame(
         CHAT_MESSAGE_EVENT,
         {
             "id": message_id,
@@ -653,15 +654,13 @@ def test_successful_frame_capture_requires_explicit_scope_opt_in(monkeypatch, ca
 
 def test_successful_frame_capture_is_bounded_across_reconnects(monkeypatch, captured):
     monkeypatch.setenv("CHAT_DOWNLOADER_CAPTURE_KICK_FRAMES", "yes")
-    message_frames = frame_series(
-        CHAT_MESSAGE_EVENT,
-        5,
-        lambda index: {
-            "id": str(index),
-            "type": "message",
-            "content": f"message {index}",
-        },
-    )
+    message_frames = [
+        primary_frame(
+            CHAT_MESSAGE_EVENT,
+            {"id": str(index), "type": "message", "content": f"message {index}"},
+        )
+        for index in range(5)
+    ]
     subscription_frames = frame_series(
         SUBSCRIPTION_EVENT,
         4,
@@ -815,8 +814,8 @@ def test_get_chat_by_channel_filters_by_message_type() -> None:
 def test_get_chat_by_channel_reconnects_on_disconnect(transports, diagnostics) -> None:
     created, factory = transports
     fields = {"type": "message"} if diagnostics else {}
-    frame_one = pusher_frame(CHAT_MESSAGE_EVENT, {"id": "a", "content": "1", **fields})
-    frame_two = pusher_frame(CHAT_MESSAGE_EVENT, {"id": "b", "content": "2", **fields})
+    frame_one = primary_frame(CHAT_MESSAGE_EVENT, {"id": "a", "content": "1", **fields})
+    frame_two = primary_frame(CHAT_MESSAGE_EVENT, {"id": "b", "content": "2", **fields})
     frames = [*(_noise_frames() if diagnostics else []), frame_one]
     with _live_chat(
         [[*frames, ConnectionError("drop")], [frame_two]],
@@ -1012,7 +1011,7 @@ def test_pusher_error_requests_fresh_transport_without_assuming_cause(
     )
     created, factory = transports
 
-    live_frame = pusher_frame(
+    live_frame = primary_frame(
         CHAT_MESSAGE_EVENT,
         {"id": "after-refresh", "content": "restored"},
     )
@@ -1021,7 +1020,7 @@ def test_pusher_error_requests_fresh_transport_without_assuming_cause(
         _live_chat(
             [
                 [
-                    pusher_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {}),
+                    primary_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {}),
                     pusher_frame(PUSHER_ERROR, {"message": "stale key"}),
                 ],
                 [live_frame],
@@ -1070,7 +1069,7 @@ def test_reconnect_backfill_waits_for_subscription_confirmation(
         assert len(session.calls) == 2
         yield {"event": "pusher:connection_established", "data": "{}"}
         assert len(session.calls) == 2
-        yield pusher_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})
+        yield primary_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})
         assert len(session.calls) == 4
 
     with (
@@ -1096,11 +1095,11 @@ def test_get_chat_by_channel_backfills_messages_missed_during_reconnect() -> Non
             200, load_fixture("preloaded_messages_with_pin.json")
         ),
     )
-    frame_one = pusher_frame(
+    frame_one = primary_frame(
         CHAT_MESSAGE_EVENT,
         raw_message("a", "2026-01-01T00:00:05Z", "before outage"),
     )
-    frame_two = pusher_frame(
+    frame_two = primary_frame(
         CHAT_MESSAGE_EVENT,
         raw_message("b", "2026-01-01T00:00:13Z", "after outage"),
     )
@@ -1134,8 +1133,8 @@ def test_get_chat_by_channel_backfills_messages_missed_during_reconnect() -> Non
 
 @pytest.mark.parametrize("snapshot_selected", [True, False])
 def test_rest_snapshot_preserves_reconnect_receive_time(snapshot_selected):
-    ack = pusher_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})
-    before = pusher_frame(CHAT_MESSAGE_EVENT, {"id": "before", "content": "first"})
+    ack = primary_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})
+    before = primary_frame(CHAT_MESSAGE_EVENT, {"id": "before", "content": "first"})
     snapshot = {
         "event": "kick:viewer_count",
         "data": [{"viewers": 42}],
@@ -1266,14 +1265,14 @@ def test_reconnect_provider_clock_windows(
         _live_chat(
             [
                 [
-                    pusher_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {}),
+                    primary_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {}),
                     *(
-                        pusher_frame(CHAT_MESSAGE_EVENT, message(*item))
+                        primary_frame(CHAT_MESSAGE_EVENT, message(*item))
                         for item in frames
                     ),
                     ConnectionError("drop"),
                 ],
-                [pusher_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})],
+                [primary_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})],
             ],
             session=session,
             request_kwargs=request_kwargs,
@@ -1333,7 +1332,7 @@ def test_backfill_gap_diagnostics_accumulate_lost_window() -> None:
 def test_reconnect_gap_uses_the_inclusive_history_start(
     sent_at: float, confirmed_at: float, gap: int
 ) -> None:
-    first = pusher_frame(
+    first = primary_frame(
         CHAT_MESSAGE_EVENT,
         {
             "id": "before-outage",
@@ -1348,7 +1347,7 @@ def test_reconnect_gap_uses_the_inclusive_history_start(
         _live_chat(
             [
                 [first, ConnectionError("drop")],
-                [pusher_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})],
+                [primary_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})],
             ],
             session=session,
         ) as chat,

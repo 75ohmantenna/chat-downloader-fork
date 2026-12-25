@@ -582,10 +582,13 @@ still require review.
 ### Startup recovery
 
 The primary chat acknowledgement or first primary text message triggers
-reverse history retrieval before that message is emitted. Global feed
-acknowledgements and REST snapshots cannot trigger recovery. If the
-connection drops before confirmation, the first confirmation on the
-replacement connection still counts as startup.
+reverse history retrieval before that message is emitted. A primary frame
+names the `chatrooms.{chatroom_id}.v2` channel. Global feed
+acknowledgements, REST snapshots and frames with a missing or different
+channel cannot trigger recovery or advance its progress. Messages in such
+frames are still delivered unless filtered or already seen. If the connection
+drops before confirmation, the first confirmation on the replacement
+connection still counts as startup.
 
 The service takes the latest provider timestamp from preloaded history
 before deduplication and filtering. It excludes the current pin and uses
@@ -1147,8 +1150,10 @@ inspection uses the offline command with one debug log per appended run.
 
 The Kick suite is offline by default. The WebSocket connector, frame iterator,
 and HTTP session are injectable, so the live and replay paths run without
-network access. Fixtures live under `tests/fixtures/kick/`; shared fakes live in
-`tests/kick_helpers.py`.
+network access. Injected transports follow the same recovery rules as negotiated
+ones. Build a fake chat frame that must drive recovery with `primary_frame`, which
+sets its channel; `pusher_frame` leaves the channel out. Fixtures live under
+`tests/fixtures/kick/`; shared fakes live in `tests/kick_helpers.py`.
 
 `kicks_gifted_event_recorded.json` retains an observed gift payload from a live
 JSONL capture. Its provenance records the source line and hash, replaced user

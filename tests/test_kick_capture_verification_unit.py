@@ -20,6 +20,7 @@ from tests.kick_helpers import (
     FakeTransport,
     fixture_frame,
     load_fixture,
+    primary_frame,
 )
 
 
@@ -73,7 +74,8 @@ class LiveDownloader:
 
 
 def _text_frame():
-    return fixture_frame(CHAT_MESSAGE_EVENT, "chat_message_event_data.json")
+    payload = load_fixture("chat_message_event_data.json")
+    return primary_frame(CHAT_MESSAGE_EVENT, payload)
 
 
 def _params(tmp_path, **changes):

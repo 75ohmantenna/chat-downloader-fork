@@ -39,12 +39,11 @@ class HistoryWindow:
 class LiveHistoryRecovery:
     """Use chat-feed progress to bound startup and reconnect history requests."""
 
-    def __init__(self, chatroom_id: str, *, allow_untagged: bool) -> None:
-        """Allow channel-less frames from a legacy single-feed transport."""
+    def __init__(self, chatroom_id: str) -> None:
+        """Track the primary feed of one chatroom."""
         self._primary_channel = CHATROOM_CHANNEL_TEMPLATE.format(
             chatroom_id=chatroom_id
         )
-        self._allow_untagged = allow_untagged
         self._provider_timestamp: int | None = None
         self._received_timestamp: int | None = None
         self._clock_offset = 0
@@ -121,11 +120,14 @@ class LiveHistoryRecovery:
         message: JSONDict | None,
         received_timestamp: int,
     ) -> HistoryWindow | None:
-        """Use a confirming frame's clock estimate before advancing chat progress."""
-        channel = frame.get("channel")
-        if frame.get("source") == "public_rest" or not (
-            channel == self._primary_channel
-            or (channel is None and self._allow_untagged)
+        """Use a confirming frame's clock estimate before advancing chat progress.
+
+        Only frames that name the primary feed count. The caller still delivers
+        messages from other or missing channels.
+        """
+        if (
+            frame.get("source") == "public_rest"
+            or frame.get("channel") != self._primary_channel
         ):
             return None
 

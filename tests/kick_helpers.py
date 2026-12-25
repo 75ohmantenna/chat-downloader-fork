@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from chat_downloader.sites.kick.websocket_transport import _KickTransport
 
 _FIXTURES = Path(__file__).parent / "fixtures" / "kick"
+# The chat feed of the chatroom in ``channel_live.json``.
+PRIMARY_CHANNEL = "chatrooms.54321.v2"
 
 
 @contextmanager
@@ -286,6 +288,11 @@ def make_frame_iterator(
 def pusher_frame(event: str, data: Any) -> dict[str, Any]:
     """Build a Pusher frame whose ``data`` is a JSON-encoded string."""
     return {"event": event, "data": json.dumps(data)}
+
+
+def primary_frame(event: str, data: Any) -> dict[str, Any]:
+    """Build a frame from the primary chat feed, which can drive recovery."""
+    return {**pusher_frame(event, data), "channel": PRIMARY_CHANNEL}
 
 
 def raw_message(message_id, created_at=None, content="hi", **fields):

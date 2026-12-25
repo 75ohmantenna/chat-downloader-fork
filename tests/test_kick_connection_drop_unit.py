@@ -24,7 +24,7 @@ from chat_downloader.sites.kick.constants import (
     PUSHER_SUBSCRIPTION_SUCCEEDED,
 )
 from chat_downloader.sites.kick.websocket_transport import KickPusherTransport
-from tests.kick_helpers import load_fixture, message_page, pusher_frame, raw_message
+from tests.kick_helpers import load_fixture, message_page, primary_frame, raw_message
 
 
 def _send(connection, payload):
@@ -86,7 +86,7 @@ def test_socket_drop_recovers_history_once_and_finalizes_verified_outputs(
                 )
                 _send(
                     connection,
-                    pusher_frame(CHAT_MESSAGE_EVENT, last if index else first),
+                    primary_frame(CHAT_MESSAGE_EVENT, last if index else first),
                 )
                 if index == 0:
                     if close_frame:

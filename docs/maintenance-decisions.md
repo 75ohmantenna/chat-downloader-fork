@@ -451,6 +451,9 @@ Live recovery uses primary chat events and chat history to track progress.
 REST snapshots and other WebSocket feeds can continue while primary chat is
 disconnected, so their timestamps can cause a recovery query to skip retained
 messages. Current pin state is emitted independently of history progress.
+Only frames that name the primary channel count, for injected transports as
+well as negotiated ones. An earlier exception accepted injected frames without
+a channel, so tests could pass on recovery that production never starts.
 
 **Evidence:** A public recording's current website ID returned 404 from the
 legacy video endpoint while the web gateway returned valid public metadata.

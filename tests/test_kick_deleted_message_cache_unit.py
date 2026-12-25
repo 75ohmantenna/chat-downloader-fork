@@ -18,6 +18,7 @@ from tests.kick_helpers import (
     live_chat,
     live_clock,
     message_page,
+    primary_frame,
     pusher_frame,
     raw_message,
     recovery_session,
@@ -54,11 +55,11 @@ def test_live_deletion_uses_original_text_from_all_sources(source, groups):
         "Original [emote:123:hello]",
         sender={"id": 42, "username": "Author"},
     )
-    text_frame = pusher_frame(CHAT_MESSAGE_EVENT, original)
+    text_frame = primary_frame(CHAT_MESSAGE_EVENT, original)
     deletion_frame = fixture_frame(
         MESSAGE_DELETED_EVENT, "message_deleted_event_ai.json"
     )
-    subscription_frame = pusher_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})
+    subscription_frame = primary_frame(PUSHER_SUBSCRIPTION_SUCCEEDED, {})
     responses = []
     session = None
     if source == "preloaded":

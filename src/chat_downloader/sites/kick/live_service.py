@@ -249,6 +249,7 @@ def get_chat_by_channel(
 
     Chatrooms remain active offline. Tests may inject a WebSocket
     ``transport_factory`` and finite ``frame_iterator`` in place of live frames.
+    Injected frames drive history recovery only if they name the primary channel.
     """
     if request.start_time is not None or request.end_time is not None:
         msg = (
@@ -561,9 +562,7 @@ def _iter_chat_messages(  # noqa: C901 — live reconnect and provider-error pat
     """Yield normalized live chat messages for a channel."""
     control = control or KickLiveIterator()
     msg_filter = MessageFilter.from_request(MESSAGE_GROUPS, request)
-    recovery = LiveHistoryRecovery(
-        chatroom_id, allow_untagged=transport_factory is not None
-    )
+    recovery = LiveHistoryRecovery(chatroom_id)
     if transport_factory is None:
         public_events = any(
             kind != "text_message" and msg_filter.should_add({"message_type": kind})
