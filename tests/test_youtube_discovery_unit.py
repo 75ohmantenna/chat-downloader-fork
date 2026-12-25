@@ -462,6 +462,10 @@ def test_playlist_keeps_items_and_token_of_preferred_append(monkeypatch):
         side_effect=[
             {
                 "onResponseReceivedActions": [
+                    wrap(
+                        "reloadContinuationItemsCommand.continuationItems",
+                        [wrap("playlistVideoRenderer.videoId", "reloaded")],
+                    ),
                     wrap("appendContinuationItemsAction.continuationItems", [{}]),
                     wrap(
                         "appendContinuationItemsAction.continuationItems",

@@ -61,6 +61,16 @@ def stream():
     ]
 
 
+def recorded_downloader(messages):
+    class RecordedDownloader(KickChatDownloader):
+        def get_chat(self, **kwargs):
+            chat = Chat(iter(deepcopy(messages)))
+            configure_chat(chat, ChatRequest.from_kwargs(**kwargs), self)
+            return chat
+
+    return RecordedDownloader
+
+
 @pytest.mark.parametrize("compact", [False, True])
 @pytest.mark.parametrize("quiet", [False, True])
 def test_console_compaction_preserves_every_file_record_count_and_parity(
@@ -68,16 +78,9 @@ def test_console_compaction_preserves_every_file_record_count_and_parity(
 ):
     messages = stream()
     original = deepcopy(messages)
-
-    class RecordedDownloader(KickChatDownloader):
-        def get_chat(self, **kwargs):
-            chat = Chat(iter(deepcopy(messages)))
-            configure_chat(chat, ChatRequest.from_kwargs(**kwargs), self)
-            return chat
-
     jsonl, txt = tmp_path / "capture.jsonl", tmp_path / "capture.txt"
     result = execute_run(
-        RecordedDownloader,
+        recorded_downloader(messages),
         url="https://kick.com/example",
         format="kick",
         output=[str(jsonl), str(txt)],
@@ -101,6 +104,25 @@ def test_console_compaction_preserves_every_file_record_count_and_parity(
         [] if quiet else [formatter.format(message, "kick") for message in selected]
     )
     assert messages == original
+
+
+def test_run_compares_updates_with_the_latest_128_states(capsys):
+    first = [update(f"first-{n}", prediction=f"p{n}", votes=n) for n in range(129)]
+    # The 129th state evicted p0, so p1 is the oldest one still remembered.
+    retained = update("retained", prediction="p1", votes=1)
+    evicted = update("evicted", prediction="p0", votes=0)
+    result = execute_run(
+        recorded_downloader([*first, retained, evicted]),
+        url="https://kick.com/example",
+        format="kick",
+        compact_console=True,
+    )
+
+    assert result.success
+    formatter = ItemFormatter()
+    assert capsys.readouterr().out.splitlines() == [
+        formatter.format(message, "kick") for message in [*first, evicted]
+    ]
 
 
 def test_latest_state_not_global_history_and_separate_prediction_keys():
