@@ -83,7 +83,7 @@ BASELINE: dict[str, int] = {
     "utils/json_utils.py": 10,
     "utils/console_utils.py": 6,
     "utils/filename_utils.py": 0,
-    "utils/string_utils.py": 5,
+    "utils/string_utils.py": 3,
     "utils/time_utils.py": 2,
     # Runtime layer — orchestration and CLI glue.
     "runtime/session_lifecycle.py": 3,

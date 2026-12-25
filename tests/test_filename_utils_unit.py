@@ -66,17 +66,6 @@ class TestSanitizeFilenameComponent:
         long = "a" * 300
         assert sanitize_filename_component(long) == "a" * 200
 
-    def test_truncation_custom_length(self) -> None:
-        long = "a" * 100
-        assert sanitize_filename_component(long, max_length=50) == "a" * 50
-
-    def test_no_truncation_when_max_length_zero(self) -> None:
-        long = "a" * 300
-        assert sanitize_filename_component(long, max_length=0) == long
-
-    def test_custom_replace_char(self) -> None:
-        assert sanitize_filename_component("a/b", replace_char="-") == "a-b"
-
     def test_normal_stream_title_unchanged(self) -> None:
         title = "My Stream 2024-01-15 highlights"
         assert sanitize_filename_component(title) == title

@@ -67,13 +67,9 @@ def infer_group_from_sample_name(sample_path: Path | str) -> str:
     return "misc"
 
 
-def normalize_fixture_name(
-    sample_path: Path | str,
-    fixture_name: str | None = None,
-) -> str:
+def normalize_fixture_name(sample_path: Path | str) -> str:
     """Return a fixture filename without the capture digest suffix."""
-    base_name = fixture_name or Path(sample_path).stem
-    return _DIGEST_SUFFIX_RE.sub("", base_name)
+    return _DIGEST_SUFFIX_RE.sub("", Path(sample_path).stem)
 
 
 def describe_debug_sample(sample_path: Path | str) -> DebugSampleHint:

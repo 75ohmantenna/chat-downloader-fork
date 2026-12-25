@@ -663,11 +663,7 @@ class KickPusherTransport:
             self._ws = None
 
 
-def read_frames(
-    transport: _KickTransport,
-    *,
-    idle_timeout: float = _IDLE_WATCHDOG_SECONDS,
-) -> Generator[JSONDict, None, None]:
+def read_frames(transport: _KickTransport) -> Generator[JSONDict, None, None]:
     """Yield frames from a connected transport, answering pings before yielding.
 
     This open-ended live loop is separate from orchestration for finite test fakes.
@@ -675,7 +671,6 @@ def read_frames(
 
     Args:
         transport: Connected Pusher transport supplying frames and sending pongs.
-        idle_timeout: Maximum seconds without a decoded frame before staleness.
 
     Raises:
         ConnectionError: If closed or stale (drives reconnect).
@@ -684,11 +679,11 @@ def read_frames(
     while True:
         frame = transport.recv()
         if frame is None:
-            if time.monotonic() - last_activity >= idle_timeout:
+            if time.monotonic() - last_activity >= _IDLE_WATCHDOG_SECONDS:
                 transport.delivery.take_end()
                 logger.debug(
                     "Kick WebSocket idle watchdog expired after %ss; reconnecting.",
-                    idle_timeout,
+                    _IDLE_WATCHDOG_SECONDS,
                 )
                 msg = "Kick WebSocket connection became idle."
                 raise ConnectionError(msg)

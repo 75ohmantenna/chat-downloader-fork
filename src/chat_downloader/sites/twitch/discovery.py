@@ -67,7 +67,6 @@ def get_user_clips(
     download_gql_func: _DownloadGQL,
     username: str,
     limit: int = 100,
-    filter_by: str = "LAST_WEEK",
 ) -> Generator[dict[str, Any], None, None]:
     """Get clips for a user."""
     clip_remapping = build_clip_remapping()
@@ -80,7 +79,7 @@ def get_user_clips(
                     "cursor": cursor,
                     "login": username,
                     "limit": num_to_get,
-                    "criteria": {"filter": filter_by},
+                    "criteria": {"filter": "LAST_WEEK"},
                 },
             },
         ]

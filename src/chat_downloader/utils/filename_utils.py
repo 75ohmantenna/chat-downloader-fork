@@ -58,46 +58,38 @@ def validate_output_template(file_name: str) -> None:
         raise InvalidParameter(msg) from error
 
 
-def sanitize_filename_component(
-    text: str | None,
-    replace_char: str = "_",
-    max_length: int = _MAX_FILENAME_BYTES,
-) -> str:
+def sanitize_filename_component(text: str | None) -> str:
     """Sanitize one metadata value for use in a filename.
 
     Pass a single component. ``None`` returns an empty string. Replace path
     separators, Windows-forbidden characters and ASCII controls with
-    ``replace_char``. Strip dots and spaces at both ends, leaving interior
-    ``..`` intact. If nothing remains, return ``replace_char`` immediately.
+    underscores. Strip dots and spaces at both ends, leaving interior ``..``
+    intact. If nothing remains, return an underscore immediately.
 
-    Prefix recognized Windows device names with ``replace_char``. A positive
-    ``max_length`` then limits the result to that many UTF-8 bytes, dropping
-    an incomplete final character. Truncation can leave an empty string, a
-    trailing dot or space, or a device name. Earlier checks do not run again.
+    Prefix recognized Windows device names with an underscore. Then limit the
+    result to 200 UTF-8 bytes, dropping an incomplete final character.
+    Truncation can leave a trailing dot or space, or a device name. Earlier
+    checks do not run again.
     """
     if text is None:
         return ""
 
     # 1. Replace Windows-hostile characters and path separators
-    result = re.sub(r'[\\/:*?"<>|]', replace_char, text)
+    result = re.sub(r'[\\/:*?"<>|]', "_", text)
 
     # 2. Replace ASCII control characters (0x00-0x1f, 0x7f)
-    result = re.sub(r"[\x00-\x1f\x7f]", replace_char, result)
+    result = re.sub(r"[\x00-\x1f\x7f]", "_", result)
 
     # 3. Strip leading/trailing dots and spaces
     result = result.strip(". ")
     if not result:
-        return replace_char
+        return "_"
 
     # 4. Prefix matching device names before truncation
     stem = result.partition(".")[0].rstrip(" ")
     if _RESERVED_WINDOWS_NAMES_RE.fullmatch(stem):
-        result = replace_char + result
+        result = "_" + result
 
-    # 5. Truncate to max_length UTF-8 bytes
-    if max_length > 0:
-        encoded = result.encode("utf-8")
-        if len(encoded) > max_length:
-            result = encoded[:max_length].decode("utf-8", errors="ignore")
-
-    return result
+    # 5. Truncate without keeping part of a character
+    encoded = result.encode("utf-8")
+    return encoded[:_MAX_FILENAME_BYTES].decode("utf-8", errors="ignore")

@@ -117,19 +117,18 @@ def _find_next_nonbmp_position(s: str) -> int:
         return len(s)
 
 
-def _write_to_windows_console(
-    handle: Any, text: str, *, skip_errors: bool = True
-) -> bool:
+def _write_to_windows_console(handle: Any, text: str) -> bool:
     """Write text to a Windows console through ``WriteConsoleW``.
+
+    Retry failed writes. Return False if repeated failures wrote nothing, so
+    that the caller can write the text another way.
 
     Args:
         handle: Windows console handle.
         text: Text to write.
-        skip_errors: Retry failures and allow fallback if no text was written.
 
     Raises:
-        OSError: A write fails with retries disabled, or repeated failures
-            leave partially written output.
+        OSError: Repeated failures leave partially written output.
     """
     import ctypes
     import ctypes.wintypes
@@ -162,9 +161,6 @@ def _write_to_windows_console(
         )
 
         if ret == 0:
-            if not skip_errors:
-                msg = "Failed to write string"
-                raise OSError(msg)
             consecutive_failures += 1
             if consecutive_failures >= WINDOWS_CONSOLE_MAX_WRITE_FAILURES:
                 if wrote_any:
@@ -192,9 +188,7 @@ def _write_to_windows_console(
     return True
 
 
-def _windows_write_string(
-    s: str, out: Any, *, skip_errors: bool = True, flush: bool = False
-) -> bool:
+def _windows_write_string(s: str, out: Any, *, flush: bool = False) -> bool:
     """Write a string to a Windows console using special API methods.
 
     Returns True if the string was written using the Windows console API, False
@@ -211,7 +205,7 @@ def _windows_write_string(
 
     if flush and hasattr(out, "flush"):
         out.flush()
-    return _write_to_windows_console(handle, s, skip_errors=skip_errors)
+    return _write_to_windows_console(handle, s)
 
 
 def safe_print(

@@ -11,25 +11,16 @@ from chat_downloader.utils.string_utils import (
     regex_search,
     remove_prefixes,
     remove_suffixes,
-    replace_with_underscores,
     wrap_as_list,
 )
 
 
 @pytest.mark.parametrize(
-    ("text", "pattern", "kwargs", "expected"),
-    [
-        ("test123abc", r"(\d+)", {}, "123"),
-        ("test", r"(\d+)", {}, None),
-        ("test", r"(\d+)", {"default": "none"}, "none"),
-        ("test", r"(\d+)", {"default": 0}, 0),
-        ("test123abc456", r"(\d+).*?(\d+)", {"group": 2}, "456"),
-        ("test123abc", r"test(\d+)(\w+)", {"group": 2}, "abc"),
-        ("test123abc", r"\d+", {"group": 0}, "123"),
-    ],
+    ("text", "expected"),
+    [("test123abc", "123"), ("test123abc456", "123"), ("test", None)],
 )
-def test_regex_search(text, pattern, kwargs, expected):
-    assert regex_search(text, pattern, **kwargs) == expected
+def test_regex_search(text, expected):
+    assert regex_search(text, r"(\d+)") == expected
 
 
 @pytest.mark.parametrize(
@@ -99,22 +90,3 @@ def test_camel_case(text, expected):
 
 def test_camel_case_numbers():
     assert "_" in camel_case_split("test123Data")
-
-
-@pytest.mark.parametrize(
-    ("text", "options", "expected"),
-    [
-        ("test-name", {}, "test_name"),
-        ("my-var-name", {}, "my_var_name"),
-        ("test.name", {"sep": "."}, "test_name"),
-        ("test|name", {"sep": "|"}, "test_name"),
-        ("test name", {"sep": " "}, "test_name"),
-        ("testname", {}, "testname"),
-        ("test_name", {}, "test_name"),
-        ("a-b-c-d", {}, "a_b_c_d"),
-        ("x.y.z", {"sep": "."}, "x_y_z"),
-        ("", {}, ""),
-    ],
-)
-def test_replace_separator(text, options, expected):
-    assert replace_with_underscores(text, **options) == expected

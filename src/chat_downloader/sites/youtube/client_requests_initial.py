@@ -223,7 +223,7 @@ def _get_initial_info(  # noqa: C901 — HTTP status-code dispatch + retry loop 
                 raise ParsingError(msg)
 
             cfg = regex_search(html, _YT_CFG_RE)
-            ytcfg = cast("JSONDict", try_parse_json(cfg, {}))
+            ytcfg = cast("JSONDict", try_parse_json(cfg or "", {}))
             charge_actions(ytcfg)
             player_response_info = script_parser.assignment(
                 _YT_INITIAL_PLAYER_RESPONSE_RE

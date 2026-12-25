@@ -10,7 +10,6 @@ from chat_downloader.sites.models import Image
 from chat_downloader.sites.twitch.constants import BADGE_KEYS
 from chat_downloader.utils.conversion_utils import int_or_none
 from chat_downloader.utils.dict_utils import multi_get
-from chat_downloader.utils.string_utils import replace_with_underscores
 
 if TYPE_CHECKING:
     from chat_downloader.sites.twitch.types import BadgeSet
@@ -24,7 +23,7 @@ def _parse_badge_info(
 ) -> dict[str, Any]:
     """Parse badge information and retrieve badge metadata."""
     new_badge: dict[str, Any] = {
-        "name": replace_with_underscores(name),
+        "name": name.replace("-", "_"),
         "version": int_or_none(version, version),
     }
 

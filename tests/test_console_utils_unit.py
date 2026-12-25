@@ -257,18 +257,7 @@ def test_write_to_windows_console_handles_bmp_and_nonbmp(monkeypatch) -> None:
     ]
 
 
-def test_write_to_windows_console_raises_when_skip_errors_disabled(
-    monkeypatch,
-) -> None:
-    _install_fake_ctypes(monkeypatch, {"WriteConsoleW": lambda *_args: 0})
-
-    with pytest.raises(OSError, match="Failed to write string"):
-        console_utils._write_to_windows_console(7, "hello", skip_errors=False)
-
-
-def test_write_to_windows_console_retries_when_skip_errors_enabled(
-    monkeypatch,
-) -> None:
+def test_write_to_windows_console_retries_a_failed_write(monkeypatch) -> None:
     calls = []
 
     def write_console(handle, text, count, written, _reserved) -> int:
@@ -280,7 +269,7 @@ def test_write_to_windows_console_retries_when_skip_errors_enabled(
 
     _install_fake_ctypes(monkeypatch, {"WriteConsoleW": write_console})
 
-    assert console_utils._write_to_windows_console(7, "hello", skip_errors=True) is True
+    assert console_utils._write_to_windows_console(7, "hello") is True
     assert calls == [
         (7, "hello", 5),
         (7, "hello", 5),
@@ -361,17 +350,9 @@ def test_windows_write_string_delegates_only_for_valid_console(
     monkeypatch.setattr(
         console_utils,
         "_write_to_windows_console",
-        lambda handle, text, skip_errors=True: (handle, text, skip_errors),
+        lambda handle, text: (handle, text),
     )
-    assert console_utils._windows_write_string(
-        "hello",
-        object(),
-        skip_errors=False,
-    ) == (
-        11,
-        "hello",
-        False,
-    )
+    assert console_utils._windows_write_string("hello", object()) == (11, "hello")
 
 
 def test_windows_console_flushes_buffered_text_before_direct_write(monkeypatch):
@@ -380,8 +361,7 @@ def test_windows_console_flushes_buffered_text_before_direct_write(monkeypatch):
     monkeypatch.setattr(console_utils, "_get_windows_console_handle", lambda _out: 11)
     monkeypatch.setattr(console_utils, "_is_valid_console", lambda _handle: True)
 
-    def write(_handle, text, *, skip_errors):
-        assert skip_errors
+    def write(_handle, text):
         events.append(text)
         return True
 

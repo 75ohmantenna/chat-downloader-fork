@@ -8,25 +8,10 @@ import re
 from typing import Any
 
 
-def regex_search(
-    text: str,
-    pattern: str,
-    group: int = 1,
-    default: Any = None,
-) -> str | Any:
-    """Search ``text`` for ``pattern`` and return the matched group.
-
-    Args:
-        text: String to search.
-        pattern: Regular expression pattern.
-        group: Match group to return.
-        default: Value returned when there is no match.
-
-    Returns:
-        The matched group string, or ``default``.
-    """
+def regex_search(text: str, pattern: str) -> str | None:
+    """Return the first group of the first ``pattern`` match in ``text``."""
     match = re.search(pattern, text)
-    return match.group(group) if match else default
+    return match.group(1) if match else None
 
 
 def get_title_of_webpage(html: str) -> str | None:
@@ -62,11 +47,6 @@ def remove_suffixes(text: str, suffixes: str | list[str] | tuple[str, ...]) -> s
 def camel_case_split(word: str) -> str:
     """Convert a camelCase or PascalCase string to snake_case."""
     return "_".join(re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?=[A-Z]|$)", word)).lower()
-
-
-def replace_with_underscores(text: str, sep: str = "-") -> str:
-    """Replace all occurrences of ``sep`` in ``text`` with underscores."""
-    return text.replace(sep, "_")
 
 
 def contains_any_hint(text: str, hints: tuple[str, ...]) -> bool:
