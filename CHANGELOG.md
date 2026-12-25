@@ -16,6 +16,12 @@ behavior, compatibility, packaging, validation, or contributor workflow.
   accepts `force_discover`. Kick captures do not change because they already
   negotiate each Pusher or Centrifugo connection.
 
+### Contributor workflow
+
+- Replace the 400-line module limit and the per-module `Any` caps with
+  `make module-report`. It compares staged source modules with HEAD and lists
+  size changes, new uses of `Any` and moved ones. It does not fail `make ci`.
+
 ## 2.10.0 — 2026-12-24
 
 ### Features

@@ -410,6 +410,39 @@ scales with the largest JSONL record, not total capture length. Missing or
 nonregular inputs fail; an empty existing capture is valid. Run the separate
 parity auditor to check exact TXT rendering and physical newlines.
 
+### Staged module report
+
+After staging source changes, compare them with HEAD:
+
+```bash
+git add src/chat_downloader/PATH.py
+make module-report
+```
+
+The report covers staged `.py` files under `src/`. It reads the index, so
+unstaged edits and untracked files do not appear. It has three sections:
+
+- **Module size.** Each line shows the old and new line count, including comments
+  and blank lines. A module over 400 lines is marked, with `now` when this change
+  crossed the mark. The last line is the net change over all modules, which stays
+  near zero when code only moves.
+- **New uses of `Any`.** Each entry gives the file, line, enclosing function,
+  class or `module`, the name that has the type, and the type itself. A type
+  without a name of its own is shown as `expression`. Import aliases,
+  `typing.Any` and quoted types all read as `Any`. A changed type counts as new
+  even when it contained `Any` before, so a widened type stays visible. Justify
+  each entry in a comment beside it or in the commit message.
+- **Moved uses of `Any`.** An added use is listed here when the same name and type
+  disappeared elsewhere in the staged change. Common names such as `return` and
+  `cast` can match unrelated code, so check that the entry really moved.
+
+Size and `Any` never change the exit status. Exit `2` means that Git could not
+read the changes or that a module does not parse. The report follows only names
+imported from `typing` or `typing_extensions`. A use that reaches a module through
+an alias defined elsewhere is listed only where that alias is defined.
+
+### Offline suite and static checks
+
 Offline suite:
 
 ```bash

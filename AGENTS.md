@@ -34,6 +34,8 @@ rules, not runtime behavior.
 - Prefer a simpler design when tests through the real callers show the same
   behavior. Protect the behavior in the maintenance decisions, and record why the
   design changed.
+- After staging source changes, read `make module-report`. Module size is advice.
+  Justify each new use of `Any` in a comment beside it or in the commit message.
 - Do not weaken a check without documenting the reason.
 - Version changes must update `CHANGELOG.md`. Its top numbered release heading
   must match `metadata.py::__version__`.
