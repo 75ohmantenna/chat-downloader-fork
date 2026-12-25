@@ -74,8 +74,21 @@ def test_emote_images_preserve_size_theme_identity_and_json_shape(emote_id):
     ]
 
 
+def test_cached_returns_same_object() -> None:
+    """Second call with same emote_id must return the exact same object."""
+    _generate_emote_image_list.cache_clear()
+    first = _generate_emote_image_list("25")
+    second = _generate_emote_image_list("25")
+    assert first is second
+
+
 def test_parse_emotes_empty_string_yields_empty_list() -> None:
     assert _parse_emotes("") == []
+
+
+def test_no_emotes_returns_empty_list() -> None:
+    result = _parse_emotes("no-emote-tag-here")
+    assert result == []
 
 
 def test_parse_emotes_multiple_locations_for_same_emote() -> None:
