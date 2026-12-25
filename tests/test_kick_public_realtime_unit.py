@@ -48,6 +48,7 @@ from chat_downloader.sites.kick.resource_limits import (
 from chat_downloader.sites.kick.websocket_transport import KickPusherTransport
 from chat_downloader.utils.timed_generator import TimedGenerator
 from tests.kick_helpers import (
+    ClockedWebSocket,
     FakeDownloader,
     FakeKickSession,
     FakeResponse,
@@ -534,8 +535,8 @@ def test_anonymous_http_cleanup_is_idempotent_and_cannot_mask_failure(owner):
             client.metadata("slug")
 
 
-def centrifugo(frames=()):
-    ws = FakeWebSocket(list(frames))
+def centrifugo(frames=(), *, ws=None):
+    ws = ws or FakeWebSocket(list(frames))
     client = SimpleNamespace(connection_token=MagicMock(return_value="secret-token"))
     transport = KickCentrifugoTransport(
         client=client,
@@ -584,7 +585,10 @@ def test_centrifugo_refreshes_anonymous_lease_without_login(monkeypatch):
         [
             json.dumps({"id": 1, "connect": {"expires": True, "ttl": 10}}),
             TimeoutError(),
+            TimeoutError(),
             json.dumps({"id": 2, "refresh": {"expires": True, "ttl": 20}}),
+            TimeoutError(),
+            TimeoutError(),
         ]
     )
     assert transport.recv()["event"] == PUSHER_CONNECTION_ESTABLISHED
@@ -594,8 +598,22 @@ def test_centrifugo_refreshes_anonymous_lease_without_login(monkeypatch):
     assert transport.recv() is None
     assert "refresh" in json.loads(ws.sent[-1])
     assert client.connection_token.call_count == 2
+    # The reply is still pending, so another poll must not renew again.
     assert transport.recv() is None
-    assert transport._refresh_at > now[0]
+    assert len(ws.sent) == 2
+    assert transport.recv() is None
+    # The new lease of 20 seconds is due for renewal after 16.
+    now[0] = 124.0
+    assert transport.recv() is None
+    assert len(ws.sent) == 2
+    now[0] = 125.0
+    assert transport.recv() is None
+    assert [list(json.loads(command)) for command in ws.sent] == [
+        ["id", "connect"],
+        ["id", "refresh"],
+        ["id", "refresh"],
+    ]
+    assert client.connection_token.call_count == 3
 
 
 @pytest.mark.parametrize(
@@ -703,6 +721,33 @@ def test_centrifugo_times_out_stalled_protocol(deadline):
         transport._commands[1] = ("connect", "", 0)
     with pytest.raises(ConnectionError, match="timed out"):
         transport.recv()
+
+
+@pytest.mark.parametrize(
+    ("pings", "expires_at"), [([], 135), ([125, 150], 185)], ids=["reply", "batches"]
+)
+def test_centrifugo_heartbeat_deadline_follows_each_batch(
+    monkeypatch, pings, expires_at
+):
+    """A 25-second ping interval allows 35 seconds of silence."""
+    ws = ClockedWebSocket(
+        monkeypatch,
+        [
+            (100, json.dumps({"id": 1, "connect": {"ping": 25}})),
+            *((seconds, "{}") for seconds in pings),
+            (expires_at - 1, TimeoutError()),
+            (expires_at, TimeoutError()),
+            (expires_at + 1, OSError("missed the deadline")),
+        ],
+    )
+    transport, _ws, _client = centrifugo(ws=ws)
+    assert ws.read(transport) == (
+        [
+            (100, PUSHER_CONNECTION_ESTABLISHED),
+            *((seconds, PUSHER_PING) for seconds in pings),
+        ],
+        (expires_at, "Kick realtime heartbeat or acknowledgement timed out."),
+    )
 
 
 @pytest.mark.parametrize("message_type", sorted(PUBLIC_MESSAGE_TYPES))

@@ -8,11 +8,16 @@ import json
 import threading
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 from chat_downloader.models import ChatRequest
-from chat_downloader.sites.kick import live_service
+from chat_downloader.sites.kick import (
+    centrifugo_transport,
+    live_service,
+    websocket_transport,
+)
 from chat_downloader.sites.retry import retry as _perform_retry
 from chat_downloader.utils.timed_generator import TimedGenerator
 
@@ -230,6 +235,32 @@ class FakeWebSocket:
         if self._close_error is not None:
             raise self._close_error
         self.closed = True
+
+
+class ClockedWebSocket(FakeWebSocket):
+    """Move a fake transport clock to the scripted time of each receive."""
+
+    def __init__(self, monkeypatch, receives):
+        self._times = [seconds for seconds, _result in receives]
+        super().__init__([result for _seconds, result in receives])
+        self.now = self._times[0]
+        clock = SimpleNamespace(monotonic=lambda: self.now)
+        for module in (centrifugo_transport, websocket_transport):
+            monkeypatch.setattr(module, "time", clock)
+
+    def recv(self):
+        self.now = self._times.pop(0)
+        return super().recv()
+
+    def read(self, transport):
+        """Return each frame's time and event, and when and why reading ended."""
+        frames = []
+        try:
+            for frame in websocket_transport.read_frames(transport):
+                frames.append((self.now, frame["event"]))  # noqa: PERF401 — iteration raises
+        except ConnectionError as error:
+            return frames, (self.now, str(error))
+        raise AssertionError("read_frames returned without an error.")
 
 
 class FakeTransport:

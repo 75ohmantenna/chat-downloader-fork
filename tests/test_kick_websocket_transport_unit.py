@@ -22,7 +22,7 @@ from chat_downloader.sites.kick.websocket_transport import (
     KickPusherTransport,
     read_frames,
 )
-from tests.kick_helpers import FakeWebSocket
+from tests.kick_helpers import ClockedWebSocket, FakeWebSocket
 
 
 def _connected(ws, **kwargs):
@@ -268,3 +268,19 @@ def test_idle_watchdog_reconnects_after_repeated_timeouts():
         pytest.raises(ConnectionError, match="became idle"),
     ):
         next(read_frames(transport))
+
+
+def test_received_frame_restarts_the_idle_watchdog(monkeypatch):
+    ws = ClockedWebSocket(
+        monkeypatch,
+        [
+            (0, TimeoutError()),
+            (170, json.dumps({"event": "Example"})),
+            (349, TimeoutError()),
+            (350, TimeoutError()),
+        ],
+    )
+    assert ws.read(_connected(ws)) == (
+        [(170, "Example")],
+        (350, "Kick WebSocket connection became idle."),
+    )
