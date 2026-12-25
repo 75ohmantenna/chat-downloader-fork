@@ -5,9 +5,9 @@
 from __future__ import annotations
 
 from functools import cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from chat_downloader.sites.common import get_mapped_keys
+from chat_downloader.sites.remap import Remapper
 from chat_downloader.utils.json_types import get_dict, get_list, get_str
 
 if TYPE_CHECKING:
@@ -218,6 +218,14 @@ def find_unexpected_vod_edge_paths(edge: JSONDict) -> list[str]:
     return sorted(unexpected)
 
 
+def _get_mapped_keys(remapping: dict[str, Any]) -> set[Any]:
+    """Return the destination keys of plain strings and ``Remapper`` entries."""
+    return {
+        entry.new_key if isinstance(entry, Remapper) else entry
+        for entry in remapping.values()
+    }
+
+
 @cache
 def build_known_comment_keys() -> set[str]:
     """Build set of known comment keys."""
@@ -240,7 +248,7 @@ def build_known_comment_keys() -> set[str]:
         "emotes",
     }
     known_keys.update(
-        get_mapped_keys(
+        _get_mapped_keys(
             {**comment_remapping, **message_param_remapping},
         ),
     )
@@ -268,6 +276,6 @@ def build_known_irc_keys() -> set[str]:
         "shared_chat_effective_source_channel_id",
         "shared_chat_is_cross_channel",
     }
-    known_keys.update(get_mapped_keys(irc_remapping))
+    known_keys.update(_get_mapped_keys(irc_remapping))
     known_keys.update(OPTIONAL_TWITCH_PASSTHROUGH_KEYS)
     return known_keys

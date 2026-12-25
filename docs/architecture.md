@@ -403,7 +403,6 @@ parsing subpackages. The Kick table lists individual parsers.
 | Module | Purpose |
 |--------|---------|
 | `base.py` | `BaseChatDownloader` shared base class: URL matching, session setup, cookie handling, and provider selection of replay checkpoint keys and console state |
-| `common.py` | Stateless mapped-key discovery for site remapping tables |
 | `session.py` | `ChatDownloaderSession`: cohesive HTTP adapter, timeout, proxy, header/profile, cookie, and close ownership |
 | `cookie_file.py` | UTF-8 Netscape cookie-file parsing with fixed errors for malformed content |
 | `http_policy.py` | Provider-neutral Requests adapters and response consumption with decoded-body byte limits, completion deadlines, and cooperative read cancellation |
@@ -499,7 +498,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `replay_service.py`, `_replay_vod_loop.py`, `replay_transport.py` | VOD/clip replay pagination and transport |
 | `types.py` | Typed Twitch support containers |
 | `url_generation.py` | Twitch URL builders |
-| `validation_keys.py` | Known IRC and replay comment keys and checks for unexpected fields in raw replay edges |
+| `validation_keys.py` | Known IRC and replay comment keys, including the destinations in the remapping tables, and checks for unexpected fields in raw replay edges |
 
 ### `sites/kick/`
 

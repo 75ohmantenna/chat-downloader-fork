@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from chat_downloader.sites.remap import Remapper
 from chat_downloader.sites.twitch.constants import (
     MESSAGE_GROUPS,
     MESSAGE_TYPE_REMAPPING,
@@ -28,7 +29,10 @@ from chat_downloader.sites.twitch.parsing.tag_decoding import (
 )
 from chat_downloader.sites.twitch.remappings import build_comment_remapping
 from chat_downloader.sites.twitch.types import BadgeSet
-from chat_downloader.sites.twitch.validation_keys import build_known_irc_keys
+from chat_downloader.sites.twitch.validation_keys import (
+    build_known_comment_keys,
+    build_known_irc_keys,
+)
 from tests.twitch_third_helpers import (
     badge_record,
     gql_comment,
@@ -85,6 +89,23 @@ def test_message_type_mapping_and_group(raw_type, message_type, group) -> None:
 
 def test_social_sharing_badge_level_is_known() -> None:
     assert "current_badge_level" in build_known_irc_keys()
+
+
+@pytest.mark.parametrize(
+    ("build_known_keys", "string_destination", "remapper_destination"),
+    [
+        (build_known_comment_keys, "raider_name", "number_of_raiders"),
+        (build_known_irc_keys, "target_message_id", "ban_duration"),
+    ],
+    ids=["comment", "irc"],
+)
+def test_known_keys_include_string_and_remapper_destinations(
+    build_known_keys, string_destination, remapper_destination
+):
+    known_keys = build_known_keys()
+    assert {string_destination, remapper_destination} <= known_keys
+    # An unconverted Remapper would leave its own object in the set.
+    assert not any(isinstance(key, Remapper) for key in known_keys)
 
 
 @pytest.mark.parametrize(
