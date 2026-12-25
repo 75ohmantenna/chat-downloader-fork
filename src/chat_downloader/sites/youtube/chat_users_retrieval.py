@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
     from chat_downloader.models import ChatRequest
 
-    from ._protocols import YouTubeDownloaderProto
+    from ._protocols import UserVideoArgs, YouTubeDownloaderProto
 
 
 def _copy_chat_metadata(chat_item: Chat, chat: Any) -> None:
@@ -67,7 +67,7 @@ class YouTubeChatUsersRetrievalMixin:
 
     def _get_chat_by_user_args(
         self,
-        user_video_args: dict[str, str],
+        user_video_args: UserVideoArgs,
         params: ChatRequest | dict[str, object],
     ) -> Chat:
         """Get chat by user arguments."""
@@ -92,7 +92,7 @@ class YouTubeChatUsersRetrievalMixin:
 
     def _get_chat_messages_by_user_args(
         self,
-        user_video_args: dict[str, str],
+        user_video_args: UserVideoArgs,
         chat_item: Chat,
         params: ChatRequest,
     ) -> Iterator[Any]:

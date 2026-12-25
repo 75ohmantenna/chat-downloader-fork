@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
 from contextlib import closing
 from copy import deepcopy
+from unittest.mock import Mock
 
 import pytest
+import requests
 
+from chat_downloader import ChatDownloader
 from chat_downloader.errors import VideoUnavailable, VideoUnplayable
 from chat_downloader.models import ChatRequest
 from chat_downloader.sites.models import Chat
@@ -14,6 +18,7 @@ from chat_downloader.sites.youtube.chat_users_router import (
     YouTubeChatUsersRouterMixin,
 )
 from chat_downloader.sites.youtube.extractor import YouTubeChatDownloader
+from tests.youtube_third_helpers import http_response, wrap
 
 
 class _Router(YouTubeChatUsersRouterMixin):
@@ -189,6 +194,61 @@ def test_user_chat_params_compose_with_lazy_retrieval(monkeypatch, method, key, 
             assert params == before
         finally:
             chat.chat.close()
+
+
+@pytest.mark.parametrize(
+    "route", ["channel/UC0000000000000000000000", "user/fixture", "c/fixture"]
+)
+def test_facade_channel_routes_search_the_streams_tab_lazily(monkeypatch, route):
+    url = f"https://www.youtube.com/{route}"
+    message = {"message_type": "text_message", "message": "fixture"}
+    videos = [
+        {
+            "videoId": video_id,
+            "title": {"simpleText": video_id},
+            "thumbnailOverlays": [
+                {"thumbnailOverlayTimeStatusRenderer": {"style": style}}
+            ],
+        }
+        for video_id, style in (("finished-01", "DEFAULT"), ("streaming-1", "LIVE"))
+    ]
+    items = [wrap("richItemRenderer.content.videoRenderer", video) for video in videos]
+    tab = {
+        "selected": True,
+        "title": "Live",
+        "content": wrap("richGridRenderer.contents", items),
+    }
+    page = wrap("contents.twoColumnBrowseResultsRenderer.tabs", [{"tabRenderer": tab}])
+    html = (
+        f"<script>var ytInitialData = {json.dumps(page)};</script>"
+        '<script>ytcfg.set({"INNERTUBE_API_KEY": "key"});</script>'
+    )
+    fetched = []
+    selected = []
+
+    def fetch(_session, method, address, **_kwargs):
+        fetched.append((method, address))
+        assert fetched == [("GET", f"{url}/streams")]
+        return http_response(text=html)
+
+    def retrieve(_site, video_id, _params):
+        selected.append(video_id)
+        return Chat(iter([message]), id=video_id, title="resolved", status="live")
+
+    monkeypatch.setattr(requests.Session, "request", fetch)
+    monkeypatch.setattr(YouTubeChatDownloader, "get_chat_by_video_id", retrieve)
+    monkeypatch.setattr(
+        "chat_downloader.utils.timed_generator.polling_sleep",
+        Mock(side_effect=AssertionError("unexpected poll")),
+    )
+
+    with closing(ChatDownloader(proxy="")) as downloader:
+        with downloader.get_chat(url) as chat:
+            assert fetched == []
+            assert next(chat) == message
+            assert chat.id == "streaming-1"
+        assert fetched == [("GET", f"{url}/streams")]
+        assert selected == ["streaming-1"]
 
 
 @pytest.mark.parametrize("params", [{"unknown": True}, {"max_attempts": 0}])

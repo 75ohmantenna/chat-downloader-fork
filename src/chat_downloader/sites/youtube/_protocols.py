@@ -9,7 +9,7 @@ helper functions depend on, avoiding circular imports with the concrete
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -19,6 +19,12 @@ if TYPE_CHECKING:
     from chat_downloader.models import ChatRequest
     from chat_downloader.sites.models import Chat
 
+    from .extractor import YouTubeChatDownloader
+
+    type UserVideoArgs = dict[
+        Literal["channel_id", "user_id", "custom_username", "handle"], str
+    ]
+
 
 class YouTubeDownloaderProto(Protocol):
     """Downloader operations used by YouTube helpers and mixins.
@@ -26,9 +32,14 @@ class YouTubeDownloaderProto(Protocol):
     Video bootstrap checks for optional ``_has_auth_cookies`` separately.
     """
 
-    session: requests.Session
-    _auto_profile_fallback: bool
-    _request_profile: str | None
+    @property
+    def session(self) -> requests.Session: ...
+
+    @property
+    def _auto_profile_fallback(self) -> bool: ...
+
+    @property
+    def _request_profile(self) -> str | None: ...
 
     def apply_request_profile(self, profile_name: str) -> bool: ...
 
@@ -60,7 +71,7 @@ class YouTubeDownloaderProto(Protocol):
 
     def _get_chat_by_user_args(
         self,
-        user_video_args: dict[str, str],
+        user_video_args: UserVideoArgs,
         params: ChatRequest | dict[str, Any],
     ) -> Chat: ...
 
@@ -70,8 +81,21 @@ class YouTubeDownloaderProto(Protocol):
         params: ChatRequest | dict[str, Any] | None = ...,
     ) -> Iterator[dict[str, Any]]: ...
 
-    def get_user_videos(self, **kwargs: Any) -> Iterator[dict[str, Any]]: ...
+    def get_user_videos(
+        self,
+        channel_id: str | None = None,
+        user_id: str | None = None,
+        custom_username: str | None = None,
+        handle: str | None = None,
+        video_type: str = "videos",
+        params: ChatRequest | dict[str, Any] | None = None,
+    ) -> Iterator[dict[str, Any]]: ...
 
     def get_chat_by_video_id(
         self, video_id: str, params: ChatRequest | dict[str, Any]
     ) -> Chat: ...
+
+
+if TYPE_CHECKING:
+    # ty checks here that the assembled downloader satisfies the protocol.
+    _conformance: type[YouTubeDownloaderProto] = YouTubeChatDownloader
