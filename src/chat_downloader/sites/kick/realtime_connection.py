@@ -4,10 +4,8 @@
 
 from __future__ import annotations
 
-from contextlib import suppress
 from dataclasses import dataclass
-from time import monotonic
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -16,14 +14,10 @@ from requests.exceptions import RequestException
 from chat_downloader.debugging import logger
 from chat_downloader.utils.json_types import get_dict, get_list, get_str
 
-from .api_client import (
-    _classify_response,
-    _decode_json,
-    _is_safe_bearer_token,
-)
+from .anonymous_client import AnonymousKickClient
+from .api_client import _is_safe_bearer_token
 from .constants import is_numeric_id
 from .errors import KickError, KickServerError
-from .http_response import fetch_bounded_response
 from .http_session import create_kick_session
 
 if TYPE_CHECKING:
@@ -96,8 +90,11 @@ def parse_connection(payload: JSONDict) -> RealtimeConnection:
     raise KickError(msg)
 
 
-class KickRealtimeClient:
+class KickRealtimeClient(AnonymousKickClient):
     """Own an isolated, login-free HTTP session and anonymous client identity."""
+
+    _origin: ClassVar[str] = "web"
+    _context: ClassVar[str] = "realtime"
 
     def __init__(
         self,
@@ -108,49 +105,26 @@ class KickRealtimeClient:
         session: _KickSession | None = None,
     ) -> None:
         """Create a login-free origin-isolated session with a fresh client ID."""
-        self._session = session or create_kick_session(
-            proxy=proxy,
-            extra_headers={"Origin": "https://kick.com", "x-app-platform": "web"},
-            trust_env=trust_env,
+        super().__init__(
+            session
+            or create_kick_session(
+                proxy=proxy,
+                extra_headers={"Origin": "https://kick.com", "x-app-platform": "web"},
+                trust_env=trust_env,
+            ),
+            timeout,
         )
-        self._timeout = timeout
         self.client_id = str(uuid4())
-        self._closed = False
 
     def _post(self, path: str, body: JSONDict) -> JSONDict:
-        if self._closed:
-            msg = "KickRealtimeClient is closed."
-            raise RuntimeError(msg)
-        started = monotonic()
-        status = "transport_error"
         resource = (
             "realtime_auth" if path == "/auth/connection" else "realtime_connection"
         )
         try:
-            response, body_error = fetch_bounded_response(
-                self._session,
-                "POST",
-                _BASE + path,
-                {"json": body, "timeout": self._timeout, "allow_redirects": False},
-            )
-            status = str(response.status_code)
+            data = self._fetch("POST", _BASE + path, {"json": body}, resource=resource)
         except (RequestException, OSError) as error:
             msg = "Kick anonymous realtime request failed."
             raise ConnectionError(msg) from error
-        finally:
-            logger.debug(
-                "Kick HTTP resource=%s origin=web status=%s elapsed=%.3fs",
-                resource,
-                status,
-                monotonic() - started,
-            )
-        _classify_response(
-            response,
-            context="realtime",
-            resource="realtime",
-            body_error=body_error,
-        )
-        data = _decode_json(response, context="realtime", resource="realtime")
         if not isinstance(data, dict):
             msg = "Kick realtime response was not an object."
             raise KickServerError(msg)
@@ -197,10 +171,3 @@ class KickRealtimeClient:
             msg = "Kick supplied an invalid anonymous connection token."
             raise KickServerError(msg)
         return token
-
-    def close(self) -> None:
-        """Release the owned session exactly once."""
-        if not self._closed:
-            self._closed = True
-            with suppress(OSError, RuntimeError):
-                self._session.close()

@@ -520,6 +520,7 @@ parsing subpackages. The Kick table lists individual parsers.
 | `history.py` | Bounded startup and reconnect history with ID deduplication, plus reverse cursor construction, page validation and retries shared with replay |
 | `request_retry.py` | Shared transient-request retry policy for Kick services |
 | `api_client.py` | Downloader-owned, origin-scoped sessions and unified status/challenge/JSON policy for Kick channel, history, VOD, and web/mobile clip endpoints |
+| `anonymous_client.py` | Session ownership, redirect refusal, content-free request logging and response policy for the login-free snapshot and negotiation clients |
 | `http_session.py` | Dedicated curl-cffi/cloudscraper/requests session construction and narrow transport Protocol |
 | `pusher_discovery.py` | Default-first Pusher application-key selection, rejected-key refresh, cache ownership, and WebSocket URL construction |
 | `websocket_transport.py` | Structural live-feed lifecycle, shared secure socket IO, and legacy Pusher framing; injectable for testing |

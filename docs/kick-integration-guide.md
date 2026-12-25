@@ -228,6 +228,8 @@ the edges of the window.
   A connection must return HTTP 101 from the selected endpoint. The connector
   rejects handshake redirects.
 
+- `anonymous_client.py`: base of the negotiation and snapshot clients. It owns
+  their login-free session, refuses redirects and logs outcomes without URLs.
 - `realtime_connection.py`: isolated anonymous negotiation and token requests.
 - `centrifugo_transport.py`: public protocol replies, publications, and lease renewal.
 - `public_transport.py`: independent connections, bounded queues, feed acknowledgements,

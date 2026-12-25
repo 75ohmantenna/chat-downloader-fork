@@ -4,10 +4,9 @@
 
 from __future__ import annotations
 
-from contextlib import suppress
 from threading import Lock
 from time import monotonic
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from requests.exceptions import RequestException
 
@@ -19,9 +18,8 @@ from chat_downloader.utils.retrieval_policy import (
     observe_live,
 )
 
-from .api_client import _classify_response, _decode_json
+from .anonymous_client import AnonymousKickClient
 from .errors import KickError, KickServerError
-from .http_response import fetch_bounded_response
 from .http_session import create_kick_session
 
 if TYPE_CHECKING:
@@ -68,8 +66,11 @@ class PublicSnapshotRetry:
             self.viewers_at = max(self.viewers_at, retry_at)
 
 
-class KickPublicState:
+class KickPublicState(AnonymousKickClient):
     """Own anonymous GETs for information that the website periodically polls."""
+
+    _origin: ClassVar[str] = "public"
+    _context: ClassVar[str] = "public state"
 
     def __init__(
         self,
@@ -81,9 +82,9 @@ class KickPublicState:
         snapshot_retry: PublicSnapshotRetry | None = None,
     ) -> None:
         """Create an isolated public snapshot session."""
-        self._session = session or create_kick_session(proxy=proxy, trust_env=trust_env)
-        self._timeout = timeout
-        self._closed = False
+        super().__init__(
+            session or create_kick_session(proxy=proxy, trust_env=trust_env), timeout
+        )
         self._channel: JSONDict = {}
         self._last_metadata: JSONDict | None = None
         self._last_viewers: tuple[JSONList, bool] | None = None
@@ -102,41 +103,13 @@ class KickPublicState:
             return monotonic() + error.retry_after
         return 0.0
 
-    def _get(
-        self, url: str, *, resource: str, params: dict[str, str] | None = None
-    ) -> object:
-        if self._closed:
-            msg = "KickPublicState is closed."
-            raise RuntimeError(msg)
-        started = monotonic()
-        status = "transport_error"
-        try:
-            response, body_error = fetch_bounded_response(
-                self._session,
-                "GET",
-                url,
-                {"params": params, "timeout": self._timeout, "allow_redirects": False},
-            )
-            status = str(response.status_code)
-        finally:
-            logger.debug(
-                "Kick HTTP resource=%s origin=public status=%s elapsed=%.3fs",
-                resource,
-                status,
-                monotonic() - started,
-            )
-        _classify_response(
-            response,
-            context="public state",
-            resource="realtime",
-            body_error=body_error,
-        )
-        return _decode_json(response, context="public state", resource="realtime")
-
     def metadata(self, username: str) -> JSONDict:
         """Fetch the public channel snapshot without account credentials."""
-        payload = self._get(
-            f"https://kick.com/api/v2/channels/{username}", resource="channel"
+        payload = self._fetch(
+            "GET",
+            f"https://kick.com/api/v2/channels/{username}",
+            {"params": None},
+            resource="channel",
         )
         if not isinstance(payload, dict):
             msg = "Kick public metadata was not an object."
@@ -148,10 +121,11 @@ class KickPublicState:
         livestream_id = get_int(get_dict(channel, "livestream"), "id")
         if livestream_id < 1:
             return []
-        payload = self._get(
+        payload = self._fetch(
+            "GET",
             "https://kick.com/current-viewers",
+            {"params": {"ids[]": str(livestream_id)}},
             resource="viewers",
-            params={"ids[]": str(livestream_id)},
         )
         if not isinstance(payload, list):
             msg = "Kick viewer counts were not an array."
@@ -262,10 +236,3 @@ class KickPublicState:
             record_diagnostic("public_state_poll_failure_count")
             logger.debug("Kick public viewer poll failed (%s).", type(error).__name__)
             return None
-
-    def close(self) -> None:
-        """Close the isolated session on its request-owning thread."""
-        if not self._closed:
-            self._closed = True
-            with suppress(OSError, RuntimeError):
-                self._session.close()

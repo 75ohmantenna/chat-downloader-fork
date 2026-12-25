@@ -10,7 +10,11 @@ import pytest
 from requests.exceptions import RequestException
 
 from chat_downloader.debugging import logger
-from chat_downloader.sites.kick import public_state, realtime_connection
+from chat_downloader.sites.kick import (
+    anonymous_client,
+    public_state,
+    realtime_connection,
+)
 from chat_downloader.sites.kick.errors import KickServerError
 from tests.kick_helpers import FakeResponse
 
@@ -22,7 +26,6 @@ def test_public_http_status_and_duration_are_logged_without_secrets(
 ):
     session = MagicMock()
     if endpoint in {"metadata", "viewers"}:
-        module = public_state
         client = public_state.KickPublicState(session=session)
         request = session.get
         origin = "public"
@@ -34,7 +37,6 @@ def test_public_http_status_and_duration_are_logged_without_secrets(
                 return client.metadata("PRIVATE_CHANNEL")
             return client.viewers({"livestream": {"id": 123}})
     else:
-        module = realtime_connection
         client = realtime_connection.KickRealtimeClient(session=session)
         request = session.post
         origin = "web"
@@ -60,7 +62,7 @@ def test_public_http_status_and_duration_are_logged_without_secrets(
             else lambda: client.negotiate("123" if endpoint == "chat" else None)
         )
     ticks = iter([10.0, 10.25])
-    monkeypatch.setattr(module, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(anonymous_client, "monotonic", lambda: next(ticks))
     caplog.set_level("DEBUG", logger=logger.name)
     if outcome in {"network", "os"}:
         request.side_effect = (
