@@ -640,6 +640,11 @@ def capture_debug_sample(
             _finish_debug_samples(sample_dir, reservations, succeeded=published)
 
 
+def sampling_enabled(env_name: str) -> bool:
+    """Return whether the operator turned on the sampling that ``env_name`` names."""
+    return os.environ.get(env_name, "").strip().lower() in _TRUTHY_ENV_VALUES
+
+
 class BoundedSampleCapture:
     """Bind explicit env opt-in to per-label, per-run attempt quotas.
 
@@ -648,9 +653,7 @@ class BoundedSampleCapture:
 
     def __init__(self, env_name: str, limit: int) -> None:
         """Resolve the opt-in once for this run."""
-        self.enabled = (
-            os.environ.get(env_name, "").strip().lower() in _TRUTHY_ENV_VALUES
-        )
+        self.enabled = sampling_enabled(env_name)
         self._limit = limit
         self._attempts: dict[str, int] = {}
 
@@ -674,5 +677,6 @@ __all__ = [
     "BoundedSampleCapture",
     "capture_debug_sample",
     "render_for_log",
+    "sampling_enabled",
     "sanitize_for_log",
 ]

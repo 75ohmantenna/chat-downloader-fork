@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 from contextlib import contextmanager
 from time import monotonic
@@ -15,6 +14,7 @@ from chat_downloader.debugging import log
 from chat_downloader.redaction import (
     IrcDebugFrame,
     capture_debug_sample,
+    sampling_enabled,
     sanitize_for_log,
 )
 from chat_downloader.sites._manifest_fields import ManifestFields
@@ -44,7 +44,6 @@ _KNOWN_NORMALIZED_MESSAGE_TYPES = frozenset(
     for message_types in MESSAGE_GROUPS.values()
     for message_type in message_types
 )
-_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
 _CONTROL_FRAME_PREFIX_LIMIT = 128
 _BENIGN_NUMERIC_COMMANDS = frozenset(
     {
@@ -310,10 +309,7 @@ class _EventDiverseIrcFrameCapture:
     """Limit event-key samples and text-shape attempts across reconnects."""
 
     def __init__(self) -> None:
-        self._enabled = (
-            os.environ.get(_EVENT_FRAME_CAPTURE_ENV, "").strip().lower()
-            in _TRUTHY_ENV_VALUES
-        )
+        self._enabled = sampling_enabled(_EVENT_FRAME_CAPTURE_ENV)
         self._captured_event_keys: set[str] = set()
         self._event_key_attempts: dict[str, int] = {}
         self._shape_attempts = {"emotes": 0, "in-reply-to": 0}
