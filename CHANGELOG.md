@@ -8,6 +8,11 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ## Unreleased
 
+## 2.10.1 — 2026-12-27
+
+If you're upgrading from 2.9.1, see the 2.10.0 entry below for the new
+optional MCP server and its installation guide.
+
 ### Fixes
 
 - Finish the current chat line on stdout when the CLI receives Ctrl-C or
@@ -22,6 +27,9 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Compatibility
 
+- Before upgrading, finish any replay that uses `--resume` with the version
+  that created its checkpoint. The checkpoint fingerprint includes the
+  package version.
 - Raise the minimum MCP Python SDK version for the optional `[mcp]` extra
   from 2.0.0 to 2.2.0. The base installation still needs no MCP SDK.
 - Remove the unused `chat_downloader.sites.kick.pusher_discovery` module with its

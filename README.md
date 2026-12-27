@@ -54,13 +54,13 @@ The commands below install the tagged release without the optional
 [MCP server](#mcp-server).
 
 ```bash
-uv tool install git+https://github.com/75ohmantenna/chat-downloader-fork.git@v2.10.0
+uv tool install git+https://github.com/75ohmantenna/chat-downloader-fork.git@v2.10.1
 ```
 
 Or with pipx:
 
 ```bash
-pipx install git+https://github.com/75ohmantenna/chat-downloader-fork.git@v2.10.0
+pipx install git+https://github.com/75ohmantenna/chat-downloader-fork.git@v2.10.1
 ```
 
 ## Updating
@@ -69,13 +69,13 @@ Use the same tool that owns the existing installation. For an installation
 managed by `uv`:
 
 ```bash
-uv tool install --force git+https://github.com/75ohmantenna/chat-downloader-fork.git@v2.10.0
+uv tool install --force git+https://github.com/75ohmantenna/chat-downloader-fork.git@v2.10.1
 ```
 
 For an installation managed by pipx:
 
 ```bash
-pipx install --force git+https://github.com/75ohmantenna/chat-downloader-fork.git@v2.10.0
+pipx install --force git+https://github.com/75ohmantenna/chat-downloader-fork.git@v2.10.1
 ```
 
 **Verify the installed command:**
@@ -116,8 +116,8 @@ the server on your computer and talks to it over standard input and output.
 The server needs Linux, including WSL 2 on Windows, and the optional `[mcp]` extra.
 The `chat_downloader` command needs neither.
 
-In the commands below, `<tag>` is a placeholder. Replace it with a release tag that
-includes the extra. The first one is v2.10.0.
+Replace `<tag>` in the commands below with a release tag that includes the
+extra, such as `v2.10.1`.
 
 ```bash
 uv tool install 'chat-downloader[mcp] @ git+https://github.com/75ohmantenna/chat-downloader-fork.git@<tag>'
