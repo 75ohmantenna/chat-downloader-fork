@@ -536,7 +536,7 @@ in an environment of their own:
   trap 'rm -r "$directory"' EXIT
   export UV_PROJECT_ENVIRONMENT="$directory/venv"
   uv sync --locked
-  uv pip install --python "$UV_PROJECT_ENVIRONMENT" 'mcp==2.0.0'
+  uv pip install --python "$UV_PROJECT_ENVIRONMENT" 'mcp==2.2.0'
   "$UV_PROJECT_ENVIRONMENT/bin/python" -m pytest -q tests/test_mcp_*_unit.py
 )
 ```

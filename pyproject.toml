@@ -40,12 +40,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-mcp = ["mcp>=2.0.0,<3"]
+mcp = ["mcp>=2.2.0,<3"]
 
 [dependency-groups]
 dev = [
     # Keep equal to the mcp extra, which the tests and ty need.
-    "mcp>=2.0.0,<3",
+    "mcp>=2.2.0,<3",
     "codespell>=2.4,<3.0",
     "ruff>=0.15,<1.0",
     "ty>=1.2,<2.0",

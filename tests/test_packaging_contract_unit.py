@@ -31,7 +31,7 @@ def test_the_base_installation_does_not_need_the_mcp_sdk() -> None:
 
 
 def test_the_extra_and_the_development_environment_use_one_sdk_range() -> None:
-    assert PROJECT["optional-dependencies"] == {"mcp": ["mcp>=2.0.0,<3"]}
+    assert PROJECT["optional-dependencies"] == {"mcp": ["mcp>=2.2.0,<3"]}
     development = PYPROJECT["dependency-groups"]["dev"]
     assert PROJECT["optional-dependencies"]["mcp"][0] in development
 

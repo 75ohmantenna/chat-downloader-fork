@@ -18,6 +18,8 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Compatibility
 
+- Raise the minimum MCP Python SDK version for the optional `[mcp]` extra
+  from 2.0.0 to 2.2.0. The base installation still needs no MCP SDK.
 - Remove the unused `chat_downloader.sites.kick.pusher_discovery` module with its
   compiled Pusher key and homepage scan. `KickPusherTransport` now requires
   `url` and no longer accepts `pusher_http_client`, and `connect()` no longer

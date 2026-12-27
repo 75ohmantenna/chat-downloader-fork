@@ -24,7 +24,8 @@ status 1 and says so. The `chat_downloader` command works there as before.
 ## Install
 
 `<tag>` in these commands is a placeholder. Replace it with a release tag that
-includes the extra. The first one is v2.10.0.
+includes the extra. The first one is v2.10.0. The current `[mcp]` extra requires
+version 2.2.0 or later in the 2.x series of the MCP Python SDK.
 
 With uv:
 
