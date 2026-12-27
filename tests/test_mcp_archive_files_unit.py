@@ -504,12 +504,13 @@ def test_swaps_between_any_two_steps_pin_one_regular_file(
             maybe_swap()
         return info
 
-    monkeypatch.setattr(os, "open", racing_open)
-    monkeypatch.setattr(os, "fstat", racing_status)
-    try:
-        pinned = open_archives([str(path)])["chat.jsonl"]
-    except ArchiveRefusedError:
-        return
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", racing_open)
+        patch.setattr(os, "fstat", racing_status)
+        try:
+            pinned = open_archives([str(path)])["chat.jsonl"]
+        except ArchiveRefusedError:
+            return
     assert read_all(pinned) in {CONTENT, b"outside\n"}
     assert swap == "file" or read_all(pinned) == CONTENT
 
@@ -523,5 +524,6 @@ def test_a_file_that_changes_during_the_open_is_refused(
     def redirected(target: str, flags: int, **kwargs: int) -> int:
         return real(target if flags & os.O_PATH else str(other), flags, **kwargs)
 
-    monkeypatch.setattr(os, "open", redirected)
-    assert refusal(path) == "archive 1 refused: file changed while it was opened"
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", redirected)
+        assert refusal(path) == "archive 1 refused: file changed while it was opened"
