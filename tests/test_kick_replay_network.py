@@ -119,6 +119,17 @@ def _assert_replay(case, url, video_type):
             interruptible_retry=False,
         )
         with closing(chat):
+            if video_type == "clip":
+                sample = next(iter(case["expected"].values()))
+                origin = sample["timestamp"] - round(
+                    sample["time_in_seconds"] * 1_000_000
+                )
+                if chat._recording_start_time != origin:
+                    pytest.fail(
+                        "Kick clip origin differs from the recorded contract. "
+                        "Check the source VOD and clip offset before comparing chat.",
+                        pytrace=False,
+                    )
             messages = list(chat)
             assert chat.id == case["recording_id"]
             assert chat.video_type == video_type

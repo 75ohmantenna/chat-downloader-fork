@@ -1224,6 +1224,12 @@ This test uses the `network_environment` scope because the asset must be
 configured and refreshed. The CI replay job selects only `network_replay`.
 For a clip, the test checks the same contract again with primary source-VOD
 lookup disabled and the mobile and website endpoints live.
+Before reading chat, each clip check compares the resolved UTC origin with
+the timestamp minus the clip offset of an independently recorded message.
+If the source VOD expires, the fallback to `started_at` can shift both
+boundaries. Verify the source metadata and renew the example with a clip
+whose VOD is still available. For a message mismatch with an unchanged
+origin, compare fresh forward and reverse history before updating the contract.
 Without a configured contract it reports a skip; with one, expired assets,
 challenge blocks, missing messages, and protocol failures fail the check.
 

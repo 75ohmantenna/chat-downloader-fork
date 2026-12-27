@@ -146,3 +146,17 @@ def test_clip_replay_contract_reports_clip_relative_bounds():
     case = load_fixture("replay_network_case_destiny_clip.json")
     with pytest.raises(pytest.fail.Exception, match="finite clip-relative bounds"):
         replay_check._validate_case(case | {"start_time": "nan"})
+
+
+def test_clip_replay_reports_a_shifted_origin_before_reading_history(monkeypatch):
+    case = load_fixture("replay_network_case_destiny_clip.json")
+    origin = datetime.fromisoformat(case["provenance"]["clip_start"])
+    chat = Mock(_recording_start_time=round(origin.timestamp() * 1_000_000) - 4_000_000)
+    downloader = Mock()
+    downloader.get_chat.return_value = chat
+    monkeypatch.setattr(replay_check, "ChatDownloader", Mock(return_value=downloader))
+
+    with pytest.raises(pytest.fail.Exception, match="clip origin"):
+        replay_check._assert_replay(case, case["url"], "clip")
+    chat.close.assert_called_once_with()
+    downloader.close.assert_called_once_with()
