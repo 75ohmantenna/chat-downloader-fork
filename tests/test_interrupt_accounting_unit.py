@@ -18,6 +18,7 @@ from chat_downloader.runtime import capture_checkpoint, runner
 from chat_downloader.runtime.capture_checkpoint import CaptureCheckpoint
 from chat_downloader.runtime.capture_manifest import RunManifest
 from chat_downloader.runtime.runner import execute_run
+from chat_downloader.sites.models import Chat
 from chat_downloader.utils import atomic_files, interrupts
 from chat_downloader.utils.interrupts import (
     defer_interrupts,
@@ -33,18 +34,28 @@ from tests.test_cli_signal_handlers_unit import (
 
 @pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
 @pytest.mark.parametrize("checkpointed", [False, True])
-@pytest.mark.parametrize("target", [".jsonl", ".txt", "observe"])
+@pytest.mark.parametrize("target", [".jsonl", ".txt", "observe", "stdout"])
 def test_signal_finishes_record_and_all_counters_before_shutdown(
-    tmp_path, monkeypatch, install_signal_handler, signum, checkpointed, target
+    tmp_path, monkeypatch, capsys, install_signal_handler, signum, checkpointed, target
 ):
     if target == "observe" and not checkpointed:
         pytest.skip("Only checkpointed records have checkpoint observation.")
     params = parameters(tmp_path)
+    params["quiet"] = False
     params["run_manifest"] = str(tmp_path / "run.json")
     if not checkpointed:
         params.pop("resume")
     inject_signal = install_signal_handler(signum)
-    if target == "observe":
+    if target == "stdout":
+        original_print = Chat.print_formatted
+
+        def print_formatted(chat, item):
+            if item["message"] == "Record 2":
+                inject_signal()
+            original_print(chat, item)
+
+        monkeypatch.setattr(Chat, "print_formatted", print_formatted)
+    elif target == "observe":
         original_observe = CaptureCheckpoint._observe
         second_event = capture_checkpoint._event_identity(Downloader.records[1])
 
@@ -76,12 +87,15 @@ def test_signal_finishes_record_and_all_counters_before_shutdown(
     assert report["message_count"] == 2
     assert [writer["records_written"] for writer in report["outputs"]] == [2, 2]
     assert len((tmp_path / "chat.jsonl").read_text().splitlines()) == 2
-    assert len((tmp_path / "chat.txt").read_text().splitlines()) == 2
+    text = (tmp_path / "chat.txt").read_text()
+    assert len(text.splitlines()) == 2
+    assert capsys.readouterr().out == text
     if checkpointed:
         assert load_json(tmp_path / "checkpoint.json")["total"] == 2
         monkeypatch.undo()
         params.pop("run_manifest")
         assert execute_run(Downloader, **params).message_count == 2
+        assert text + capsys.readouterr().out == (tmp_path / "chat.txt").read_text()
 
 
 def test_provider_read_remains_immediately_interruptible(

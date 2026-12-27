@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import threading
+from unittest.mock import Mock
 
 import pytest
 
@@ -76,6 +77,7 @@ def test_main_exits_by_signal_after_forced_interrupt(
     monkeypatch, restore_signal_handlers, signum
 ) -> None:
     kills: list[tuple[int, int]] = []
+    stdout = Mock()
 
     def forced(_args) -> None:
         raise _ForcedInterrupt(signum)
@@ -85,8 +87,9 @@ def test_main_exits_by_signal_after_forced_interrupt(
     monkeypatch.setattr(
         cli_module.os, "kill", lambda pid, sig: kills.append((pid, sig))
     )
-    with pytest.raises(SystemExit) as error:
+    with contextlib.redirect_stdout(stdout), pytest.raises(SystemExit) as error:
         main([])
+    stdout.flush.assert_not_called()
     assert kills == [(cli_module.os.getpid(), signum)]
     assert error.value.code == 128 + signum
 

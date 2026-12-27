@@ -10,6 +10,10 @@ behavior, compatibility, packaging, validation, or contributor workflow.
 
 ### Fixes
 
+- Finish the current chat line on stdout when the CLI receives Ctrl-C or
+  `SIGTERM` during a record write. Previously the files and checkpoint could
+  include a final message missing from stdout. A second signal can interrupt
+  a blocked pipe without the CLI retrying the flush.
 - Skip YouTube playlist items without a usable video ID in `generate_urls()`.
   A missing ID raised `KeyError` and stopped iteration before later videos. An
   empty or non-string ID produced an invalid watch URL.

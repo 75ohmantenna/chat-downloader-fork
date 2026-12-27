@@ -184,8 +184,10 @@ def main(cli_args: Sequence[str] | None = None) -> None:
             try:
                 _run_cli(cli_args)
             finally:
-                # Include buffered help/version output and run-loop pipe failures.
-                sys.stdout.flush()
+                # A second signal may have interrupted a blocked stdout flush.
+                # Retrying it here could prevent the forced exit.
+                if not isinstance(sys.exception(), _ForcedInterrupt):
+                    sys.stdout.flush()
     except BrokenPipeError:
         # The interpreter flushes stdout again at exit; keep that flush harmless.
         with Path(os.devnull).open("w", encoding="utf-8") as devnull:

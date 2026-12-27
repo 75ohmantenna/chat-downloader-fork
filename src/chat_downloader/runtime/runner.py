@@ -488,7 +488,8 @@ def _execute_run(  # noqa: C901 — one capture error/finalization lifecycle
                 result.message_type_counts[counter_key] = (
                     result.message_type_counts.get(counter_key, 0) + 1
                 )
-            callback(message)
+                # A pending signal must not skip stdout for an accepted record.
+                callback(message)
 
         result.success = True
         result.termination_reason = str(

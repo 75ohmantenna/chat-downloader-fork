@@ -569,9 +569,11 @@ It does not throttle changing updates or change either capture file.
   an ignored `BrokenPipeError` or replace that status with `120`. Output files
   retain the records written before the pipe failure; capture does not continue.
 - Where the CLI can install its signal handlers, the first `SIGINT` or
-  `SIGTERM` requests a graceful shutdown. The CLI finishes any record already
-  being written, including writer, run, and checkpoint counts, before raising
-  `KeyboardInterrupt`. Provider reads remain immediately interruptible. A first
+  `SIGTERM` requests a graceful shutdown. The CLI finishes the current record's
+  file writes, counts, checkpoint observation and any selected stdout line
+  before raising `KeyboardInterrupt`. If a pipe is full, this can wait for
+  the reader. A second signal interrupts the write and the CLI skips its
+  final stdout flush. Provider reads remain immediately interruptible. A first
   signal during shutdown lets cleanup, checkpoint persistence, and report writing
   finish while marking the run interrupted. Sending a second signal interrupts
   cleanup and restores the default handler for that signal, allowing a subsequent
